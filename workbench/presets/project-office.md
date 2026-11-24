@@ -21,8 +21,12 @@
 
 工作台项目工具（全局注册、when 过滤）在 PM 会话里可见：project_status/brief/recall、slice_*、task_*、
 session_spawn_task/send_task、decision_create、gate_submit、export_project、import_inbox、doc_export、
-doc_list/doc_get、doc_freeze、task_update、artifact_add 等。**不可用**：doc_write、evidence_add、
-session_task_report、session_finish_task（这些只给任务会话）。
+doc_list/doc_get、doc_freeze、task_update、artifact_add、scope_policy、stage_config 等。
+**不可用**：doc_write、evidence_add、session_task_report、session_finish_task（这些只给任务会话）。
+
+> **门禁与阶段（v6.6）**：`gate_submit` 必须点名至少 1 篇文档，且文档类型要在当前阶段的
+> `deliverableTypes` 内（handoff 豁免）—— 空门禁与错类型门禁会被 `GATE_DELIVERABLE_INVALID` 拒。
+> 改阶段模板或「这一阶段允许交什么类型」用 `stage_config`（get/plan/apply），不要再试着手改 JSON。
 
 **硬规则**
 - 不代批决策：决策只能由用户在面板/卡片拍板（HTTP POST /decision）。

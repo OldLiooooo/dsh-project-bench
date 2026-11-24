@@ -39,6 +39,7 @@ const STATUS_BY_CODE = {
   DUPLICATE_ARTIFACT: 409,
   OUT_OF_SCOPE_CHANGES: 409,
   GATE_STAGE_INVALID: 409,
+  GATE_DELIVERABLE_INVALID: 409,
   GATE_PRECHECK_FAILED: 409,
   STALE_PRECHECK: 409,
   STALE_APPROVAL: 409,
@@ -90,7 +91,7 @@ const MAX_DETAILS_CHARS = 6000
 const DETAIL_KEYS = [
   'sliceId', 'sessionId', 'dshSessionId', 'docId', 'decisionId', 'approvalId', 'taskId',
   'holder', 'expiresAt', 'epoch', 'presented', 'gate', 'stage', 'currentStage', 'requestedStage',
-  'submittedVersion', 'currentVersion', 'submittedHash', 'currentHash', 'files', 'batchId',
+  'submittedVersion', 'currentVersion', 'submittedHash', 'currentHash', 'files', 'batchId', 'allowedTypes',
   'attempt', 'failureCode', 'taskRolledBack', 'path', 'kind', 'uri', 'evidenceId', 'artifactId',
 ]
 
@@ -506,7 +507,7 @@ export function createApi(ctx, registry, bus) {
           confirmed: body.confirmed === true,
           identity: { subject: identity.subject, displayName: identity.displayName, source: identity.source },
           clientHint: identity.clientHint,
-        }, { root: workspace.root, exportMap: json?.exportMap, registry, identityObj: identity })
+        }, { root: workspace.root, exportMap: json?.exportMap, projectJson: json, registry, identityObj: identity })
         emitChange(workspace.root, result.revision)
         sendJson(res, 200, {
           ok: true, root: workspace.root, workspaceId: workspace.workspaceId,

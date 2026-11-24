@@ -189,6 +189,157 @@ export const scopePolicy = {
   },
 }
 
+// stage_config：阶段机配置（v6.6，lumio 问题 #8）。
+//
+// 为什么必须有这个工具：`project.json.stageTemplate` 是阶段与 deliverableTypes 的唯一配置入口，
+// 但全仓**没有任何模型可见工具或面板入口**能写它 —— registry 里的 `stageRemapPlan` /
+// `applyStageRemap` 只被测试与 e2e 探针调用过（源码内零消费者），HTTP 也没有 stage 路由。
+// 结果是「阶段机可配置」只对会手改 JSON 的人成立；而这个项目的 PM 连文件工具都没有。
+//
+// 三个动作，刻意分开：
+//   - get  ：读**实际生效**的模板（含非法模板的回退原因），不是读文件原文；
+//   - plan ：只算「换成这份模板会影响什么」，不写任何东西（人要能先看见再决定）；
+//   - apply：写。结构化变更（增删改名改门禁）必须 confirmed=true —— 与 registry 的
+//            CONFIRM_REQUIRED 同一判据，这里只是把「必须先看 plan」变成工具面的顺序。
+//
+// 一个必须同时做的事：apply 除了改 stages 行，还要把模板写回 project.json。
+// 因为 deliverableTypes **只存在于 project.json**（stages 表没有类型列），只改行不写配置，
+// 会出现「阶段换成了 PRD/DEV，但类型约束还按 S1..S7 判」—— 约束静默失效，且没人会发现。
+export const stageConfig = {
+  name: 'stage_config',
+  description: '查看/修改阶段机配置（project.json.stageTemplate + stages 行）。action=get 读生效模板；action=plan 只算影响不落地；action=apply 写入（结构性变更需 confirmed=true；每阶段 deliverableTypes 只能是 prd|ux|adr|design|spec|report|handoff|retro）。旧阶段 retired 保留历史，不删除。',
+  parameters: params({
+    action: S('get | plan | apply（默认 get）'),
+    template: {
+      type: 'array',
+      description: '目标模板：[{key,name,gate,deliverableTypes:[...]}]，按数组顺序定 position（plan/apply 必填）',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          key: S('阶段 key（唯一，≤24 字符，如 PRD）'),
+          name: S('阶段名（≤40 字符）'),
+          gate: S('该阶段的门禁 key（可空）'),
+          deliverableTypes: STRING_ARRAY('该阶段允许产出的文档类型；空数组 = 该阶段不做类型约束'),
+        },
+        required: ['key', 'name'],
+      },
+    },
+    confirmed: B('结构性变更（增删阶段/改名/换门禁）必须显式 true：先 plan 看清楚再 apply'),
+    reason: S('改模板的理由（apply 必填，写进时间线）'),
+  }, []),
+  actors: ['pm'],
+  execute: async function (args, _exec, actor, deps) {
+    const action = optionalText(args.action) || 'get'
+    if (action !== 'get' && action !== 'plan' && action !== 'apply') throw fail('INVALID', 'action 必须是 get / plan / apply')
+    const registry = deps.registry
+    if (!registry || typeof registry.stageRemapPlan !== 'function') throw fail('UNAVAILABLE', 'registry 不支持阶段模板（能力未接线）')
+    const root = actor.root
+    /** 生效模板 + 非法回退原因（resolveStageTemplate 会把非法配置的 reason 带出来，不静默吞）。 */
+    const effective = function () {
+      const resolved = deps.projectDefaults && typeof deps.projectDefaults.resolveStageTemplate === 'function'
+        ? deps.projectDefaults.resolveStageTemplate(registry.projectJson(root))
+        : { template: [], source: 'unknown' }
+      const rows = deps.project ? deps.project.listStages(actor.db) : []
+      return {
+        source: resolved.source,
+        error: resolved.error,
+        template: (resolved.template || []).map(function (stage) {
+          return { key: stage.key, name: stage.name, gate: stage.gate ?? null, deliverableTypes: stage.deliverableTypes || [] }
+        }),
+        stages: rows.map(function (row) { return { key: row.key, name: row.name, gate: row.gate, status: row.status } }),
+        currentStage: (rows.find(function (row) { return row.status === 'active' }) || {}).key,
+      }
+    }
+    if (action === 'get') {
+      return {
+        ...effective(),
+        note: '这是**实际生效**的模板（含非法配置的回退原因）。改模板用 action=plan 先看影响，再 action=apply。',
+      }
+    }
+    // plan / apply 共用同一份校验：把「类型拼错」和「模板非法」都挡在写入之前。
+    const template = Array.isArray(args.template) ? args.template : []
+    if (template.length === 0) throw fail('INVALID', 'plan/apply 需要 template（非空数组）')
+    const normalized = deps.projectDefaults.normalizeStageTemplate(template)
+    if (!normalized.ok) throw fail(normalized.code || 'POLICY_INVALID', normalized.message, { issues: [normalized] })
+    const documentTypes = deps.docs && Array.isArray(deps.docs.DOCUMENT_TYPES) ? deps.docs.DOCUMENT_TYPES : []
+    const badTypes = []
+    for (const stage of normalized.template) {
+      for (const type of stage.deliverableTypes || []) {
+        if (documentTypes.length > 0 && !documentTypes.includes(type)) badTypes.push({ stage: stage.key, type: type })
+      }
+    }
+    if (badTypes.length > 0) {
+      throw fail('INVALID', 'deliverableTypes 里有未知文档类型（' + badTypes.map(function (item) { return item.stage + ':' + item.type }).join(', ') + '）；合法值：' + documentTypes.join('|'), {
+        issues: badTypes,
+      })
+    }
+    const cleanTemplate = normalized.template.map(function (stage) {
+      return { key: stage.key, name: stage.name, gate: stage.gate ?? null, deliverableTypes: (stage.deliverableTypes || []).slice() }
+    })
+    const before = effective()
+    const planResult = registry.stageRemapPlan(root, cleanTemplate)
+    if (action === 'plan') {
+      return {
+        plan: planResult.plan,
+        target: cleanTemplate,
+        before: before.template,
+        needsConfirmation: planResult.plan.needsConfirmation === true,
+        note: planResult.plan.needsConfirmation
+          ? '这是**只算不改**的影响评估。确认无误后用 action=apply 且传 confirmed=true 落地。'
+          : '结构没变（只是名字/门禁/可交付类型之外的内容），apply 会直接写入 project.json。',
+        // 只改 deliverableTypes 时结构性计划是空的，但配置仍然要写 —— 说清楚免得人以为没生效。
+        deliverableOnly: planResult.plan.needsConfirmation !== true,
+      }
+    }
+    const reason = requireText(args.reason, 'reason')
+    if (planResult.plan.needsConfirmation === true && args.confirmed !== true) {
+      const error = fail('CONFIRM_REQUIRED', '换阶段模板需要显式确认（confirmed=true），先看 plan 再落地：' + JSON.stringify(planResult.plan), {
+        plan: planResult.plan,
+      })
+      throw error
+    }
+    const applied = registry.applyStageRemap(root, cleanTemplate, { confirmed: true })
+    // 关键：把模板写回 project.json。deliverableTypes 只存在这里，不写等于「换了阶段但类型约束还按老模板判」。
+    const written = registry.updateProjectJson(root, { stageTemplate: cleanTemplate })
+    let configEvent = true
+    try {
+      actor.db.tx(function () {
+        actor.db.appendEvent({
+          kind: 'project/config',
+          subjectType: 'project',
+          subjectId: actor.db.projectId,
+          actorSession: actor.dshSessionId,
+          role: actor.role,
+          payload: {
+            key: 'stageTemplate',
+            from: before.template.map(function (stage) { return stage.key }),
+            to: cleanTemplate.map(function (stage) { return stage.key }),
+            reason: reason.slice(0, 300),
+            structural: planResult.plan.needsConfirmation === true,
+            jsonPath: written.jsonPath,
+          },
+        })
+        return true
+      })
+    } catch (error) { configEvent = false }
+    notifyWrite(deps, actor)
+    return {
+      applied: applied.applied === true || written.changed.length > 0,
+      configEvent: configEvent,
+      structural: planResult.plan.needsConfirmation === true,
+      plan: planResult.plan,
+      template: cleanTemplate,
+      stages: applied.stages,
+      configChanged: written.changed,
+      reason: reason,
+      note: applied.applied === true
+        ? '阶段行已更新（旧阶段 retired，历史事件保留），project.json.stageTemplate 已同步。'
+        : '阶段行没有结构性变化；project.json.stageTemplate 已更新（deliverableTypes 当场生效）。',
+    }
+  },
+}
+
 /**
  * slice_verify：验收切片（Verified Done）。
  *
@@ -549,7 +700,7 @@ export const gateSubmit = {
       })
     }
     const stage = gateTarget.stage
-    const docIds = Array.isArray(args.docIds) ? args.docIds.map(String) : []
+    const docIds = Array.isArray(args.docIds) ? args.docIds.map(String).filter(function (id) { return id !== '' }) : []
     const evidenceIds = Array.isArray(args.evidenceIds) ? args.evidenceIds.map(String) : []
     const docs = []
     // ② 文档快照：提交时把「版本 + 内容 hash」钉住，批准时据此冻结，不再现场重查。
@@ -561,9 +712,23 @@ export const gateSubmit = {
       const versionRow = version > 0 ? deps.docs.getDocVersion(actor.db, doc.id, version) : undefined
       if (version <= 0) throw fail('INVALID', '门禁文档还没有任何版本，不能提交：' + docId)
       docVersions.push({ docId: doc.id, version: version, hash: versionRow ? versionRow.contentHash : null })
-      docs.push({ id: doc.id, type: doc.type, title: doc.title, version: version, hash: versionRow ? versionRow.contentHash : null })
+      docs.push({ id: doc.id, type: doc.type, title: doc.title, version: version, currentVersion: version, hash: versionRow ? versionRow.contentHash : null })
     }
     if (evidenceIds.length === 0) throw fail('NO_EVIDENCE', '门禁提交至少需要 1 条证据（evidenceIds）')
+    // ④ 交付物集合守卫（v6.6，lumio 问题 #7）：门禁必须点名文档，且类型要在本阶段白名单内。
+    //    旧实现只看「证据非空」，于是 docIds=[] 也能建 pending approval —— 空门禁、批准后阶段照推。
+    //    顺序：先证据（缺一条记录、一条命令就能补），再交付物（要回去补文档/改阶段模板）。
+    //    这不是「必须交齐所有类型」（那会把合法的部分冻结判成错），只判三件可判定的事：
+    //    至少 1 篇、必须已有版本、类型必须在当前阶段的 deliverableTypes 里（阶段没声明则不约束）。
+    const deliverable = deps.projectDefaults && typeof deps.projectDefaults.checkGateDeliverables === 'function'
+      ? deps.projectDefaults.checkGateDeliverables(deps.registry && typeof deps.registry.projectJson === 'function' ? deps.registry.projectJson(actor.root) : undefined, stage, docs)
+      : { ok: true, issues: [], checked: docs.length }
+    if (!deliverable.ok) {
+      throw fail('GATE_DELIVERABLE_INVALID', '门禁提交被拒：交付物不满足本阶段要求 —— ' + deliverable.issues.map(function (issue) { return issue.message }).join('；'), {
+        issues: deliverable.issues,
+        stage: stage,
+      })
+    }
     // ③ 前置机检：门禁判据必须由机器给出，而不是「人点了批准」。
     //    通过 → 落一条 evidence（原文 + hash）；失败 → 直接拒绝提交，把 issues 原文返回给调用方。
     const machineCheck = await runProjectCheckers(rootOf(actor), { registry: deps.registry })
@@ -892,5 +1057,5 @@ export const docExport = {
 }
 
 export function createPmTools(_ctx, _deps) {
-  return [projectInit, sliceCreate, sliceUpdate, sliceScope, scopePolicy, sliceVerify, taskCreate, sessionSpawnTask, sessionSpawnQa, sessionSendTask, decisionCreate, gateSubmit, exportProject, importInbox, docExport, periodRoll, weeklyReport]
+  return [projectInit, sliceCreate, sliceUpdate, sliceScope, scopePolicy, stageConfig, sliceVerify, taskCreate, sessionSpawnTask, sessionSpawnQa, sessionSendTask, decisionCreate, gateSubmit, exportProject, importInbox, docExport, periodRoll, weeklyReport]
 }

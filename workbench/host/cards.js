@@ -37,6 +37,14 @@ function createDetailsValidator() {
   }
 }
 
+/** 读 project.json（门禁交付物校验要用）；读不到就不约束，不让配置读取失败挡住人的拍板。 */
+function safeProjectJson(registry, root) {
+  try {
+    if (registry && typeof registry.projectJson === 'function') return registry.projectJson(root)
+  } catch (error) { return undefined }
+  return undefined
+}
+
 function createKind(ctx, registry) {
   const deps = { ctx: ctx, registry: registry, store: store, project: project }
   return {
@@ -70,7 +78,7 @@ function createKind(ctx, registry) {
           rationale: payload && typeof payload.rationale === 'string' ? payload.rationale : undefined,
           answer: payload && payload.answer !== undefined && payload.answer !== null ? String(payload.answer) : undefined,
           decidedBy: 'user',
-        }, { root: actor.root, registry: registry })
+        }, { root: actor.root, projectJson: safeProjectJson(registry, actor.root), registry: registry })
       } catch (error) {
         const code = error && error.code ? error.code : ''
         if (code === 'CONFIRM_REQUIRED') return unconfirmed('不可逆决策需要二次确认')

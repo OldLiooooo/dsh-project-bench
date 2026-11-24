@@ -29,6 +29,8 @@ import { ensureGuards } from '../../host/schema.js'
 import * as scopeApi from '../../host/scope.js'
 import * as importerApi from '../../host/import.js'
 import { validateFinish, declareSliceScope, collectWorkspaceChanges, classifyChanges, matchesPattern } from '../../host/scope.js'
+import * as projectDefaults from '../../host/project-defaults.js'
+import { createRegistry } from '../../host/registry.js'
 import { createProjectJson } from '../../host/project-defaults.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -1045,5 +1047,218 @@ test('v6.5 首次调用项目工具会补跑一次对账，且只跑一次', asy
     void qaRow
   } finally {
     env.dispose()
+  }
+})
+
+
+// ---------------------------------------------------------------------------
+// v6.6：lumio 报告「问题 7（gate_submit 不校验交付物类型）」/「问题 8（无阶段配置工具）」
+// 这三条用例锁的是**拒绝**，不是跑通 —— 空门禁与错类型门禁必须进不去。
+// ---------------------------------------------------------------------------
+
+/** 造一个带阶段机 + 阶段模板的项目（模板决定 deliverableTypes，这是本组用例的变量）。 */
+function withStageTemplate(env, template) {
+  const defaults = projectDefaults
+  const rows = template.map(function (stage, index) {
+    return { key: stage.key, name: stage.name, gate: stage.gate, position: index }
+  })
+  env.db.tx(function () {
+    rows.forEach(function (row) {
+      env.db.db.prepare('INSERT INTO stages(id, project_id, key, name, status, gate, position) VALUES (?,?,?,?,?,?,?)')
+        .run('stage-' + row.key, env.db.projectId, row.key, row.name, row.position === 0 ? 'active' : 'pending', row.gate, row.position)
+    })
+  })
+  env.registry.projectJson = () => ({ stageTemplate: defaults.normalizeStageTemplate(template).template })
+}
+
+function makeTaskDoc(env, type, content) {
+  // 直接用领域层建文档（gate_submit 只读文档，不需要经过 doc_write 的租约/阶段拦截）
+  const slice = store.createSlice(env.db, { key: 'gate-' + type, title: '门禁交付物' })
+  const doc = docs.createDocument(env.db, { sliceId: slice.id, type: type, logicalKey: type + '/gate-v66-' + Math.random().toString(36).slice(2, 8), title: '门禁文档 ' + type })
+  docs.writeDocumentVersion(env.db, { docId: doc.id, content: content || '# 门禁文档\n' })
+  return { slice, doc }
+}
+
+function evidenceFor(env, slice) {
+  return store.addEvidence(env.db, { sliceId: slice.id, kind: 'review', resultSummary: '评审通过' })
+}
+
+test('v6.6 门禁交付物：docIds 为空 → GATE_DELIVERABLE_INVALID（空门禁进不去）', async () => {
+  const env = createEnv()
+  try {
+    const { agent: pmAgent } = makePm(env)
+    withStageTemplate(env, [{ key: 'S1', name: '产品', gate: 'G1', deliverableTypes: ['prd'] }])
+    const { slice } = makeTaskDoc(env, 'prd')
+    const evidence = evidenceFor(env, slice)
+    const error = await expectCode(toolOf(env, 'gate_submit').execute({ gate: 'G1', docIds: [], evidenceIds: [evidence.id], summary: '空门禁' }, { agent: pmAgent, signal: new AbortController().signal }), 'GATE_DELIVERABLE_INVALID')
+    assert.ok(error.details && Array.isArray(error.details.issues) && error.details.issues[0].code === 'GATE_NO_DOCUMENTS', '要明确说是「没点文档」')
+    const approvals = env.db.db.prepare("SELECT COUNT(*) AS c FROM approvals WHERE status = 'pending'").get().c
+    assert.equal(Number(approvals), 0, '被拒后不得留 pending approval')
+    const gates = env.db.db.prepare("SELECT COUNT(*) AS c FROM decisions WHERE kind = 'gate'").get().c
+    assert.equal(Number(gates), 0, '被拒后不得留门禁决策卡')
+  } finally { env.dispose() }
+})
+
+test('v6.6 门禁交付物：类型不在本阶段 deliverableTypes 内 → 拒绝（S1 只收 prd，不收 ux）', async () => {
+  const env = createEnv()
+  try {
+    const { agent: pmAgent } = makePm(env)
+    withStageTemplate(env, [{ key: 'S1', name: '产品', gate: 'G1', deliverableTypes: ['prd'] }])
+    const { slice } = makeTaskDoc(env, 'prd')
+    const ux = makeTaskDoc(env, 'ux')
+    const evidence = evidenceFor(env, slice)
+    const error = await expectCode(toolOf(env, 'gate_submit').execute({
+      gate: 'G1', docIds: [ux.doc.id], evidenceIds: [evidence.id], summary: '拿 UX 当 S1 交付物',
+    }, { agent: pmAgent, signal: new AbortController().signal }), 'GATE_DELIVERABLE_INVALID')
+    const codes = (error.details.issues || []).map(function (issue) { return issue.code })
+    assert.ok(codes.includes('GATE_DELIVERABLE_NOT_ALLOWED'), '要带 GATE_DELIVERABLE_NOT_ALLOWED，实际：' + codes.join(','))
+  } finally { env.dispose() }
+})
+
+test('v6.6 门禁交付物：handoff 豁免类型校验（与 doc_write 同一条豁免，交接不是阶段交付物）', async () => {
+  const env = createEnv()
+  try {
+    const { agent: pmAgent } = makePm(env)
+    withStageTemplate(env, [{ key: 'S1', name: '产品', gate: 'G1', deliverableTypes: ['prd'] }])
+    const { slice } = makeTaskDoc(env, 'prd')
+    const handoff = makeTaskDoc(env, 'handoff')
+    const evidence = evidenceFor(env, slice)
+    const gate = await toolOf(env, 'gate_submit').execute({
+      gate: 'G1', docIds: [handoff.doc.id], evidenceIds: [evidence.id], summary: '以交接作为门禁依据',
+    }, { agent: pmAgent, signal: new AbortController().signal })
+    assert.ok(gate.approvalId, '交接文档被点名进快照时不该被类型校验拦下（否则 doc_write 的豁免在这里又被推翻）')
+  } finally { env.dispose() }
+})
+
+test('v6.6 门禁交付物：阶段没声明 deliverableTypes 时不约束（能判定才判定）', async () => {
+  const env = createEnv()
+  try {
+    const { agent: pmAgent } = makePm(env)
+    withStageTemplate(env, [{ key: 'S1', name: '产品', gate: 'G1' }])
+    const { slice, doc } = makeTaskDoc(env, 'handoff')
+    const evidence = evidenceFor(env, slice)
+    const gate = await toolOf(env, 'gate_submit').execute({
+      gate: 'G1', docIds: [doc.id], evidenceIds: [evidence.id], summary: '没声明类型就不该拦',
+    }, { agent: pmAgent, signal: new AbortController().signal })
+    assert.ok(gate.approvalId, '阶段没声明 deliverableTypes 时不应因类型被拒')
+  } finally { env.dispose() }
+})
+
+test('v6.6 门禁批准：快照里没有文档（历史/夹具行）→ 批准也被拒，阶段不动', async () => {
+  const env = createEnv()
+  try {
+    makePm(env)
+    withStageTemplate(env, [{ key: 'S1', name: '产品', gate: 'G1', deliverableTypes: ['prd'] }, { key: 'S2', name: 'UX', gate: 'G2', deliverableTypes: ['ux'] }])
+    const decision = store.createDecision(env.db, {
+      kind: 'gate', title: 'G1', question: '批准 G1？', options: ['批准', '驳回'], irreversible: true, stage: 'S1', gate: 'G1', createdBy: 'pm',
+    })
+    env.db.db.prepare('INSERT INTO approvals(id, project_id, stage, gate, decision_id, status, evidence_ids_json, snapshot_json, approved_by, approved_at, epoch) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+      .run('appr-empty-v66', env.db.projectId, 'S1', 'G1', decision.id, 'pending', '[]',
+        JSON.stringify({ decisionId: decision.id, gate: 'G1', stage: 'S1', docIds: [], docVersions: [], evidenceIds: [], checks: [], submittedBy: 'pm' }),
+        null, null, 1)
+    const error = await expectCode(resolveDecisionAction(env.ctx, env.db, { id: decision.id, status: 'approved', confirmed: true }, {
+      root: env.root, projectJson: env.registry.projectJson(),
+    }), 'GATE_DELIVERABLE_INVALID')
+    assert.ok(error, '批准路径也要拦（不能只在工具层拦）')
+    const after = store.getDecision(env.db, decision.id)
+    assert.equal(after.status, 'pending', '被拒后决策仍 pending')
+    const stage = env.db.db.prepare("SELECT key FROM stages WHERE status = 'active'").get()
+    assert.equal(stage.key, 'S1', '被拒后阶段不得推进')
+  } finally { env.dispose() }
+})
+
+test('v6.6 阶段配置：stage_config 是 PM 可见工具，get 能读出生效模板，plan 不改数据', async () => {
+  const env = createEnv()
+  try {
+    const { agent: pmAgent } = makePm(env)
+    withStageTemplate(env, [{ key: 'S1', name: '产品', gate: 'G1', deliverableTypes: ['prd'] }])
+    // 单测的 registry 是替身。阶段模板三件事（plan/apply/写 project.json）必须单独接上，
+    // 否则测的只是「registry 不支持时工具会报错」——那不是这条用例要证明的事。
+    const applied = []
+    env.deps.registry.projectJson = () => ({ stageTemplate: projectDefaults.normalizeStageTemplate([{ key: 'S1', name: '产品', gate: 'G1', deliverableTypes: ['prd'] }]).template })
+    env.deps.registry.stageRemapPlan = (_root, template) => ({
+      current: [],
+      target: template,
+      plan: projectDefaults.planStageRemap([], template),
+    })
+    env.deps.registry.applyStageRemap = (_root, template, options) => { applied.push({ template, options }); return { applied: true, plan: { needsConfirmation: true }, stages: [] } }
+    env.deps.registry.updateProjectJson = (_root, patch) => ({ jsonPath: 'x/project.json', before: {}, after: patch, changed: Object.keys(patch) })
+    const tool = toolOf(env, 'stage_config')
+    assert.equal(tool.name, 'stage_config')
+    assert.ok(tool.parameters.properties.template, 'schema 里必须有 template')
+    const got = await tool.execute({ action: 'get' }, { agent: pmAgent, signal: new AbortController().signal })
+    assert.ok(Array.isArray(got.template) && got.template.length >= 1, 'get 要能读出生效模板')
+    assert.equal(got.template[0].key, 'S1')
+    assert.deepEqual(got.template[0].deliverableTypes, ['prd'])
+
+    const target = [
+      { key: 'PRD', name: '产品需求', gate: 'PRD-AUDIT', deliverableTypes: ['prd'] },
+      { key: 'DEV', name: '开发设计', gate: 'DEV-GATE', deliverableTypes: ['design', 'adr', 'spec'] },
+    ]
+    const revisionBefore = env.db.revision()
+    const planned = await tool.execute({ action: 'plan', template: target }, { agent: pmAgent, signal: new AbortController().signal })
+    assert.equal(planned.needsConfirmation, true, '增删阶段属于结构性变更')
+    assert.equal(env.db.revision(), revisionBefore, 'plan 不得写任何东西（revision 不变）')
+    const stagesBefore = env.db.db.prepare('SELECT COUNT(*) AS c FROM stages').get().c
+    await expectCode(tool.execute({ action: 'apply', template: target, reason: '换模板' }, { agent: pmAgent, signal: new AbortController().signal }), 'CONFIRM_REQUIRED')
+    assert.equal(env.db.db.prepare('SELECT COUNT(*) AS c FROM stages').get().c, stagesBefore, '未确认时阶段行不得变化')
+    assert.equal(applied.length, 0, '未确认时连 applyStageRemap 都不该被调用')
+
+    // 确认后：既要落阶段行，也要把模板写回 project.json（deliverableTypes 只存在配置里）
+    const done = await tool.execute({ action: 'apply', template: target, reason: '换模板', confirmed: true }, { agent: pmAgent, signal: new AbortController().signal })
+    assert.equal(done.applied, true)
+    assert.equal(applied.length, 1, '确认后应调 applyStageRemap')
+    assert.deepEqual(done.template.map(function (stage) { return stage.key }), ['PRD', 'DEV'])
+    assert.ok(done.configChanged.includes('stageTemplate'), '必须写回 project.json.stageTemplate：否则类型约束还按老模板判')
+    assert.ok(env.db.listEvents({ kinds: ['project/config'], limit: 5 }).length >= 1, '改配置要进时间线')
+    // 未知文档类型必须在写之前就被拒（不能等运行时空转）
+    await expectCode(tool.execute({ action: 'apply', template: [{ key: 'X', name: 'X', deliverableTypes: ['nope'] }], reason: 'x', confirmed: true }, { agent: pmAgent, signal: new AbortController().signal }), 'INVALID')
+  } finally { env.dispose() }
+})
+
+
+test('v6.6 老 project.json 缺 scopePolicy → 打开项目时按默认值补齐（只补缺失，不覆盖已有值）', async () => {
+  // 用**真** registry（补写逻辑在 registry.ensureProjectJson 里，替身测不到）。
+  // 隔离 store：DSH_HOME 指到临时目录，不碰真实 ~/.dsh。
+  const root = mkdtempSync(join(HERE, '.tmp-backfill-'))
+  const prevHome = process.env.DSH_HOME
+  process.env.DSH_HOME = join(root, '.fake-dsh-home')
+  const ctx = {
+    workspaceRegistry: { list: () => [{ id: 'ws-backfill', path: root, title: '老项目' }] },
+    logger: { info: () => {}, warn: () => {} },
+  }
+  try {
+    mkdirSync(join(root), { recursive: true })
+    const registry = createRegistry(ctx)
+    const db = registry.ensure('ws-backfill', { name: '老项目' })
+    // 模拟 v6.3 之前生成的 project.json：把新建时写入的 scopePolicy 键摘掉。
+    const paths = registry.projectPaths(root)
+    const current = JSON.parse(readFileSync(paths.jsonPath, 'utf8'))
+    delete current.scopePolicy
+    writeFileSync(paths.jsonPath, JSON.stringify(current, null, 2), 'utf8')
+    assert.equal(JSON.parse(readFileSync(paths.jsonPath, 'utf8')).scopePolicy, undefined, '前置：此时确实没有该键')
+    // 重开（新 registry 实例 = 真实「重启 DSH」路径）→ 必须补上
+    registry.closeAll()
+    const reopenedForBackfill = createRegistry(ctx).open('ws-backfill')
+    const after = JSON.parse(readFileSync(paths.jsonPath, 'utf8'))
+    assert.equal(after.scopePolicy, 'strict', '缺键应按默认值补齐（否则 scopePolicyOf(undefined) 静默归到 strict，谁也不知道）')
+    assert.equal(after.projectId, current.projectId, '补齐不得改其它键')
+    const jsonPath = paths.jsonPath
+    void reopenedForBackfill
+    const events = reopenedForBackfill.listEvents({ kinds: ['project/config'], limit: 10 })
+    assert.equal(events.length, 1, '补写要留 project/config 事件（「什么时候从隐式 strict 变显式 strict」要可查）')
+    assert.equal(events[0].payload.key, 'scopePolicy')
+
+    // 已有值绝不覆盖：PM 显式切到 declare，重开项目不能被改回 strict
+    const withDeclare = JSON.parse(readFileSync(jsonPath, 'utf8'))
+    withDeclare.scopePolicy = 'declare'
+    writeFileSync(jsonPath, JSON.stringify(withDeclare, null, 2), 'utf8')
+    registry.closeAll()
+    const reopened = createRegistry(ctx).open('ws-backfill')
+    assert.equal(JSON.parse(readFileSync(jsonPath, 'utf8')).scopePolicy, 'declare', '已有值不得被改写')
+    assert.equal(reopened.listEvents({ kinds: ['project/config'], limit: 10 }).length, 1, '没有改动就不该再写事件')
+  } finally {
+    if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome
+    try { rmSync(root, { recursive: true, force: true }) } catch (error) { /* best effort */ }
   }
 })

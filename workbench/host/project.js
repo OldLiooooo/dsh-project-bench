@@ -35,7 +35,7 @@ import * as docsApi from './docs.js'
 import * as exportApi from './export.js'
 import { projectError } from './registry.js'
 import { newId, nowIso, jsonText } from './util.js'
-import { defaultExportMap } from './project-defaults.js'
+import { defaultExportMap, checkGateDeliverables } from './project-defaults.js'
 import { runProjectCheckers, summarizeCheckRun } from './checkers.js'
 import { replayPendingExports, outboxStatus } from './export.js'
 import { resolveIdentity, ensureIdentity, recordApprovalSigner, separationOf } from './identity.js'
@@ -349,6 +349,24 @@ function applyGateApproval(db, decision, options) {
   if (submitted.documents.length === 0 && snapshot && Array.isArray(snapshot.docIds) && snapshot.docIds.length > 0) {
     throw projectError('STALE_APPROVAL', '门禁批准被拒：提交快照缺少文档版本信息，请重新提交门禁', 409)
   }
+  // ④ 交付物集合守卫（v6.6，lumio 问题 #7）：批准路径也要判一次，理由有二 ——
+  //   a) 快照可以绕过 gate_submit 直接写进 approvals（e2e 夹具/历史行都这么做过），
+  //      只在工具层拦等于「门禁校验取决于谁写的行」；
+  //   b) 提交到批准之间阶段模板可能被 stage_config 改过，提交时的合法集合现在可能不合法。
+  // 用「快照里的文档类型」判，不重新按 stage 现场取文档（那正是 P1 修掉的坏行为）。
+  // 拿不到 project.json 时**不判**（而不是拿内置默认模板去判别人的阶段 key）：
+  // 用错模板比不判更糟 —— 它会把合法门禁拒掉，而且理由是编的。调用方该传就传（工具/HTTP/卡片都传）。
+  const deliverableDocs = Array.isArray(snapshot && snapshot.docVersions) ? snapshot.docVersions.map(function (entry) {
+    const doc = entry && entry.docId ? docsApi.getDocument(db, entry.docId) : undefined
+    if (!doc) return undefined
+    return { id: doc.id, type: doc.type, currentVersion: entry.version || doc.currentVersion }
+  }).filter(Boolean) : []
+  const deliverable = options.projectJson === undefined
+    ? { ok: true, issues: [], checked: deliverableDocs.length, skipped: 'no-project-json' }
+    : checkGateDeliverables(options.projectJson, snapshot && snapshot.stage ? snapshot.stage : (decision.stage || gateTarget.stage), deliverableDocs)
+  if (!deliverable.ok) {
+    throw gateError('GATE_DELIVERABLE_INVALID', '门禁批准被拒：交付物不满足本阶段要求 —— ' + deliverable.issues.map(function (issue) { return issue.message }).join('；'), deliverable.issues)
+  }
   const targets = submitted.documents
   // 导出批次：本次批准产生的所有文件共用一个 batch_id，「导全了没有」因此是可查询的事实。
   const batchId = options.batchId || newId('batch')
@@ -386,6 +404,8 @@ function applyGateApproval(db, decision, options) {
       batchId,
       rationale: options.rationale ?? null,
       precheck: options.precheck ?? null,
+      // 交付物判定也是事实：跳过了要说清楚是「没判」还是「判过且通过」。
+      deliverable: { checked: deliverable.checked || 0, skipped: deliverable.skipped || null, ok: deliverable.ok === true },
       identity: options.identity ?? null,
     },
   })
@@ -636,6 +656,9 @@ export async function resolveDecisionAction(ctx, db, input = {}, options = {}) {
         ? applyGateApproval(db, before, {
           root: options.root, exportMap: options.exportMap, decidedBy, identity,
           clientHint: input.clientHint, rationale, precheck, batchId, approvalEpoch,
+          // 交付物类型守卫要读项目配置：调用方（HTTP / actionCard / e2e）不一定都传，
+          // 缺省时按「阶段没声明 deliverableTypes」处理（= 不约束），与旧行为一致。
+          projectJson: options.projectJson,
         })
         : applyGateRejection(db, before, { decidedBy, identity, clientHint: input.clientHint, rationale })
     }

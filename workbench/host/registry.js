@@ -428,8 +428,53 @@ export function createRegistry(ctx) {
       return
     }
     if (existing.projectId !== db.projectId || existing.format !== 1 || existing.root !== '.') {
-      writeProjectJson(paths.jsonPath, { ...existing, format: 1, projectId: db.projectId, root: '.', name: existing.name || wantedName })
+      const repaired = { ...existing, format: 1, projectId: db.projectId, root: '.', name: existing.name || wantedName }
+      writeProjectJson(paths.jsonPath, repaired)
+      backfillProjectJsonDefaults(db, paths, repaired)
+      return
     }
+    backfillProjectJsonDefaults(db, paths, existing)
+  }
+
+  /**
+   * 给「v6.3 之前生成的老 project.json」补上缺省键（v6.6，lumio 问题 #2 的本项目侧残留）。
+   *
+   * 为什么需要它：createProjectJson 从 v6.3 起才产出 scopePolicy，但 ensureProjectJson 只在
+   * projectId/format/root 不匹配时重写 —— 老项目永远不会被补上这个键。于是 scope.js 的
+   * scopePolicyOf(undefined) 静默归到 strict：策略不是「没配」，是「永远等于最严那一档，
+   * 而且没有任何地方告诉你这件事」。用户唯一的补救是先知道有这个键，再调 scope_policy。
+   *
+   * 语义边界（刻意保守）：
+   *   - 只补**缺失**的键，且只补有明确默认值的（scopePolicy='strict'）；
+   *   - **绝不覆盖已有值**（用户/PM 显式设过 declare 的，重开项目不能被改回 strict）；
+   *   - 补写时落 project/config 事件，让「这个项目什么时候从隐式 strict 变成显式 strict」可查。
+   * 只补不覆盖，是因为这份文件是唯一事实源里唯一入 git 的配置；静默改写人家的选择比不补更糟。
+   */
+  function backfillProjectJsonDefaults(db, paths, json) {
+    if (!json || typeof json !== 'object') return { changed: [] }
+    const patch = {}
+    if (!Object.prototype.hasOwnProperty.call(json, 'scopePolicy')) {
+      const fallback = typeof projectDefaults.SCOPE_POLICY_DEFAULT === 'string' ? projectDefaults.SCOPE_POLICY_DEFAULT : 'strict'
+      patch.scopePolicy = fallback
+    }
+    const keys = Object.keys(patch)
+    if (keys.length === 0) return { changed: [] }
+    const after = { ...json, ...patch }
+    writeProjectJson(paths.jsonPath, after)
+    let eventRecorded = true
+    try {
+      db.tx(() => {
+        for (const key of keys) {
+          db.appendEvent({
+            kind: 'project/config',
+            subjectType: 'project',
+            subjectId: db.projectId,
+            payload: { key: key, from: undefined, to: patch[key], reason: 'backfill: 老 project.json 缺该键（v6.3 之前生成），按默认值补齐', jsonPath: paths.jsonPath },
+          })
+        }
+      })
+    } catch (error) { eventRecorded = false }
+    return { changed: keys, eventRecorded }
   }
 
   function open(reference, options = {}) {
@@ -622,7 +667,24 @@ export function createRegistry(ctx) {
       })
     })
     const after = db.db.prepare('SELECT key, name, gate, status, position FROM stages WHERE project_id = ? ORDER BY position ASC').all(db.projectId)
-    return { applied: true, plan, stages: after }
+    // v6.6：换模板必须同时写 project.json.stageTemplate。
+    //
+    // 为什么不能在工具层做：deliverableTypes **只存在于 project.json**（stages 表没有类型列）。
+    // 只改 stages 行，配置里还是老模板 → 类型约束按老模板判（甚至因为老 key 不在新阶段表里而静默失效），
+    // 而且没有任何报错。任何调用 applyStageRemap 的路径（面板/工具/e2e）都会踩到，
+    // 所以同步放在写路径本身，而不是某一个调用方的礼貌。
+    // 写进配置的模板会去掉 position（position 由数组顺序决定，存进去只会变成第二份真相）。
+    let configChanged = []
+    try {
+      const stored = template.map(function (stage) {
+        return { key: stage.key, name: stage.name, gate: stage.gate ?? null, deliverableTypes: (stage.deliverableTypes || []).slice() }
+      })
+      configChanged = updateProjectJson(db.root || workspace.root, { stageTemplate: stored }).changed
+    } catch (error) {
+      // 配置写不进去必须让调用方知道：stages 已经换了，但类型约束还没生效。
+      configChanged = []
+    }
+    return { applied: true, plan, stages: after, configChanged, configSynced: configChanged.includes('stageTemplate') }
   }
 
   function closeAll() {

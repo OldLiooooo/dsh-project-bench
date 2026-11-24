@@ -23,7 +23,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const EXPECTED_TOOLS = [
   'artifact_add', 'decision_create', 'doc_export', 'doc_freeze', 'doc_get', 'doc_list', 'doc_write',
   'evidence_add', 'export_project', 'file_index', 'gate_submit', 'import_inbox', 'project_brief',
-  'project_init', 'project_status', 'project_recall', 'scope_policy', 'session_finish_qa',
+  'project_init', 'project_status', 'project_recall', 'scope_policy', 'session_finish_qa', 'stage_config',
   'session_finish_task', 'session_send_task',
   'period_roll', 'session_spawn_qa', 'session_spawn_task', 'session_task_report', 'slice_create',
   'slice_list', 'slice_scope', 'slice_update', 'slice_verify', 'task_create', 'task_list', 'task_update',
@@ -173,7 +173,7 @@ function assertToolError(promise, code) {
   })
 }
 
-test('工具清单与契约一致（33 个：v4 的 slice_scope、v5 的 slice_verify/session_spawn_qa/period_roll/weekly_report、v6.3 的 scope_policy/session_finish_qa），且都带 JSON Schema 参数与输出声明', (t) => {
+test('工具清单与契约一致（34 个：v4 的 slice_scope、v5 的 slice_verify/session_spawn_qa/period_roll/weekly_report、v6.3 的 scope_policy/session_finish_qa、v6.6 的 stage_config），且都带 JSON Schema 参数与输出声明', (t) => {
   const env = createEnv()
   t.after(() => env.dispose())
   const catalog = toolCatalog(env.ctx, env.deps)
@@ -192,18 +192,20 @@ test('工具清单与契约一致（33 个：v4 的 slice_scope、v5 的 slice_v
   }
 })
 
-test('when 过滤：PM 看 28 个、任务会话看 16 个、验收会话看 10 个、普通/子 agent 看 0 个', async (t) => {
+test('when 过滤：PM 看 29 个、任务会话看 16 个、验收会话看 10 个、普通/子 agent 看 0 个', async (t) => {
   const env = createEnv()
   t.after(() => env.dispose())
   const pm = createPm(env)
   const slice = createSlice(env)
   const task = createTaskSession(env, slice)
   const pmVisible = visibleToolNames(env, pm.agent)
-  assert.equal(pmVisible.length, 28)
+  assert.equal(pmVisible.length, 29)
   assert.ok(pmVisible.includes('session_spawn_task'))
   assert.ok(pmVisible.includes('project_status'))
   assert.ok(pmVisible.includes('gate_submit'))
   assert.ok(pmVisible.includes('file_index'), 'PM 应能看到 file_index（文件回填索引）')
+  // v6.6（lumio 问题 #8）：阶段机配置必须有模型可见入口，不能只存在于 registry 的导出里。
+  assert.ok(pmVisible.includes('stage_config'), 'PM 应能看到 stage_config（阶段机配置）')
   for (const hidden of ['doc_write', 'evidence_add', 'session_task_report', 'session_finish_task']) {
     assert.ok(!pmVisible.includes(hidden), 'PM 不应看到 ' + hidden)
   }

@@ -189,7 +189,9 @@ async function main() {
   check('12b registry 能按 root 打开已初始化项目', Boolean(openedAgain && openedAgain.projectId), 'projectId=' + (openedAgain && openedAgain.projectId))
   project.initProject(reg, { root: SANDBOX, name: 'lumio（闸2 真实流程）' })
   const stage = project.currentStage(db)
-  const gateDoc = docs.createDocument(db, { sliceId: slice.id, type: 'report', logicalKey: 'report/gate2-closeout', title: '闸2 收口报告', stage: stage ? stage.key : undefined, ownerSession: 'dsh-qa-gate2' })
+  // 文档类型要合当前阶段的 deliverableTypes（v6.6 起门禁会校验）：
+  // 默认模板 S1 只允许 prd，用 report 会在走到判据之前就被 GATE_DELIVERABLE_INVALID 拒。
+  const gateDoc = docs.createDocument(db, { sliceId: slice.id, type: 'prd', logicalKey: 'prd/gate2-closeout', title: '闸2 收口 PRD', stage: stage ? stage.key : undefined, ownerSession: 'dsh-qa-gate2' })
   docs.writeDocumentVersion(db, { docId: gateDoc.id, content: '# 闸2 收口\n\n真实项目跑通：需求→实现→独立验收→verified→进度→门禁。\n', authorSession: 'dsh-qa-gate2' })
   // 门禁提交要经过 gate_submit 工具（它内部跑真实判据 + 建 pending approval），
   // 直接调 store.createDecision 会绕过机检 —— 那就不是"判据来自机器"了。

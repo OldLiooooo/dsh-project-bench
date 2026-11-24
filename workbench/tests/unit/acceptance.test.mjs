@@ -5,6 +5,7 @@
 import test from 'node:test'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import * as H from '../e2e/harness.mjs'
 
@@ -138,6 +139,42 @@ export async function makeSuite() {
     mkdirSync(join(root, 'src', 'deep'), { recursive: true })
     H.expectEqual(util.findProjectRoot(join(root, 'src', 'deep')), root, 'findProjectRoot 向上查找')
     H.expectEqual(util.findProjectRoot(undefined), undefined, 'findProjectRoot(undefined)')
+    // v6.6（lumio 问题 #4）：工作树里也要能找到项目根。
+    // 老实现只向上找 .project/project.json，而它不入 git —— 工作树在**主树旁边**时直接返回 undefined，
+    // 于是会话判定不出项目身份、整个项目工具面消失。两种工作树形状都要正确回到主树。
+    {
+      const wtBase = H.makeTempProject('wtbase')
+      const mainTree = join(wtBase, 'main')
+      mkdirSync(mainTree, { recursive: true })
+      const git = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      let gitWorks = true
+      try {
+        git(['init', '-q'], mainTree)
+        git(['config', 'user.email', 'test@example.com'], mainTree)
+        git(['config', 'user.name', 'test'], mainTree)
+        writeFileSync(join(mainTree, 'a.txt'), 'a\n')
+        mkdirSync(join(mainTree, '.project'), { recursive: true })
+        writeFileSync(join(mainTree, '.project', 'project.json'), '{"format":1}')
+        writeFileSync(join(mainTree, '.project', '.gitignore'), 'project.json\n')
+        git(['add', '-A'], mainTree)
+        git(['commit', '-qm', 'init'], mainTree)
+        // 与真实项目一致：project.json 不入库（git rm --cached 后工作区仍保留）
+        git(['rm', '-q', '--cached', '.project/project.json'], mainTree)
+        git(['commit', '-qm', 'untrack'], mainTree)
+        git(['worktree', 'add', '-q', join(mainTree, '.agents', 'worktrees', 'inside'), 'HEAD'], mainTree)
+        git(['worktree', 'add', '-q', join(wtBase, 'beside'), 'HEAD'], mainTree)
+      } catch (error) { gitWorks = false }
+      if (!gitWorks) {
+        // 沙箱禁 git 时不假装通过：这条断言依赖真实工作树形状。
+        H.expect(true, '（跳过）当前环境无法创建 git 工作树')
+      } else {
+        H.expectEqual(util.findProjectRoot(mainTree), mainTree, '主树：向上查找')
+        H.expectEqual(util.findProjectRoot(join(mainTree, '.agents', 'worktrees', 'inside')), mainTree, '工作树（主树内部）：应回到主树')
+        H.expectEqual(util.findProjectRoot(join(wtBase, 'beside')), mainTree, '工作树（主树旁边）：旧实现返回 undefined，必须回到主树')
+        H.expectEqual(util.findProjectRoot(join(wtBase, 'beside', 'src', 'deep')), mainTree, '工作树子目录：应回到主树')
+        H.expectEqual(util.findProjectRoot(wtBase), undefined, '没有任何项目时仍返回 undefined（不误判）')
+      }
+    }
     H.expectEqual(util.sha256('abc'), createHash('sha256').update('abc').digest('hex'), 'sha256 稳定')
     const sections = util.parseMarkdownSections('# 背景\n正文一\n## 方案\n正文二')
     H.expectDeepEqual(sections.map((s) => s.heading), ['背景', '方案'], 'markdown 章节标题')

@@ -2,6 +2,9 @@
 // project.json is the only file in .project/ that belongs in git; the DB is not committed.
 export const FORMAT = 1
 
+/** 收工作用域策略的默认值（scope.policies 的第一档，最严格）。 */
+export const SCOPE_POLICY_DEFAULT = 'strict'
+
 export const STAGE_TEMPLATE = [
   { key: 'S1', name: '产品', gate: 'G1', deliverableTypes: ['prd'] },
   { key: 'S2', name: 'UX', gate: 'G2', deliverableTypes: ['ux'] },
@@ -76,7 +79,9 @@ export function createProjectJson(input) {
     // v6.3：scopePolicy 以前没有任何写入方（全仓只有 scope.js 在读），于是"declare 策略"
     // 在真实项目里根本不可达，acceptedOutOfScope 成了死参数（lumio P0-2）。
     // 写在默认 project.json 里，PM 才有可能用 scope_policy 工具把它改掉。
-    scopePolicy: 'strict',
+    // v6.6：老项目（v6.3 之前生成）由 registry.backfillProjectJsonDefaults 补这个键 ——
+    // 只补缺失、不覆盖已有值，并落 project/config 事件。
+    scopePolicy: SCOPE_POLICY_DEFAULT,
     stageTemplate: STAGE_TEMPLATE,
     exportMap: defaultExportMap(),
     budget: defaultBudget(),
@@ -202,6 +207,63 @@ export function checkDeliverableType(projectJson, stageKey, type) {
     allowedTypes,
     reason: allowed ? undefined : ('阶段 ' + stageKey + ' 只允许产出 ' + allowedTypes.join('/') + '，不接受 ' + type),
   }
+}
+
+/**
+ * 门禁的「交付物集合」校验（v6.6，lumio 问题 #7）。
+ *
+ * 为什么需要它：`gate_submit` 原先只做三件事（阶段守卫 / 机检 / 证据非空），**完全不看
+ * 本次要冻结哪些文档**。实测传 `docIds=[]` 或不传都能建出 pending approval —— 于是
+ * 「空门禁」合法：不冻任何文档、不校验阶段交付类型，人点批准后阶段照样推进。
+ *
+ * 这是设计空白（v4 起如此），不是回归。修法刻意**不**引入「必须交齐所有类型」的强判定：
+ * 阶段的 deliverableTypes 是「本阶段允许产出什么」，不是「本次门禁必须冻什么」
+ * （真库里 G1 冻 7 篇 prd、G4 冻 1 篇 design 都是合法的）。这里只判三件可判定的事：
+ *
+ *   ① 门禁必须点名至少 1 篇文档 —— 否则「批准后冻结这些文档」是一句空话（empty-gate）；
+ *   ② 点名的文档必须**已经存在版本** —— 否则快照里没有 hash，批准时无内容可冻；
+ *   ③ 点名的文档类型必须在本阶段的 deliverableTypes 之内（阶段没声明则该档不约束，
+ *      与 `checkDeliverableType` 的「能判定才判定」一致）。handoff 豁免 —— 与 doc_write 同一条理由：
+ *      交接是每个任务会话的收工动作，不是本阶段要产出的交付物。
+ *
+ * 文档的 stage 字段**不**参与判定：真库里有 stage='S1' 的文档在 S2 阶段被提交（历史存量），
+ * 按 stage 归属会让正常门禁永远过不去；阶段的类型白名单已经表达了「这一阶段要什么」。
+ *
+ * @returns {{ok:boolean, issues:Array<{code:string,path?:string,message:string}>, checked:number}}
+ */
+export function checkGateDeliverables(projectJson, stageKey, docs) {
+  const issues = []
+  const list = Array.isArray(docs) ? docs : []
+  if (list.length === 0) {
+    issues.push({
+      code: 'GATE_NO_DOCUMENTS',
+      message: '门禁必须点名至少 1 篇要冻结的文档（docIds 不能为空）：否则「批准后冻结文档」没有对象，阶段推进也失去了可审的内容',
+    })
+    return { ok: false, issues, checked: 0 }
+  }
+  for (const doc of list) {
+    const id = doc && doc.id ? String(doc.id) : ''
+    if (!id) continue
+    // 两条路径传进来的形状不同：gate_submit 带 version/currentVersion，批准路径只有 currentVersion。
+    const version = Number(doc.currentVersion || doc.version || 0)
+    if (!(version > 0)) {
+      issues.push({ code: 'GATE_DOC_NO_VERSION', path: id, message: '门禁文档还没有任何版本，不能提交：' + id })
+      continue
+    }
+    // handoff 与 doc_write 的豁免保持同一条理由：交接是每个任务会话的收工动作，
+    // 不是「本阶段要产出的交付物」。把它判成类型违规，会让「冻结交接作为门禁依据」这种
+    // 完全正常的用法被拒；真库里 G1 的提交就同时含 prd 与 handoff。
+    if (doc.type === 'handoff') continue
+    const check = checkDeliverableType(projectJson, stageKey, doc.type)
+    if (!check.allowed) {
+      issues.push({
+        code: 'GATE_DELIVERABLE_NOT_ALLOWED',
+        path: id,
+        message: '阶段 ' + String(stageKey) + ' 只允许产出 ' + (check.allowedTypes || []).join('/') + '，不接受 ' + String(doc.type) + '（文档 ' + id + '）',
+      })
+    }
+  }
+  return { ok: issues.length === 0, issues, checked: list.length }
 }
 
 export function resolveStageTemplate(projectJson) {

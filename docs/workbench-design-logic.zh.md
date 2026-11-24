@@ -17,7 +17,7 @@
 
 | 标记 | 含义 | 例子 |
 |---|---|---|
-| 🟦 **【插件】** | 插件**自身的代码/机制**，装了插件就有 | 33 个工具、24 张表（23 普通 + 1 FTS5 虚拟）、13 个触发器、11 个 UI 槽位 |
+| 🟦 **【插件】** | 插件**自身的代码/机制**，装了插件就有 | 34 个工具、24 张表（23 普通 + 1 FTS5 虚拟）、13 个触发器、11 个 UI 槽位 |
 | 🟩 **【产出】** | 插件**在运行时生成的数据/文件**，属于你的项目 | `project.db` 里的切片/决策、`docs/product/prd-*.md`、`timeline.md` |
 
 **一句话区分**：🟦 是「软件」，🟩 是「软件产生的资料」。
@@ -140,14 +140,23 @@
 PM gate_submit
   ├─ ① 阶段守卫 validateGateTarget
   ├─ ② 文档快照 → approvals.snapshot_json（docId@version@hash）
-  ├─ ③ 机检 → FAIL 抛错（不留 pending）；PASS 存 evidence
-  └─ ④ 建 pending approval + 决策卡（🟩 落到 decisions/approvals 表）
+  ├─ ③ 证据守卫：至少 1 条（NO_EVIDENCE）
+  ├─ ④ 交付物守卫 checkGateDeliverables（v6.6）：至少 1 篇、已有版本、
+  │     类型在本阶段 deliverableTypes 内（阶段没声明则不约束）→ GATE_DELIVERABLE_INVALID
+  ├─ ⑤ 机检 → FAIL 抛错（不留 pending）；PASS 存 evidence
+  └─ ⑥ 建 pending approval + 决策卡（🟩 落到 decisions/approvals 表）
        ↓ 人点批准（面板 / POST /decision）
-  ├─ ⑤ 复跑判据 preflightGateApproval（**事务外**）
+  ├─ ⑦ 复跑判据 preflightGateApproval（**事务外**）
   │     不通过 / 与提交时不一致 → STALE_PRECHECK
-  ├─ ⑥ 文档守卫：版本/hash 变了 → STALE_APPROVAL
-  ├─ ⑦ 阶段推进 advanceStage（必须恰一个 active）
-  └─ ⑧ 🟩 冻结 + 导出 docs/ + approvals 行 + gate/approve 事件 + 唤醒 PM
+  ├─ ⑧ 文档守卫：版本/hash 变了 → STALE_APPROVAL
+  ├─ ⑨ 交付物守卫（再判一次：快照可被夹具/历史行绕过工具层，且提交后模板可能变过）
+  ├─ ⑩ 阶段推进 advanceStage（必须恰一个 active）
+  └─ ⑪ 🟩 冻结 + 导出 docs/ + approvals 行 + gate/approve 事件 + 唤醒 PM
+
+> **v6.6 补的是「空门禁」这个洞**（lumio 报告问题 7）：旧实现只看证据非空，
+> `docIds=[]` 也能建 pending approval —— 不冻任何文档、不校验阶段交付类型，人点批准后阶段照推。
+> 修法刻意**不**要求「交齐所有类型」（那是另一个更强的规则，会把合法的部分冻结判成错），
+> 只判三件可判定的事：至少 1 篇、必须有版本、类型必须在该阶段白名单内。
 ```
 
 **为什么复跑在事务外**：`db.tx` 是同步的，判据是 async。`await` 进同步事务会撕裂事务边界。
@@ -180,6 +189,13 @@ v1.1 把「决策落定 / 冻结 / 导出文件 / 阶段推进」全塞进一个
 - 模板来源：`project.json.stageTemplate`（🟩 在 store 里）
 - 换模板是**显式写路径** `applyStageRemap(ref, template, { confirmed })`，未确认抛 `CONFIRM_REQUIRED`
 - 旧阶段 `status='retired'`，**行与历史事件都保留，不 DELETE**
+- **v6.6：模型可见入口 `stage_config`（PM）**。此前这条能力只有 registry 的导出，
+  源码内零调用点、HTTP 与面板都没有入口 —— 「阶段机可配置」只对会手改 JSON 的人成立，
+  而这个项目的 PM 连文件工具都没有。三个动作：`get`（读生效模板）/ `plan`（只算影响）/
+  `apply`（写，结构性变更需 confirmed）。
+- **apply 必须同时写 `project.json.stageTemplate`**：`deliverableTypes` 只存在配置里
+  （stages 表没有类型列）。只改阶段行不写配置，会出现「阶段换成了 PRD/DEV，
+  类型约束还按 S1..S7 判」——约束静默失效且无报错。所以同步放在 `applyStageRemap` 写路径本身。
 
 **为什么不删**：`events` 是 append-only，历史 `stage/change` 事件指向旧 key。删行 = 审计断链。
 
@@ -271,6 +287,20 @@ v4 的实现拿「整个脏工作树 vs 本切片声明」比，于是**别人�
 
 同时修掉了 P1-2：判定改为在**会话自己的 cwd**（worktree）里做，不再固定读主工作树 ——
 「工作树里干活干净却被主树存量拒绝」不再成立。
+
+**v6.6：项目根定位本身也修了（lumio 报告问题 4 的剩余根因）**
+
+v6.4 让**校验**不再依赖 `findProjectRoot`，但 `findProjectRoot` 自己的回落缺陷还在，
+而且它决定的不是「在哪儿校验」，是「这个会话到底算不算项目会话」——坑更深：
+
+| 工作树位置 | 旧行为 | 后果 |
+|---|---|---|
+| 主树内部（lumio 的 `.agents/worktrees/...`） | 一路向上撞到主树 | 看起来能用，但靠的是目录形状巧合 |
+| 主树**旁边**（`git worktree add ../x`，完全合法） | 向上找不到 `.project` → `undefined` | `computeActor` 判不出身份 → **整个项目工具面消失** |
+
+根因：`.project/project.json` **不入 git**，工作树里根本没有它。现在遇到 `.git` 文件
+（工作树标记）就解析 `gitdir` 与 `commondir`，回到主树。只读文件、不 spawn git
+（沙箱里 spawn 可能被禁，找项目根不能依赖外部进程）。
 
 ---
 
@@ -455,9 +485,9 @@ stages     pending / active / done / retired
    用户 ⇄ PM 会话（preset: project-office）
           任务会话（preset: project-task，命名 角色-切片-动作）
 
-🟦 能力层：33 个工具
-   PM 独有 15 │ 双端共享 13 │ 任务独有 3 │ 验收(qa) 独有 0
-   → PM 可见 28，任务可见 15，验收可见 10，调研（只读角色）同任务面，普通会话/子 agent 可见 0
+🟦 能力层：34 个工具
+   PM 独有 17 │ 双端共享 13 │ 任务独有 3 │ 验收(qa) 独有 1
+   → PM 可见 29，任务可见 16，验收可见 10，调研（只读角色）同任务面，普通会话/子 agent 可见 0
 
 🟦 领域层
    store / docs / leases / export / import
@@ -475,16 +505,16 @@ stages     pending / active / done / retired
 
 ### 4.1 工具分配（v1.0 写的「22 + 15 = 37」是误导）
 
-**v6.4 总数 33**（v4 为 27，v5 加 3，v6 加 1 `file_index`，v6.3 加 2 `scope_policy` / `session_finish_qa`；v6.4 只改 import_inbox 的归属，不改数量）：
+**v6.6 总数 34**（v4 为 27，v5 加 3，v6 加 1 `file_index`，v6.3 加 2 `scope_policy` / `session_finish_qa`；v6.4 只改 import_inbox 的归属，不改数量；v6.6 加 1 `stage_config`）：
 
 | 类别 | 数量 | 举例 |
 |---|---|---|
-| PM 独有 | 16 | `gate_submit` `session_spawn_task` `slice_create` `decision_create` `project_init` `slice_scope`(v4) `session_spawn_qa`(v5) `period_roll`(v5) `file_index` `scope_policy`(v6.3) |
+| PM 独有 | 17 | `gate_submit` `session_spawn_task` `slice_create` `decision_create` `project_init` `slice_scope`(v4) `session_spawn_qa`(v5) `period_roll`(v5) `file_index` `scope_policy`(v6.3) `stage_config`(v6.6) |
 | 双端/多端共享 | 14 | `project_status` `doc_get` `slice_update` `artifact_add` `doc_freeze` `slice_verify`(pm+qa) `evidence_add`(task+qa) `import_inbox`(pm+task，v6.4) |
 | 验收独有 | 1 | `session_finish_qa`(v6.3)：**只结束自己**，不改切片状态（P0-3） |
 | 任务独有 | 3 | `doc_write` `session_finish_task` `session_task_report` |
 
-> **PM 可见 28，任务可见 16，验收（qa）可见 10**。v1.0 的「22 + 15 = 37 ≠ 26」是因为共享的工具被算了两遍。
+> **PM 可见 29，任务可见 16，验收（qa）可见 10**。v1.0 的「22 + 15 = 37 ≠ 26」是因为共享的工具被算了两遍。
 >
 > v5 三个新工具的共同点：**它们都是「不能顺手做」的动作**，所以从状态更新里拆出来单独成工具 ——
 > 验收要有签名人与建造者校验（`slice_verify`）、拉起验收会话不占租约（`session_spawn_qa`）、
@@ -909,7 +939,7 @@ CHECKER_ISOLATION_REQUIRED 项目要求隔离执行，但判据配置为 in-proc
 |---|---|---|
 | 判据隔离不是安全边界 | 恶意判据仍可读宿主文件（同进程空间，`spawn` EPERM 使进程级隔离不可用） | 中（已在 ADR 明写） |
 | 多人身份不能**强制**分离 | 能追责、不能阻止同人既提又批；无 RBAC | 中 |
-| 81 个空 catch 仍在（共 210 个 catch，2026-11-24 复核） | 多数是「失败不影响主流程」的降级路径，但审计噪音仍在 | 中 |
+| 81 个空 catch 仍在（共 217 个 catch，2026-11-24 复核） | 多数是「失败不影响主流程」的降级路径，但审计噪音仍在 | 中 |
 | ~~`period` 元数据从未写入~~ | **v5 已修**：`period_roll` 显式推进并写 meta + `period/roll` 事件；不做日历自动滚动（跨零点归属会变成猜） | — |
 | ~~无周报生成~~ | **v5 已修**：`weekly_report` 从项目库自动渲染（进度/待决策/阻塞/本期完成），确定性可重复，可直接贴 GitHub Issue | — |
 | ~~`deliverableTypes` 只写不读~~ | **v5 已修**：`doc_write` 新建文档时按阶段校验（`STAGE_DELIVERABLE_NOT_ALLOWED`）；只拦新建不拦追加 | — |
@@ -917,6 +947,8 @@ CHECKER_ISOLATION_REQUIRED 项目要求隔离执行，但判据配置为 in-proc
 | **仍无风险/问题/假设三本账** | 设计 §6.4 四本账只落了决策一本；风险 Top-N、问题日志、假设日志都没有表 | 中 |
 | ~~仍无看板~~ | **v5 已补**：看板 tab（7 列，其中「已交付未验收」与「已验收」分开两列 —— 后者才是进度） | — |
 | **仍无路线图/燃起图/指标页** | 设计 §7.2 七视图落到 6 个 tab（概览/看板/会话/文档/决策/时间线）+ 进度卡；燃起图与指标页仍未做（进度已有分母，做燃起图成本最低） | 中 |
+| ~~无阶段配置工具~~ | **v6.6 已修**：`stage_config`（PM，get/plan/apply）+ `applyStageRemap` 同步写 `project.json.stageTemplate` | — |
+| ~~`gate_submit` 不校验交付物类型~~ | **v6.6 已修**：至少 1 篇文档、必须有版本、类型在本阶段 `deliverableTypes` 内；批准路径同样判一次（`GATE_DELIVERABLE_INVALID`） | — |
 | **验收会话的工具面靠 actors 白名单** | 若将来新增工具忘了收紧，qa 会话可能拿到不该有的工具；没有「qa 不得写入」的自动断言 | 低 |
 | 未做反向登记 | 已有仓库的历史条目还在文档里，没进 DB | 中 |
 | 交付链未接 | commit/push/PR 仍由任务会话自己做 | 低 |

@@ -223,17 +223,40 @@ const gateRed = await callTool('gate_submit', {
 }, pm).then(() => undefined).catch((error) => error)
 check('⑩ 门禁缺证据 → NO_EVIDENCE（先挡住）', gateRed && gateRed.code === 'NO_EVIDENCE', gateRed ? gateRed.code : 'no error')
 
+// v6.6（lumio 问题 #7）：空门禁不能建出 pending approval。
+// 证据齐了但没有文档 → 必须停在交付物守卫（旧实现在判据绿时会真的提交成功）。
+const gateNoDocs = await callTool('gate_submit', {
+  gate: 'PRD-AUDIT', sliceId: slice.slice.id, docIds: [], evidenceIds: ['evidence-placeholder'],
+  summary: '（探针）有证据但没有文档',
+}, pm).then(() => undefined).catch((error) => error)
+check('⑩a 有证据但 docIds 为空 → GATE_DELIVERABLE_INVALID（空门禁进不去）',
+  gateNoDocs && gateNoDocs.code === 'GATE_DELIVERABLE_INVALID', gateNoDocs ? gateNoDocs.code : 'no error')
+
 // 真实判据此时是红灯（MEMORY_BEHIND）：补证据后再提交应当被机检拒绝
 const evidence = await callTool('evidence_add', {
   kind: 'review', resultSummary: 'PRD 评审：链接与目录检查通过', sliceId: slice.slice.id,
 }, taskAgentObj)
+// 门禁现在必须点名文档（v6.6）。用领域层直接建一篇 prd —— 探针要验的是「真实判据红灯」，
+// 不是 doc_write 的阶段类型校验，所以不走工具面、不引入无关依赖。
+const docsApi = await load('host/docs.js')
+const gateDoc = docsApi.createDocument(db, { sliceId: slice.slice.id, type: 'prd', logicalKey: 'prd/governance-probe', title: '治理探针 PRD' })
+docsApi.writeDocumentVersion(db, { docId: gateDoc.id, content: '# 治理探针 PRD\n\n用于验证门禁判据在真实仓库上生效。\n' })
+// 制造一次**确定的**红灯：真实 checker 要求「每个目录都登记在 policy.json」。
+// 为什么不依赖仓库当前状态：探针要验的是「红灯 → 门禁拒」这条机制，
+// 而真实仓库随时可能已经全绿（实测 2026-11-24 就变成了全绿，探针随即假红）。
+// 造一个未登记目录，再由「治理动作」把它登记 —— 红→绿是探针自己造的，可复算。
+const unregisteredDir = join(SANDBOX, 'probe-unregistered-dir')
+await mkdir(unregisteredDir, { recursive: true })
+await writeFile(join(unregisteredDir, 'README.md'), '# 未登记目录（探针制造的红灯）\n', 'utf8')
 const gatePrecheck = await callTool('gate_submit', {
-  gate: 'PRD-AUDIT', sliceId: slice.slice.id, docIds: [], evidenceIds: [evidence.evidence.id],
+  gate: 'PRD-AUDIT', sliceId: slice.slice.id, docIds: [gateDoc.id], evidenceIds: [evidence.evidence.id],
   summary: '申请 PRD-AUDIT 门禁',
 }, pm).then(() => undefined).catch((error) => error)
 check('⑪ 真实判据红灯 → gate_submit 被拒（GATE_PRECHECK_FAILED）', gatePrecheck && gatePrecheck.code === 'GATE_PRECHECK_FAILED', gatePrecheck ? String(gatePrecheck.message).slice(0, 200) : 'no error')
 const issueCodes = gatePrecheck && gatePrecheck.details && Array.isArray(gatePrecheck.details.issues) ? [...new Set(gatePrecheck.details.issues.map((item) => item.code))] : []
-check('⑫ 拒绝理由带真实判据码（MEMORY_BEHIND 等）', issueCodes.includes('MEMORY_BEHIND'), issueCodes.join(','))
+// 断言的是「拒绝理由来自真实判据、带可追溯的 code」，不是某个具体码 ——
+// 判据规则会随仓库演进（本轮起探针自己造 DIR_UNREGISTERED 红灯，之前依赖过 MEMORY_BEHIND）。
+check('⑫ 拒绝理由带真实判据码', issueCodes.length > 0 && issueCodes.every((code) => typeof code === 'string'), issueCodes.join(','))
 
 const approvalsAfterReject = db.db.prepare("SELECT COUNT(*) AS c FROM approvals WHERE status = 'pending'").get().c
 check('⑬ 被拒后不留 pending approval', Number(approvalsAfterReject) === 0, 'pending=' + String(approvalsAfterReject))
@@ -255,16 +278,20 @@ const policyPath = join(SANDBOX, 'tools/engineering/policy.json')
 const policy = JSON.parse(await readFile(policyPath, 'utf8'))
 if (!policy.ignoredDirectories.includes('.project')) {
   policy.ignoredDirectories = policy.ignoredDirectories.concat(['.project']).sort()
-  await writeFile(policyPath, JSON.stringify(policy, null, 2) + String.fromCharCode(10), 'utf8')
 }
+// 把探针制造的未登记目录登记进去（这就是上面那次红灯的正面修复，不是让判据闭嘴）。
+if (!policy.ignoredDirectories.includes('probe-unregistered-dir')) {
+  policy.ignoredDirectories = policy.ignoredDirectories.concat(['probe-unregistered-dir']).sort()
+}
+await writeFile(policyPath, JSON.stringify(policy, null, 2) + String.fromCharCode(10), 'utf8')
 const policyRegistered = JSON.parse(await readFile(policyPath, 'utf8')).ignoredDirectories.includes('.project')
-check('⑭a .project 被登记进仓库 policy.json（治理动作可审计）', policyRegistered === true, 'ignoredDirectories 含 .project')
+check('⑭a .project 与探针目录都被登记进 policy.json（治理动作可审计）', policyRegistered === true, 'ignoredDirectories 含 .project / probe-unregistered-dir')
 
 const recheck = await (await load('host/checkers.js')).runProjectCheckers(SANDBOX, { registry })
 check('⑭ 补齐记忆后判据转绿（真实的 green，不是绕过）', recheck.ok === true, (await load('host/checkers.js')).summarizeCheckRun(recheck).split(String.fromCharCode(10))[0])
 
 const gateGreen = await callTool('gate_submit', {
-  gate: 'PRD-AUDIT', sliceId: slice.slice.id, docIds: [], evidenceIds: [evidence.evidence.id],
+  gate: 'PRD-AUDIT', sliceId: slice.slice.id, docIds: [gateDoc.id], evidenceIds: [evidence.evidence.id],
   summary: '申请 PRD-AUDIT 门禁（判据已绿）',
 }, pm)
 check('⑮ 判据绿 → gate_submit 成功并生成 pending approval', Boolean(gateGreen.approvalId) && gateGreen.machineCheck && gateGreen.machineCheck.ok === true, 'approvalId=' + String(gateGreen.approvalId))

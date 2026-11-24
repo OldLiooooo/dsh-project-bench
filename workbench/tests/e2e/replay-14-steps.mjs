@@ -156,7 +156,7 @@ async function approveGate(host, ctx, db, input) {
       decidedBy: input.decidedBy || 'user:owner',
       rationale: input.rationale || '用户批准',
       confirmed: true,
-    }, { root: input.root, exportMap: input.exportMap, registry: host.deps && host.deps.registry })
+    }, { root: input.root, exportMap: input.exportMap, projectJson: input.projectJson, registry: host.deps && host.deps.registry })
     H.expect(result && result.decision && result.decision.status === 'approved', '决策应 approved')
     H.expect(result.actions && result.actions.approved === true, '门禁 approve 动作应执行')
     return result
@@ -292,7 +292,7 @@ export async function runReplay(options = {}) {
 
   // ---- 第 5 步：用户批准 PRD；冻结 + 导出；阶段 S1→S2 ----
   await step(5, '用户批准 PRD；冻结文档、导出 docs 快照、阶段 S1→S2', async () => {
-    const result = await approveGate(host, ctx, db, { decisionId: gate1DecisionRef.id, docIds: [prdDoc.id], evidenceIds: [], stageKey: 'S1', gate: 'G1', root, exportMap, rationale: 'PRD 认可' })
+    const result = await approveGate(host, ctx, db, { decisionId: gate1DecisionRef.id, docIds: [prdDoc.id], evidenceIds: [], stageKey: 'S1', gate: 'G1', root, exportMap, projectJson, rationale: 'PRD 认可' })
     const actions = result.actions
     H.expect(actions.frozenDocs.length >= 1, 'G1 应冻结相关文档')
     H.expect(actions.frozenDocs.some((doc) => doc.docId === prdDoc.id), 'G1 冻结集合应包含 PRD')
@@ -348,9 +348,9 @@ let reportRef = { id: undefined }
       options: [{ id: 'approve', label: '批准' }, { id: 'reject', label: '驳回' }], recommended: 'approve',
       consequences: '驳回将退回 UX 返工', irreversible: false, stage: 'S2', gate: 'G2', createdBy: pmSession.id,
     })
-    const g2Result = await approveGate(host, ctx, db, { decisionId: g2.id, docIds: [uxDocRef.id], evidenceIds: [], stageKey: 'S2', gate: 'G2', root, exportMap, rationale: '交互稿通过' })
+    const g2Result = await approveGate(host, ctx, db, { decisionId: g2.id, docIds: [uxDocRef.id], evidenceIds: [], stageKey: 'S2', gate: 'G2', root, exportMap, projectJson, rationale: '交互稿通过' })
     H.expectEqual(g2Result.actions.stage.to, 'S3', 'G2 应推进 S2→S3')
-    const g3Result = await approveGate(host, ctx, db, { decisionId: gate.id, docIds: [adrDocRef.id, specDoc.id], evidenceIds: [], stageKey: 'S3', gate: 'G3', root, exportMap, rationale: '架构通过' })
+    const g3Result = await approveGate(host, ctx, db, { decisionId: gate.id, docIds: [adrDocRef.id, specDoc.id], evidenceIds: [], stageKey: 'S3', gate: 'G3', root, exportMap, projectJson, rationale: '架构通过' })
     H.expectEqual(g3Result.actions.stage.to, 'S4', 'G3 应推进 S3→S4')
     H.expectEqual(activeStage().key, 'S4', '阶段应推进到 S4 实现')
     H.expect(g2Result.actions.frozenDocs.length + g3Result.actions.frozenDocs.length >= 2, 'G2/G3 应冻结 UX 与 ADR 文档')
@@ -410,7 +410,7 @@ let reportRef = { id: undefined }
       options: [{ id: 'approve', label: '批准' }, { id: 'reject', label: '退回' }], recommended: 'approve',
       consequences: '退回将让码农返工', irreversible: false, stage: 'S4', gate: 'G4', createdBy: pmSession.id,
     })
-    const g4Result = await approveGate(host, ctx, db, { decisionId: g4.id, docIds: [implDocRef.id], evidenceIds: [], stageKey: 'S4', gate: 'G4', root, exportMap, rationale: '实现交接完整' })
+    const g4Result = await approveGate(host, ctx, db, { decisionId: g4.id, docIds: [implDocRef.id], evidenceIds: [], stageKey: 'S4', gate: 'G4', root, exportMap, projectJson, rationale: '实现交接完整' })
     H.expectEqual(g4Result.actions.stage.to, 'S5', 'G4 应推进 S4→S5')
     testSession = store.createSession(db, { name: '测试-payment-core-回归', kind: 'task', role: '测试', sliceId: coreSlice.id, dshSessionId: 'dsh-tester-1', provider: 'deepseek-official', model: 'deepseek-flash' })
     leases.acquireLease(db, { sliceId: coreSlice.id, sessionId: testSession.id, ttlMs: 60 * 60 * 1000, reason: '独立验证' })
@@ -435,7 +435,7 @@ let reportRef = { id: undefined }
       options: [{ id: 'approve', label: '验收' }, { id: 'reject', label: '拒收' }], recommended: 'approve',
       consequences: '拒收将开缺陷任务回实现', irreversible: false, stage: 'S5', gate: 'G5', createdBy: pmSession.id,
     })
-    const result = await approveGate(host, ctx, db, { decisionId: gate.id, docIds: [reportRef.id], evidenceIds: [], stageKey: 'S5', gate: 'G5', root, exportMap, rationale: '验收通过' })
+    const result = await approveGate(host, ctx, db, { decisionId: gate.id, docIds: [reportRef.id], evidenceIds: [], stageKey: 'S5', gate: 'G5', root, exportMap, projectJson, rationale: '验收通过' })
     H.expectEqual(result.actions.stage.to, 'S6', 'G5 应推进 S5→S6')
     H.expectEqual(activeStage().key, 'S6', '阶段应推进到 S6 发布')
     return 'S6'
@@ -448,7 +448,7 @@ let reportRef = { id: undefined }
       options: [{ id: 'approve', label: '发布' }, { id: 'reject', label: '不发布' }], recommended: 'approve',
       consequences: '不发布则不导出快照', irreversible: false, stage: 'S6', gate: 'G6', createdBy: pmSession.id,
     })
-    const g6Result = await approveGate(host, ctx, db, { decisionId: g6.id, docIds: [reportRef.id], evidenceIds: [], stageKey: 'S6', gate: 'G6', root, exportMap, rationale: '发布' })
+    const g6Result = await approveGate(host, ctx, db, { decisionId: g6.id, docIds: [reportRef.id], evidenceIds: [], stageKey: 'S6', gate: 'G6', root, exportMap, projectJson, rationale: '发布' })
     H.expectEqual(g6Result.actions.stage.to, 'S7', 'G6 应推进 S6→S7')
     exportMod.exportSnapshot(db, { root })
     H.expect(eventKinds(db).includes('export/snapshot'), '应记录 export/snapshot 事件')
