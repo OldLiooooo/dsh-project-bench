@@ -29,6 +29,11 @@ dist/
 workbench/tests/e2e/.artifacts/
 .tmp-*/
 **/.tmp-*/
+# DSH 运行时导出物（subagent index/manager 等，见 2026-11-25 残留）
+.tmp-*.js
+.tmp-*.mjs
+.tmp-*.cjs
+.tmp-*.ps1
 *.log
 
 # ===== 临时脚本与探针 =====
