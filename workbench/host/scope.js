@@ -15,7 +15,7 @@
 //
 // 没有 git 或没有基线时**不假装通过**：返回 basis='unavailable'，并把「无法校验」如实标注，
 // 由调用方的策略决定拦不拦（默认拦：见 scope.validateFinish）。
-import { execFileSync } from 'node:child_process'
+import childProcess from 'node:child_process'
 import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fail, requireProjectId } from './db.js'
@@ -148,7 +148,9 @@ function tempIndexPath(gitDir, tag) {
 function runGit(cwd, args, options = {}) {
   const env = { ...process.env }
   if (options.indexFile) env.GIT_INDEX_FILE = options.indexFile
-  return execFileSync('git', args, {
+  // 通过默认导入对象调用，而不是具名绑定：测试可在沙箱禁止子进程的机器上注入
+  // 等价的 git 实现来验证归因逻辑；生产路径仍是原生 execFileSync。
+  return childProcess.execFileSync('git', args, {
     cwd,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -242,6 +244,25 @@ export function diffWorkspaceSnapshots(root, before, after, options = {}) {
   try {
     // 两棵树都含未跟踪文件，所以 diff 结果天然覆盖「新建了片外文件」这种最该拦的情况。
     const out = String(runGit(root, ['diff', '--name-status', '--no-renames', before.allTree, after.allTree], { timeoutMs }))
+    // HEAD 前进时，整树 diff 会把 merge/ff 带进来的上游提交也算到本次会话头上。
+    // 先用 before.head/after.head 算出「上游改动」，再从会话改动里剔除——
+    // 会话真正负责的是「工作树相对各自 HEAD 的增量」，不是「HEAD 自己移动了多少」。
+    // 老快照没有 head（unborn/历史数据）时保留原行为，不造假、也不误伤。
+    let upstreamFiles = []
+    let upstreamFiltered = false
+    let upstreamSet = new Set()
+    if (before.head && after.head && before.head !== after.head) {
+      const upstreamOut = String(runGit(root, ['diff', '--name-status', '--no-renames', before.head, after.head], { timeoutMs }))
+      for (const line of upstreamOut.split(/\r?\n/)) {
+        if (!line.trim()) continue
+        const parts = line.split('\t')
+        if (parts.length < 2) continue
+        const path = normalizePath(parts[1])
+        if (path) upstreamSet.add(path)
+      }
+      upstreamFiles = [...upstreamSet]
+      upstreamFiltered = upstreamFiles.length > 0
+    }
     const files = []
     for (const line of out.split(/\r?\n/)) {
       if (!line.trim()) continue
@@ -250,9 +271,17 @@ export function diffWorkspaceSnapshots(root, before, after, options = {}) {
       const status = (parts[0] || 'M').trim().slice(0, 1) || 'M'
       const path = normalizePath(parts[1])
       if (!path || isIgnored(path)) continue
+      if (upstreamFiltered && upstreamSet.has(path)) continue
       files.push({ path, status })
     }
-    return { basis: 'git', baseline: before.allTree.slice(0, 12), files }
+    const result = { basis: 'git', baseline: before.allTree.slice(0, 12), files }
+    if (upstreamFiltered) {
+      result.upstreamFiles = upstreamFiles
+      result.attribution = 'mixed'
+      result.attributionNote = 'HEAD 在会话期间前进（' + before.head.slice(0, 12) + ' → ' + after.head.slice(0, 12)
+        + '）：' + upstreamFiles.length + ' 个上游文件已从本次会话改动中剔除，仅保留本地改动。'
+    }
+    return result
   } catch (error) {
     return unavailable('git-failed:' + String((error && error.message) || error).slice(0, 160))
   }
@@ -295,7 +324,7 @@ export function collectWorkspaceChanges(root, options = {}) {
   if (!existsSync(join(root, '.git'))) {
     return { basis: 'unavailable', reason: 'no-git-baseline', files: [] }
   }
-  const run = (args) => execFileSync('git', args, {
+  const run = (args) => childProcess.execFileSync('git', args, {
     cwd: root,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -434,12 +463,17 @@ export function validateFinish(db, input = {}) {
   const scopeDeclared = classified.declared.length > 0
   // 「能判定」= 有 git 基线 + 本切片声明过作用域（否则 in/out 的边界根本不存在）
   const verifiable = changes.basis === 'git' && scopeDeclared
+  // 语义：没有自己声明的写作用域时，inScope/outOfScope/crossScope 的边界都不存在——
+  // 「crossScope」只是说某条路径属于别人的声明，对本切片而言与「域外」没有区别，
+  // 因此不能据此拒绝收工（与 outOfScope 的门禁处理保持一致）。
+  // 数据仍保留在 counts/crossScope 里供透明审计，只是不进 issues、不构成门禁。
+  const crossScopeIsMeaningful = scopeDeclared && verifiable
   const unresolvedReason = changes.basis !== 'git'
     ? ('no-git-baseline：' + (changes.reason || '工作区不是 git 仓库'))
     : (!scopeDeclared ? 'no-scope-declared：本切片没有声明写作用域，无法区分「片内」与「片外」' : undefined)
   const issues = []
   if (policy !== 'off') {
-    if (classified.crossScope.length > 0 && !acceptCrossScope) {
+    if (classified.crossScope.length > 0 && crossScopeIsMeaningful && !acceptCrossScope) {
       issues.push({
         code: 'CROSS_SCOPE_CHANGES',
         message: '改动了其它切片声明的作用域：' + classified.crossScope.map((file) => file.path).slice(0, 8).join(', ')
@@ -505,4 +539,23 @@ export function validateFinish(db, input = {}) {
 export function scopePolicyOf(projectJson) {
   const value = projectJson && projectJson.scopePolicy
   return SCOPE_POLICIES.includes(value) ? value : 'strict'
+}
+
+/**
+ * 策略来源标注（缺陷 4）：让「字段缺失 → 默认 strict」不再静默。
+ *
+ * scopePolicyOf() 的签名与返回值保持不变（调用方很多）；本函数是**附加**信息，
+ * PM 的 scope_policy(get) 与收工事件都能看到 policy 是项目里显式配的，
+ * 还是因为 project.json 快照里没有 scopePolicy 字段而落到了默认值。
+ *
+ * @returns {{policy: string, source: 'configured'|'default', configPath: string}}
+ */
+export function scopePolicyInfo(projectJson) {
+  const raw = projectJson && projectJson.scopePolicy
+  const configured = SCOPE_POLICIES.includes(raw)
+  return {
+    policy: configured ? raw : 'strict',
+    source: configured ? 'configured' : 'default',
+    configPath: 'project.json · scopePolicy',
+  }
 }

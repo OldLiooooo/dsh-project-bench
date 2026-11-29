@@ -21,7 +21,7 @@ import { registerSessionHooks } from '../../host/session-hooks.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const EXPECTED_TOOLS = [
-  'artifact_add', 'decision_create', 'doc_export', 'doc_freeze', 'doc_get', 'doc_list', 'doc_write',
+  'artifact_add', 'decision_create', 'doc_export', 'doc_freeze', 'doc_unfreeze', 'doc_get', 'doc_list', 'doc_write',
   'evidence_add', 'export_project', 'file_index', 'gate_submit', 'import_inbox', 'project_brief',
   'project_init', 'project_status', 'project_recall', 'scope_policy', 'session_finish_qa', 'stage_config',
   'session_finish_task', 'session_send_task',
@@ -192,14 +192,14 @@ test('工具清单与契约一致（34 个：v4 的 slice_scope、v5 的 slice_v
   }
 })
 
-test('when 过滤：PM 看 29 个、任务会话看 16 个、验收会话看 10 个、普通/子 agent 看 0 个', async (t) => {
+test('when 过滤：PM 看 30 个、任务会话看 17 个、验收会话看 10 个、普通/子 agent 看 0 个', async (t) => {
   const env = createEnv()
   t.after(() => env.dispose())
   const pm = createPm(env)
   const slice = createSlice(env)
   const task = createTaskSession(env, slice)
   const pmVisible = visibleToolNames(env, pm.agent)
-  assert.equal(pmVisible.length, 29)
+  assert.equal(pmVisible.length, 30)
   assert.ok(pmVisible.includes('session_spawn_task'))
   assert.ok(pmVisible.includes('project_status'))
   assert.ok(pmVisible.includes('gate_submit'))
@@ -210,7 +210,7 @@ test('when 过滤：PM 看 29 个、任务会话看 16 个、验收会话看 10 
     assert.ok(!pmVisible.includes(hidden), 'PM 不应看到 ' + hidden)
   }
   const taskVisible = visibleToolNames(env, task.agent)
-  assert.equal(taskVisible.length, 16)
+  assert.equal(taskVisible.length, 17)
   // v6.4（lumio P2-2）：任务会话也能导入外部产物 —— 否则 imports 表恒空，外部材料无从溯源。
   assert.ok(taskVisible.includes('import_inbox'), '任务会话应能 import_inbox（限本切片）')
   assert.ok(taskVisible.includes('doc_write'))
@@ -285,9 +285,13 @@ test('PM 派任务：session_spawn_task 写 sessions 行 + 租约 + project-task
   assert.equal(row.role, '产品')
   assert.equal(row.status, 'active')
   assert.equal(row.sliceId, slice.id)
-  const lease = leases.getLease(env.db, slice.id)
-  assert.ok(lease)
+  // 缺陷 #18：租约按「切片 × 写通道」独占，产品角色写 PRD → doc 通道（不再是全局 code 锁）。
+  const lease = leases.getLease(env.db, slice.id, leases.channelOfRole('产品'))
+  assert.ok(lease, '产品会话应持有 doc 通道租约')
+  assert.equal(lease.channel, 'doc')
   assert.equal(lease.sessionId, row.id)
+  // 关键回归：同切片的实现会话（code 通道）不再被文档会话挡住 —— 这就是 #18 要解的死锁。
+  assert.equal(leases.getLease(env.db, slice.id, 'code'), undefined, 'doc 通道的锁不得占用 code 通道')
   // activation 参数：project-task preset、childId、parent、prompt 含角色卡与切片简报
   assert.equal(env.activations.length, 1)
   const spec = env.activations[0]

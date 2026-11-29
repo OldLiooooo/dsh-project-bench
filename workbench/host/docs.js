@@ -203,6 +203,37 @@ export function freezeDocument(db, input = {}) {
   })
 }
 
+/**
+ * 解冻文档，使其可以追加新版本（v6.7，平台缺陷 #23）。
+ *
+ * 设计取舍：frozen 文档不允许就地改写任何既有版本（版本只增不改），解冻只是把 documents.status
+ * 从 'frozen' 改回 'review'；所有版本上的 frozen 标记都不动（那是历史事实）。
+ * 时间线里 doc/freeze 事件也不撤回。这样"冻结过的版本"仍是事实，返工可以在同一 logicalKey 下
+ * 追加新版本，历史链路不断。调用方必须给理由，理由进 doc/unfreeze 事件，可审计。
+ */
+export function unfreezeDocument(db, input = {}) {
+  const documentId = requiredText(input.docId || input.documentId, 'docId')
+  const reason = requiredText(input.reason, 'reason')
+  return db.tx(() => {
+    const doc = getDocument(db, documentId)
+    if (!doc) throw fail('NOT_FOUND', 'document not found: ' + documentId)
+    if (doc.status !== 'frozen') return doc
+    const at = nowIso()
+    db.db.prepare("UPDATE documents SET status = 'review', updated_at = ? WHERE id = ?").run(at, documentId)
+    // 版本上的 frozen 标记是历史事实，一律不动：写新版本只走 writeDocumentVersion（只看
+    // documents.status），从不改写既有版本。解冻只把 status 从 frozen 改回 review。
+    db.appendEvent({
+      kind: 'doc/unfreeze',
+      sliceId: doc.sliceId,
+      subjectType: 'document',
+      subjectId: documentId,
+      actorSession: input.actorSession ?? undefined,
+      payload: { version: doc.currentVersion, reason: reason.slice(0, 300) },
+    })
+    return getDocument(db, documentId)
+  })
+}
+
 // ---------------------------------------------------------------------------
 // doc_sections / doc_fts（派生层，可重复重建；不写事件，因为由 doc/version 事件覆盖）
 // ---------------------------------------------------------------------------

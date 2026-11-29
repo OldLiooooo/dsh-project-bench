@@ -624,7 +624,10 @@ export function endSession(db, input = {}) {
         handoffId: handoffId || undefined,
         attempt: before.attempt || undefined,
         failureCode: failed ? failureCode : undefined,
-        failureDetail: failed && failureDetail ? failureDetail.slice(0, 500) : undefined,
+        // v6.7（平台缺陷 #22）：failureDetail 不再截断到 500 字符。
+        // 验收拒签的完整理由必须留在时间线里；过去断在 500 字符，今晚靠解压 422 帧 transcript 才还原。
+        // DB 的 sessions.failure_detail 列本身是 TEXT（无长度限制），这里没有理由再截。
+        failureDetail: failed && failureDetail ? failureDetail : undefined,
       },
     })
     return getSession(db, id)

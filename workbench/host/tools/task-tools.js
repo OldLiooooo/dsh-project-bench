@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fail } from '../db.js'
 import { nowIso } from '../util.js'
 import { notifyPm, invalidateActorCache } from '../orchestration.js'
-import { validateFinish, scopePolicyOf } from '../scope.js'
+import { validateFinish, scopePolicyOf, scopePolicyInfo } from '../scope.js'
 import { checkDeliverableType, isReadonlyRole } from '../project-defaults.js'
 
 /** project.json（缺失/读取失败时返回 undefined —— 由 checkDeliverableType 当作「不约束」）。 */
@@ -175,7 +175,14 @@ export const docWrite = {
     if (!sliceId) throw fail('INVALID', '文档没有关联切片，无法校验写作用域')
     // 只读角色不持租约（见 orchestration.spawnTaskSession）：它写的是 DB 里的调研报告，
     // 不是切片产物，所以既不占写作用域，也不该被别人的租约挡住（查资料时同切片可能正在实现）。
-    if (!isReadonlyRole(actor.role)) deps.leases.assertWriteScope(db, { sliceId: sliceId, sessionId: actor.session.id })
+    if (!isReadonlyRole(actor.role)) {
+      // 缺陷 #18：文档类写入走 doc 通道（产品/UX/架构），实现类走 code，各自只挡同通道的写者。
+      deps.leases.assertWriteScope(db, {
+        sliceId: sliceId,
+        sessionId: actor.session.id,
+        channel: typeof deps.leases.channelOfRole === 'function' ? deps.leases.channelOfRole(actor.role) : undefined,
+      })
+    }
     const written = deps.docs.writeDocumentVersion(db, {
       docId: doc.id,
       content: content,
@@ -212,7 +219,13 @@ export const evidenceAdd = {
     const sliceId = requireSliceId(actor, optionalText(args.sliceId))
     // 验收会话不占租约（它不写工作区），跳过写作用域校验；任务会话必须过租约。
     // v6：只读角色（调研）同样不持租约，跳过——否则它会被同切片正在实现的会话的租约挡住。
-    if (actor.kind === 'task' && !isReadonlyRole(actor.role)) deps.leases.assertWriteScope(actor.db, { sliceId: sliceId, sessionId: actor.session.id })
+    if (actor.kind === 'task' && !isReadonlyRole(actor.role)) {
+      deps.leases.assertWriteScope(actor.db, {
+        sliceId: sliceId,
+        sessionId: actor.session.id,
+        channel: typeof deps.leases.channelOfRole === 'function' ? deps.leases.channelOfRole(actor.role) : undefined,
+      })
+    }
     const contextTaskId = actor.session && actor.session.context ? actor.session.context.taskId : undefined
     const evidence = deps.store.addEvidence(actor.db, {
       sliceId: sliceId,
@@ -288,20 +301,23 @@ function _ctxOf(deps, _exec) {
 }
 
 /**
- * 收工被拒的收尾：写 scope/reject 事件 -> 结束会话 -> 释放租约。
+ * 收工被拒的收尾（缺陷 3）：只写 scope/reject 事件，**不结束会话、不释放租约、不失效 actor 缓存**。
  *
- * 为什么「被拒也要结束会话」：拒绝的本意是「这次交付不合格」，不是「你可以继续挂着」。
- * 原实现把 throw 放在 endSession 之前，于是被拒的会话停在 active、还持有切片写锁到 TTL 到期，
- * 同切片的下一个会话连进场都进不来（LEASE_HELD）；而这一整套失败又没有任何事件留痕。
- * 现在：拒绝先落一条可复核事件（哪些文件、哪个策略），再让会话以 failed 离场并释放租约。
- * 补完/回滚后重派一次即可，不需要等 TTL。
+ * 为什么改成「非终态拒绝」：
+ *   旧实现把 endSession(failed) + releaseLease + invalidateActorCache 放在 throw 之前，
+ *   于是收工被拒后会话直接消失：session_task_report / doc_write / project_status 全部
+ *   「unknown tool」，11 个会话被判为 failed，调用方既不能补完再收工，也不能向 PM 申诉。
+ *   拒绝的本意是「这次交付不合格，可以补完再试」，不是「把会话端点掉」。
+ *
+ * 现在：拒绝只落一条可复核事件（issues/counts/crossScope/outOfScope/policy 全在），
+ * 会话保持 active、租约与工具集保持可用，调用方拿到明确的 retryHint 后可以：
+ *   ① 回滚片外改动后原样重试；
+ *   ② 带 acceptedOutOfScope=true + outOfScopeReason（declare/off 策略下）重试；
+ *   ③ 由 PM 用 scope_policy(set, declare) 切策略后重试。
  */
 function rejectFinish(deps, actor, input) {
   const db = actor.db
   const scopeCheck = input.scopeCheck || {}
-  const detail = '作用域校验未通过（policy=' + String(scopeCheck.policy || '-')
-    + ', verifiable=' + String(scopeCheck.verifiable === true)
-    + '）：' + (Array.isArray(scopeCheck.issues) ? scopeCheck.issues.map(function (issue) { return issue.message }).join('；') : '')
   try {
     db.tx(function () {
       db.appendEvent({
@@ -314,6 +330,7 @@ function rejectFinish(deps, actor, input) {
         payload: {
           status: input.status,
           policy: scopeCheck.policy,
+          scopePolicySource: input.scopePolicySource,
           attribution: scopeCheck.attribution,
           basis: scopeCheck.basis,
           verifiable: scopeCheck.verifiable === true,
@@ -326,25 +343,13 @@ function rejectFinish(deps, actor, input) {
       })
       return true
     })
-  } catch (error) { /* 事件写失败不能阻断离场：离场比留痕更重要 */ }
-  try {
-    deps.store.endSession(db, {
-      id: actor.session.id,
-      // 会话以 failed 结束：它确实没交付。用 interrupted 会让重启对账误以为「进程重启打断」，
-      // 而这里的原因是可复核的（scope/reject 事件 + failureCode）。
-      status: 'failed',
-      failureCode: 'OUT_OF_SCOPE_CHANGES',
-      failureDetail: detail.slice(0, 500),
-    })
-  } catch (error) { /* 结束失败也不阻断抛错：调用方仍会看到明确拒绝 */ }
-  try { deps.leases.releaseLease(db, { sliceId: input.sliceId, sessionId: actor.session.id }) } catch (error) { /* 租约本就不属于它 */ }
-  try { invalidateActorCache(actor.dshSessionId) } catch (error) { /* 缓存失效失败不阻断 */ }
+  } catch (error) { /* 事件写失败不能阻断拒绝：错误仍会抛给调用方 */ }
 }
 
 /** session_finish_task：任务会话收工（校验 handoff + 证据≥1 + 片外零改动声明）。 */
 export const sessionFinishTask = {
   name: 'session_finish_task',
-  description: '任务会话收工。硬校验：handoff 正文非空、证据 ≥1 条（evidenceIds 或已记录）、租约栅栏有效；status=done 时还要过切片作用域校验（对真实 git diff，不再只认声明）。status=failed 时片外改动只报告不拦截（如实记录失败不该被存量脏改动堵死），但改动其它切片作用域仍需显式接受。被拒时会话会被结束、租约会被释放并落 scope/reject 事件（不留 active 幽灵）。通过后写交接文档、结束会话、释放租约、通知 PM。',
+  description: '任务会话收工。硬校验：handoff 正文非空、证据 ≥1 条（evidenceIds 或已记录）、租约栅栏有效；status=done 时还要过切片作用域校验（对真实 git diff，不再只认声明）。status=failed 时片外改动只报告不拦截（如实记录失败不该被存量脏改动堵死），但改动其它切片作用域仍需显式接受。被拒时只落 scope/reject 事件，会话保持 active、租约与工具集仍可用，可补完/带 acceptedOutOfScope+outOfScopeReason/由 PM 切 declare 后重试。通过后写交接文档、结束会话、释放租约、通知 PM。',
   parameters: params({
     status: S('done | failed（默认 done）'),
     handoff: S('交接正文：做了什么、怎么验证、遗留/风险、下一步'),
@@ -380,7 +385,11 @@ export const sessionFinishTask = {
     // 租约守卫：收工也是一次写入。租约被他人接管后仍允许收工会让「任务 done / 切片 review」
     // 与「别人持租在写」同时成立（P1 缺陷）。这里在写入前先确认写作用域仍属于本会话。
     // v4：除 holder 外还校验栅栏令牌——抢占后旧会话的重试必须被拒（LEASE_FENCED）。
-    deps.leases.assertWriteScope(db, { sliceId: sliceId, sessionId: actor.session.id })
+    deps.leases.assertWriteScope(db, {
+      sliceId: sliceId,
+      sessionId: actor.session.id,
+      channel: typeof deps.leases.channelOfRole === 'function' ? deps.leases.channelOfRole(actor.role) : undefined,
+    })
     const contextTaskId = actor.session && actor.session.context ? actor.session.context.taskId : undefined
     // 证据校验：显式 evidenceIds 或本切片/本任务已记录的证据，至少 1 条
     let evidenceCount = 0
@@ -419,11 +428,16 @@ export const sessionFinishTask = {
     //      crossScope 仍拦截 —— 改到别人已声明的地盘与本次成败无关，失败不能当作通行证。
     //      但它同样降级成「显式接受可放行」：否则把别人未提交的存量当自家改动仍会把失败堵死。
     //   2) 留痕层：无论放行还是拒绝，都写一条 scope/finish 或 scope/reject 事件；
-    //      拒绝路径**先结束会话、释放租约**再抛错 —— 不能留 active 幽灵。
+    //      缺陷 3：拒绝路径只留痕、不结束会话/不释放租约 —— 会话保持 active 可补完重试。
     const isFailedFinish = status === 'failed'
     let scopeCheck
+    let policyInfo
     try {
       const projectJson = deps.registry && typeof deps.registry.projectJson === 'function' ? deps.registry.projectJson(actor.root) : undefined
+      // 缺陷 4：策略读取与 PM 的 scope_policy(get) 必须走同一个 deps.scope 口径，
+      // 并把「字段缺失 → 默认 strict」的来源标注带进 scope/finish 与 scope/reject 事件。
+      const scopePolicyInfoOf = deps.scope && typeof deps.scope.scopePolicyInfo === 'function' ? deps.scope.scopePolicyInfo : scopePolicyInfo
+      policyInfo = scopePolicyInfoOf(projectJson)
       // 走 deps.scope（而不是直接调 import 进来的函数）：作用域判定要能按会话工作树采集 diff
       // （lumio P1-2：校验固定读主工作树），可替换是本轮修复的前提；测试也靠它注入确定性 diff。
       const validateFinishFn = deps.scope && typeof deps.scope.validateFinish === 'function' ? deps.scope.validateFinish : validateFinish
@@ -457,15 +471,18 @@ export const sessionFinishTask = {
       }
     }
     if (!scopeCheck.ok) {
-      // 拒绝路径必须留痕 + 必须离场。原实现在 endSession 之前 throw，于是：
-      // a) 事件表里查不到任何作用域拒绝（lumio 真库搜 8 类错误码命中 0，误报次数无法复核）；
-      // b) 会话停在 active、还持有租约，只能等 30 分钟 TTL —— 比失败更糟。
-      rejectFinish(deps, actor, { sliceId: sliceId, status: status, scopeCheck: scopeCheck })
-      throw fail('OUT_OF_SCOPE_CHANGES', '收工被拒（会话已结束、租约已释放，可补完再收工）—— ' + scopeCheck.issues.map(function (issue) { return issue.message }).join('；'), {
+      // 缺陷 3：拒绝只留痕，不结束会话、不释放租约。会话保持 active，工具集仍可用，
+      // 让调用方能补完/显式接受/切策略后原样重试，而不是被踢出会话对着 unknown tool 发呆。
+      const retryHint = '可回滚片外改动后原样重试；或带 acceptedOutOfScope=true + outOfScopeReason（declare/off 策略下）重试；或由 PM 用 scope_policy(set, declare) 切到 declare 后重试。'
+      rejectFinish(deps, actor, { sliceId: sliceId, status: status, scopeCheck: scopeCheck, scopePolicySource: policyInfo && policyInfo.source })
+      throw fail('OUT_OF_SCOPE_CHANGES', '收工被拒（会话仍保持 active，工具集仍可用；可带 acceptedOutOfScope+outOfScopeReason 或 scope_policy 切 declare 后重试）—— ' + scopeCheck.issues.map(function (issue) { return issue.message }).join('；'), {
         sliceId: sliceId,
-        sessionEnded: true,
+        sessionEnded: false,
+        retryHint: retryHint,
         scope: {
-          policy: scopeCheck.policy, basis: scopeCheck.basis, verifiable: scopeCheck.verifiable,
+          policy: scopeCheck.policy,
+          scopePolicySource: policyInfo && policyInfo.source,
+          basis: scopeCheck.basis, verifiable: scopeCheck.verifiable,
           counts: scopeCheck.counts, outOfScope: scopeCheck.outOfScope, crossScope: scopeCheck.crossScope,
           declared: scopeCheck.declared, issues: scopeCheck.issues,
         },
@@ -494,6 +511,7 @@ export const sessionFinishTask = {
           payload: {
             status: status,
             policy: scopeCheck.policy,
+            scopePolicySource: policyInfo && policyInfo.source,
             basis: scopeCheck.basis,
             verifiable: scopeCheck.verifiable === true,
             counts: scopeCheck.counts,
@@ -525,7 +543,12 @@ export const sessionFinishTask = {
       failureCode: status === 'failed' ? (optionalText(args.failureCode) || 'TASK_REPORTED_FAILED') : undefined,
       failureDetail: status === 'failed' ? (optionalText(args.failureDetail) || handoff.slice(0, 500)) : undefined,
     })
-    try { deps.leases.releaseLease(db, { sliceId: sliceId, sessionId: actor.session.id }) } catch (error) { /* 租约已释放/被他人持有 */ }
+    try {
+      // 缺陷 #18：收工要释放本会话持有的全部通道租约，不能只放 code ——
+      // 否则发布/文档会话收工后仍占着 release/doc 通道，同切片的下一个同角色会话进不来。
+      if (typeof deps.leases.releaseLeasesOfSession === 'function') deps.leases.releaseLeasesOfSession(db, { sliceId: sliceId, sessionId: actor.session.id })
+      else deps.leases.releaseLease(db, { sliceId: sliceId, sessionId: actor.session.id })
+    } catch (error) { /* 租约已释放/被他人持有 */ }
     invalidateActorCache(actor.dshSessionId)
     const notified = await notifyPm(deps.ctx, deps, db, {
       senderAgent: _exec && _exec.agent,

@@ -65,7 +65,11 @@ export const artifactAdd = {
   execute: async function (args, _exec, actor, deps) {
     const sliceId = optionalText(args.sliceId) || (actor.kind === 'task' ? requireSliceId(actor, undefined) : undefined)
     if (actor.kind === 'task' && sliceId) {
-      deps.leases.assertWriteScope(actor.db, { sliceId: sliceId, sessionId: actor.session.id })
+      deps.leases.assertWriteScope(actor.db, {
+        sliceId: sliceId,
+        sessionId: actor.session.id,
+        channel: typeof deps.leases.channelOfRole === 'function' ? deps.leases.channelOfRole(actor.role) : undefined,
+      })
     }
     const artifact = deps.store.addArtifact(actor.db, {
       sliceId: sliceId,
@@ -95,12 +99,42 @@ export const docFreeze = {
     if (!doc) throw fail('NOT_FOUND', '文档不存在：' + docId)
     if (actor.kind === 'task') {
       if (doc.sliceId !== actor.sliceId) throw fail('PERMISSION_DENIED', '任务会话只能冻结本切片文档：' + (actor.sliceId || '(无)'))
-      if (doc.sliceId) deps.leases.assertWriteScope(actor.db, { sliceId: doc.sliceId, sessionId: actor.session.id })
+      if (doc.sliceId) {
+        deps.leases.assertWriteScope(actor.db, {
+          sliceId: doc.sliceId,
+          sessionId: actor.session.id,
+          channel: typeof deps.leases.channelOfRole === 'function' ? deps.leases.channelOfRole(actor.role) : undefined,
+        })
+      }
     }
     const version = args.version === undefined || args.version === null ? undefined : Number(args.version)
     const frozen = deps.docs.freezeDocument(actor.db, { docId: docId, version: version, actorSession: actor.dshSessionId })
     notifyWrite(deps, actor)
     return { doc: minimalDocument(frozen) }
+  },
+}
+
+/** doc_unfreeze：解冻文档，使其可以追加新版本（冻结过的版本仍是事实，历史不回退）。 */
+export const docUnfreeze = {
+  name: 'doc_unfreeze',
+  description: '解冻冻结文档，使同一 logicalKey 下可追加新版本（返工不再必须开新文档）。仅 PM 或本切片任务会话可调用；必须给理由，落 doc/unfreeze 事件；历史冻结版本不回退。',
+  parameters: params({
+    docId: S('文档 id'),
+    reason: S('解冻理由（必填，写入事件时间线）'),
+  }, ['docId', 'reason']),
+  actors: ['pm', 'task'],
+  execute: async function (args, _exec, actor, deps) {
+    const docId = requireText(args.docId, 'docId')
+    const reason = requireText(args.reason, 'reason')
+    const doc = deps.docs.getDocument(actor.db, docId)
+    if (!doc) throw fail('NOT_FOUND', '文档不存在：' + docId)
+    if (actor.kind === 'task') {
+      if (doc.sliceId !== actor.sliceId) throw fail('PERMISSION_DENIED', '任务会话只能解冻本切片文档：' + (actor.sliceId || '(无)'))
+      if (doc.sliceId) deps.leases.assertWriteScope(actor.db, { sliceId: doc.sliceId, sessionId: actor.session.id })
+    }
+    const restored = deps.docs.unfreezeDocument(actor.db, { docId: docId, reason: reason, actorSession: actor.dshSessionId })
+    notifyWrite(deps, actor)
+    return { doc: minimalDocument(restored) }
   },
 }
 
@@ -193,5 +227,5 @@ export const sessionFinishQa = {
 }
 
 export function createSharedTools(_ctx, _deps) {
-  return [taskUpdate, artifactAdd, docFreeze, fileIndex, sessionFinishQa]
+  return [taskUpdate, artifactAdd, docFreeze, docUnfreeze, fileIndex, sessionFinishQa]
 }

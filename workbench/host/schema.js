@@ -6,7 +6,8 @@
 //   v3  decisions.answer（人到底选了哪个选项）
 //   v4  失败状态 / 租约栅栏 / 切片作用域 / 导出 outbox / 身份（见 §V4）
 //   v5  Verified Done：slices 增 verified 状态与验收人 / 证据增 verified_at；触发器防「未验证冒充已完成」
-export const SCHEMA_VERSION = 5
+//   v6  租约通道化（平台缺陷 #18）：leases 主键 slice_id -> (slice_id, channel)
+export const SCHEMA_VERSION = 6
 
 const STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
@@ -40,7 +41,9 @@ const STATEMENTS = [
   "CREATE INDEX IF NOT EXISTS ix_events_kind ON events(project_id, kind, at DESC)",
   "CREATE INDEX IF NOT EXISTS ix_events_subject ON events(project_id, subject_type, subject_id, seq DESC)",
   "CREATE TABLE IF NOT EXISTS links (src_type TEXT NOT NULL, src_id TEXT NOT NULL, dst_type TEXT NOT NULL, dst_id TEXT NOT NULL, rel TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(src_type, src_id, dst_type, dst_id, rel))",
-  "CREATE TABLE IF NOT EXISTS leases (slice_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, session_id TEXT NOT NULL, expires_at TEXT NOT NULL, reason TEXT, created_at TEXT NOT NULL)",
+  // v6：租约按 (切片, 写通道) 独占。主键不再是 slice_id —— 一个切片可以同时有实现(code)与
+  // 发布(release)两把锁，但同一通道内仍然只有一个写者（见 host/leases.js 的缺陷 #18 说明）。
+  "CREATE TABLE IF NOT EXISTS leases (slice_id TEXT NOT NULL, project_id TEXT NOT NULL, channel TEXT NOT NULL DEFAULT 'code', session_id TEXT NOT NULL, expires_at TEXT NOT NULL, reason TEXT, created_at TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(slice_id, channel))",
   "CREATE TABLE IF NOT EXISTS exports (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, kind TEXT NOT NULL, path TEXT NOT NULL, content_hash TEXT, version INTEGER, exported_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ok')",
   "CREATE INDEX IF NOT EXISTS ix_exports_project ON exports(project_id, exported_at DESC)",
   "CREATE TABLE IF NOT EXISTS imports (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, source_path TEXT NOT NULL, content_hash TEXT NOT NULL, document_id TEXT, version INTEGER, kind TEXT NOT NULL DEFAULT 'inbox', imported_by TEXT, imported_at TEXT NOT NULL)",
@@ -85,6 +88,11 @@ export function migrate(db, at = new Date().toISOString()) {
     // 根本没有 verified —— 进度、验证吞吐、一次验收通过率全都算不出来（没有分母）。
     migrateV5(db)
     db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(5, at)
+  }
+  if (current < 6) {
+    // v5 -> v6：租约通道化（缺陷 #18）。必须重建表：SQLite 不能改主键。
+    migrateV6(db)
+    db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(6, at)
   }
   if (current < SCHEMA_VERSION) {
     db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(SCHEMA_VERSION, at)
@@ -194,7 +202,7 @@ export function verifyMigration(db) {
 
   const REQUIRED_COLUMNS = {
     sessions: ['failure_code', 'failure_detail', 'failure_at', 'attempt'],
-    leases: ['epoch'],
+    leases: ['epoch', 'channel'],
     approvals: ['epoch'],
     exports: ['error', 'batch_id'],
     slices: ['scope_declared', 'verified_by', 'verified_at', 'verified_session'],
@@ -255,6 +263,57 @@ export function migrateV5(db) {
   const row = db.prepare("SELECT COUNT(*) AS n FROM slices WHERE status = 'verified'").get()
   summary.backfilled.verified = Number(row && row.n ? row.n : 0)
   return summary
+}
+
+/**
+ * v5 -> v6 迁移：租约通道化（平台缺陷 #18）。
+ *
+ * 为什么必须重建表而不是 ALTER：旧表的主键就是 slice_id，一个切片全局只能有一行租约。
+ * 想允许「同切片、不同通道各一把锁」，主键必须是 (slice_id, channel) —— SQLite 不支持改主键，
+ * 只能「建新表 → 拷数据 → 换名」。
+ *
+ * 数据迁移语义：
+ *   - 存量租约全部归到 'code' 通道（旧实现没有通道概念，且它保护的就是「写代码」那一域）；
+ *   - epoch 原样保留（栅栏令牌只增不减，回退会让已失效的写重新合法）；
+ *   - 迁移在事务内完成，失败则整体回滚，不会留下「新表建好、旧表还在」的半迁移。
+ *
+ * 幂等：已经迁移过的库（有 channel 列且主键正确）直接跳过。
+ * @returns {{rebuilt:boolean, migrated:number}}
+ */
+export function migrateV6(db) {
+  const columns = db.prepare('PRAGMA table_info(leases)').all().map((row) => String(row.name))
+  // 已经通道化（channel 列存在且是复合主键）就跳过：PRAGMA 的 pk 序号 >0 表示主键成员。
+  const pkColumns = db.prepare('PRAGMA table_info(leases)').all().filter((row) => Number(row.pk) > 0).map((row) => String(row.name))
+  const alreadyChannelled = columns.includes('channel') && pkColumns.includes('channel') && pkColumns.includes('slice_id')
+  if (alreadyChannelled) return { rebuilt: false, migrated: 0 }
+  let migrated = 0
+  // 注意：migrate() 传进来的是原生连接（没有 ProjectDb 的 .tx 包装），
+  // 所以这里必须自己显式开事务，失败时回滚，不能留下「新表建好、旧表还在」的半迁移。
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    // 旧表可能存在（老库），也可能不存在（新库刚由 DDL 建好，但 DDL 已是新结构）。
+    const exists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='leases'").get()
+    if (exists && columns.includes('channel')) {
+      // 中间态：列加了但主键还是老的（理论上不会出现，防御性处理）。
+      migrated = Number(db.prepare('SELECT COUNT(*) AS n FROM leases').get().n || 0)
+    } else if (exists) {
+      migrated = Number(db.prepare('SELECT COUNT(*) AS n FROM leases').get().n || 0)
+    }
+    db.exec('DROP TABLE IF EXISTS leases_v6')
+    db.exec("CREATE TABLE leases_v6 (slice_id TEXT NOT NULL, project_id TEXT NOT NULL, channel TEXT NOT NULL DEFAULT 'code', session_id TEXT NOT NULL, expires_at TEXT NOT NULL, reason TEXT, created_at TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(slice_id, channel))")
+    if (exists && columns.includes('slice_id')) {
+      const hasEpoch = columns.includes('epoch')
+      db.exec('INSERT INTO leases_v6(slice_id, project_id, channel, session_id, expires_at, reason, created_at' + (hasEpoch ? ', epoch' : '') + ') '
+        + 'SELECT slice_id, project_id, \'code\', session_id, expires_at, reason, created_at' + (hasEpoch ? ', epoch' : '') + ' FROM leases')
+    }
+    db.exec('DROP TABLE leases')
+    db.exec('ALTER TABLE leases_v6 RENAME TO leases')
+    db.exec('COMMIT')
+  } catch (error) {
+    try { db.exec('ROLLBACK') } catch (rollbackError) { /* 事务可能已因错误自动回滚 */ }
+    throw error
+  }
+  return { rebuilt: true, migrated: migrated }
 }
 
 /**

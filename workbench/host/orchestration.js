@@ -352,8 +352,14 @@ export async function spawnTaskSession(ctx, deps, input) {
         })
       } catch (error) { /* 结束失败就跳过接替，让下面的唯一约束报错（保留原语义） */ }
       try {
-        const lease = deps.leases.getLease(db, slice.id)
-        if (lease && lease.sessionId === row.id) deps.leases.releaseLease(db, { sliceId: slice.id, sessionId: row.id })
+        // 缺陷 #18：接替旧会话时要释放它持有的**全部通道**租约（不只 code），否则 doc/release
+        // 通道的锁会留成孤儿，同角色的下一个会话照样被挡。
+        if (typeof deps.leases.releaseLeasesOfSession === 'function') {
+          deps.leases.releaseLeasesOfSession(db, { sliceId: slice.id, sessionId: row.id })
+        } else {
+          const lease = deps.leases.getLease(db, slice.id)
+          if (lease && lease.sessionId === row.id) deps.leases.releaseLease(db, { sliceId: slice.id, sessionId: row.id })
+        }
       } catch (error) { /* 租约释放失败：新会话 acquireLease 会明确报 LEASE_HELD */ }
       superseded = row
     }
@@ -388,11 +394,15 @@ export async function spawnTaskSession(ctx, deps, input) {
     if (readonly) {
       lease = undefined
     } else {
+      // 缺陷 #18：租约按「切片 × 写通道」独占。通道由角色决定 ——
+      // 实现(码农/测试)=code、发布=release、文档类角色=doc、复盘=retro。
+      // 同通道内仍然独占（两个码农不能同时改同一切片），跨通道可并行（实现与发布不再互锁）。
       lease = deps.leases.acquireLease(db, {
         sliceId: slice.id,
         sessionId: session.id,
+        channel: typeof deps.leases.channelOfRole === 'function' ? deps.leases.channelOfRole(role) : undefined,
         ttlMs: deps.leases.DEFAULT_LEASE_TTL_MS,
-        reason: 'task session spawn: ' + name,
+        reason: 'task session spawn: ' + name + '（角色 ' + role + '）',
       })
     }
   } catch (error) {
@@ -400,7 +410,7 @@ export async function spawnTaskSession(ctx, deps, input) {
       deps.store.endSession(db, {
         id: session.id, status: 'failed',
         failureCode: 'LEASE_ACQUIRE_FAILED',
-        failureDetail: String((error && error.message) || error).slice(0, 500),
+        failureDetail: String((error && error.message) || error),
       })
     } catch (cleanupError) { /* 保留原始错误 */ }
     throw error
@@ -474,13 +484,16 @@ export async function spawnTaskSession(ctx, deps, input) {
     const detail = String(error && error.message ? error.message : error)
     // 顺序很重要：先释放租约（释放校验 holder，会话还是 active 才不会被当成人已不在），
     // 再结束会话并写入失败原因，最后回滚任务指派。任一步失败都不覆盖原始错误。
-    try { deps.leases.releaseLease(db, { sliceId: slice.id, sessionId: session.id }) } catch (cleanupError) { /* 保留原始错误 */ }
+    try {
+      if (typeof deps.leases.releaseLeasesOfSession === 'function') deps.leases.releaseLeasesOfSession(db, { sliceId: slice.id, sessionId: session.id })
+      else deps.leases.releaseLease(db, { sliceId: slice.id, sessionId: session.id })
+    } catch (cleanupError) { /* 保留原始错误 */ }
     try {
       deps.store.endSession(db, {
         id: session.id,
         status: 'failed',
         failureCode: 'SPAWN_FAILED',
-        failureDetail: detail.slice(0, 500),
+        failureDetail: detail,
       })
     } catch (cleanupError) { /* 保留原始错误 */ }
     rollbackTaskAssignment()
@@ -627,23 +640,28 @@ export function reconcileStaleSessions(ctx, registry, deps) {
       }
       if (row.sliceId) {
         try {
-          const lease = deps.leases.getLease(db, row.sliceId)
-          if (lease && lease.sessionId === row.id) {
-            deps.leases.releaseLease(db, { sliceId: row.sliceId, sessionId: row.id })
-            result.leasesReleased += 1
+          // 缺陷 #18：一个会话可能同时持有多条通道租约，逐条释放并计数。
+          if (typeof deps.leases.releaseLeasesOfSession === 'function') {
+            result.leasesReleased += deps.leases.releaseLeasesOfSession(db, { sliceId: row.sliceId, sessionId: row.id })
+          } else {
+            const lease = deps.leases.getLease(db, row.sliceId)
+            if (lease && lease.sessionId === row.id) {
+              deps.leases.releaseLease(db, { sliceId: row.sliceId, sessionId: row.id })
+              result.leasesReleased += 1
+            }
           }
         } catch (error) { /* 租约释放失败忽略（下一轮对账还会看到它） */ }
       }
     }
     // 孤儿租约：持租会话已经结束 → 租约永远挡着新会话。清掉并记数。
     let leaseRows = []
-    try { leaseRows = db.db.prepare('SELECT slice_id, session_id FROM leases WHERE project_id = ?').all(db.projectId) } catch (error) { leaseRows = [] }
+    try { leaseRows = db.db.prepare('SELECT slice_id, session_id, channel FROM leases WHERE project_id = ?').all(db.projectId) } catch (error) { leaseRows = [] }
     for (const lease of leaseRows) {
       let holder
       try { holder = deps.store.getSession(db, lease.session_id) } catch (error) { holder = undefined }
       if (holder && holder.status === 'active') continue
       try {
-        deps.leases.releaseLease(db, { sliceId: lease.slice_id, sessionId: lease.session_id })
+        deps.leases.releaseLease(db, { sliceId: lease.slice_id, sessionId: lease.session_id, channel: lease.channel })
         result.orphanLeases += 1
       } catch (error) {
         result.errors.push({ sliceId: lease.slice_id, step: 'releaseOrphanLease', message: String((error && error.message) || error) })

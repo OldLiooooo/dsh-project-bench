@@ -164,8 +164,13 @@ function handleDisposed(ctx, registry, bus, sessionIndex, session) {
         store.endSession(db, { id: row.id, status: 'interrupted' })
         if (row.sliceId) {
           try {
-            const lease = leases.getLease(db, row.sliceId)
-            if (lease && lease.sessionId === row.id) leases.releaseLease(db, { sliceId: row.sliceId, sessionId: row.id })
+            // 缺陷 #18：释放该会话持有的全部通道租约（不只 code）。
+            if (typeof leases.releaseLeasesOfSession === 'function') {
+              leases.releaseLeasesOfSession(db, { sliceId: row.sliceId, sessionId: row.id })
+            } else {
+              const lease = leases.getLease(db, row.sliceId)
+              if (lease && lease.sessionId === row.id) leases.releaseLease(db, { sliceId: row.sliceId, sessionId: row.id })
+            }
           } catch (error) { /* 租约已被回收 */ }
         }
         emitChange(bus, db, root)

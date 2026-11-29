@@ -726,7 +726,7 @@ test('P0-1 失败收工不被片外存量拦下：会话仍以 failed 结束、�
   }
 })
 
-test('P0-1 done 收工仍被片外改动拒绝，但拒绝必留痕且会话已离场（不留 active 幽灵）', async () => {
+test('P0-1 done 收工被片外改动拒绝：只留痕，会话保持 active、租约保留、工具仍可调用', async () => {
   const env = createEnv()
   try {
     const slice = store.createSlice(env.db, { key: 'p01-done', title: '成功收工仍要过门禁' })
@@ -741,16 +741,23 @@ test('P0-1 done 收工仍被片外改动拒绝，但拒绝必留痕且会话已�
     const error = await expectCode(toolOf(env, 'session_finish_task').execute({
       status: 'done', handoff: '做完了', noOutOfScopeChanges: true,
     }, { agent: task.agent, signal: new AbortController().signal }), 'OUT_OF_SCOPE_CHANGES')
-    assert.equal(error.details.sessionEnded, true, '拒绝回执必须告诉调用方会话已结束')
-    // ① 拒绝要留痕（原实现 throw 在 endSession 之前，事件表里零命中）
+    assert.equal(error.details.sessionEnded, false, '缺陷 3：拒绝回执必须说明会话仍 active')
+    assert.match(error.message, /会话仍保持 active/, '错误消息必须说明会话仍 active')
+    assert.ok(error.message.includes('acceptedOutOfScope+outOfScopeReason'), '错误消息必须给出带理由重试路径')
+    assert.match(error.details.retryHint, /acceptedOutOfScope/, '必须附可操作的 retryHint')
+    // ① 拒绝要留痕
     const rejects = env.db.listEvents({ kinds: ['scope/reject'] })
     assert.equal(rejects.length, 1)
     assert.ok(rejects[0].payload.outOfScope.includes('tools/policy.json'))
-    // ② 拒绝后不能留 active 幽灵 + 租约
+    // ② 缺陷 3：拒绝后会话仍 active、租约仍持有
     const after = store.getSession(env.db, task.row.id)
-    assert.equal(after.status, 'failed', '被拒的会话必须离场')
-    assert.equal(after.failureCode, 'OUT_OF_SCOPE_CHANGES')
-    assert.equal(leases.getLease(env.db, slice.id), undefined, '被拒后租约必须释放')
+    assert.equal(after.status, 'active', '缺陷 3：被拒的会话必须保持 active')
+    assert.equal(after.endedAt, undefined, '被拒的会话不应写 ended_at')
+    assert.equal(after.failureCode, undefined, '被拒不应把会话记为 failed')
+    assert.ok(leases.getLease(env.db, slice.id), '缺陷 3：被拒后租约必须保留')
+    // ③ 工具集仍可用
+    const reported = await toolOf(env, 'session_task_report').execute({ message: '收到拒绝，准备回滚后重试' }, { agent: task.agent, signal: new AbortController().signal })
+    assert.equal(reported.reported, true, '被拒后 session_task_report 必须仍可调用')
   } finally {
     env.dispose()
   }
@@ -791,6 +798,8 @@ test('P0-2 scopePolicy 有真正的写入口：默认 project.json 就带 scopeP
     // ② 写入口存在且幂等
     const jsonPath = join(env.root, 'project.json')
     writeFileSync(jsonPath, JSON.stringify({ format: 1, projectId: 'p', name: 'n', scopePolicy: 'strict' }, null, 2))
+    // 缺陷 4：scope_policy 必须读到磁盘上的真实配置，而不是旧快照
+    env.registry.projectJson = () => JSON.parse(readFileSync(jsonPath, 'utf8'))
     env.registry.updateProjectJson = (reference, patch) => {
       const before = JSON.parse(readFileSync(jsonPath, 'utf8'))
       const after = { ...before, ...patch }
@@ -803,6 +812,7 @@ test('P0-2 scopePolicy 有真正的写入口：默认 project.json 就带 scopeP
     const tool = toolOf(env, 'scope_policy')
     const got = await tool.execute({}, { agent: pm.agent, signal: new AbortController().signal })
     assert.equal(got.policy, 'strict')
+    assert.equal(got.source, 'configured', '缺陷 4：显式配置的策略必须标注来源')
     await expectCode(tool.execute({ action: 'set', policy: 'declare' }, { agent: pm.agent, signal: new AbortController().signal }), 'INVALID')
     const set = await tool.execute({ action: 'set', policy: 'declare', reason: '历史未提交改动连坐，需要 PM 显式接受' }, { agent: pm.agent, signal: new AbortController().signal })
     assert.equal(set.policy, 'declare')
@@ -1261,4 +1271,33 @@ test('v6.6 老 project.json 缺 scopePolicy → 打开项目时按默认值补�
     if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome
     try { rmSync(root, { recursive: true, force: true }) } catch (error) { /* best effort */ }
   }
+})
+
+test('缺陷 4 scopePolicyInfo：字段缺失时报 source=default，显式配置时报 source=configured', function () {
+  const absent = scopeApi.scopePolicyInfo(undefined)
+  assert.deepEqual(scopeApi.scopePolicyInfo({ exportMap: {} }), absent)
+  assert.deepEqual(scopeApi.scopePolicyInfo({ scopePolicy: 'bogus' }), absent, '非法值也按缺省处理并标注 default')
+  const configured = scopeApi.scopePolicyInfo({ scopePolicy: 'declare' })
+  assert.equal(configured.policy, 'declare')
+  assert.equal(configured.source, 'configured')
+})
+
+test('DEFECT 2：本切片未声明作用域时 crossScope 不进 issues、不拦收工；声明后仍拒绝', function () {
+  const env = createEnv()
+  try {
+    const other = store.createSlice(env.db, { key: 'other-owner', title: '别人' })
+    declareSliceScope(env.db, { sliceId: other.id, patterns: ['src/b.ts'] })
+    const mineNoScope = store.createSlice(env.db, { key: 'no-scope', title: '未声明' })
+    // 未声明自己的作用域：即便路径命中别人声明，也不构成可判定的 crossScope
+    const changes = { basis: 'git', baseline: 'abc', files: [{ path: 'src/b.ts', status: 'M' }] }
+    const noScopeCheck = validateFinish(env.db, { sliceId: mineNoScope.id, changes, policy: 'strict' })
+    assert.equal(noScopeCheck.ok, true, '没声明作用域时 crossScope 无意义，不应拦收工')
+    assert.equal(noScopeCheck.issues.length, 0)
+    assert.equal(noScopeCheck.counts.crossScope, 1, '数据仍保留供审计')
+    // 声明后：同样改动必须拒绝
+    declareSliceScope(env.db, { sliceId: mineNoScope.id, patterns: ['src/a.ts'] })
+    const withScopeCheck = validateFinish(env.db, { sliceId: mineNoScope.id, changes, policy: 'strict' })
+    assert.equal(withScopeCheck.ok, false)
+    assert.ok(withScopeCheck.issues.some((i) => i.code === 'CROSS_SCOPE_CHANGES'))
+  } finally { env.dispose() }
 })

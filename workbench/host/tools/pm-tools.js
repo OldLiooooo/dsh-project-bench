@@ -163,8 +163,12 @@ export const scopePolicy = {
     const action = optionalText(args.action) || 'get'
     if (action !== 'get' && action !== 'set') throw fail('INVALID', 'action 必须是 get / set')
     const registry = deps.registry
-    const current = deps.scope.scopePolicyOf(registry && typeof registry.projectJson === 'function' ? registry.projectJson(actor.root) : undefined)
-    if (action === 'get') return { policy: current, configPath: 'project.json · scopePolicy' }
+    const projectJson = registry && typeof registry.projectJson === 'function' ? registry.projectJson(actor.root) : undefined
+    // 缺陷 4：get 用 scopePolicyInfo 带出来源，让「字段缺失 → 默认 strict」显式可见，
+    // 不再让 agent 拿着一份缺字段的旧快照静默按 strict 判定。
+    const info = deps.scope.scopePolicyInfo(projectJson)
+    const current = info.policy
+    if (action === 'get') return { policy: current, source: info.source, configPath: info.configPath }
     const next = requireText(args.policy, 'policy')
     if (deps.scope.SCOPE_POLICIES.indexOf(next) < 0) throw fail('INVALID', 'policy 必须是 ' + deps.scope.SCOPE_POLICIES.join(' / '))
     const reason = requireText(args.reason, 'reason')
@@ -613,7 +617,7 @@ export const sessionSpawnQa = {
     } catch (error) {
       const detail = String(error && error.message ? error.message : error)
       try {
-        deps.store.endSession(actor.db, { id: session.id, status: 'failed', failureCode: 'SPAWN_FAILED', failureDetail: detail.slice(0, 500) })
+        deps.store.endSession(actor.db, { id: session.id, status: 'failed', failureCode: 'SPAWN_FAILED', failureDetail: detail })
       } catch (cleanupError) { /* 保留原始错误 */ }
       throw fail('SPAWN_FAILED', '拉起验收会话失败：' + detail, { sessionId: session.id })
     }
