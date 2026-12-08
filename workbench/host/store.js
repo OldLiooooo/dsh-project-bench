@@ -19,10 +19,11 @@ export const PM_SESSION_NAME = '项目办公室'
 // 也不会被「同切片同角色只能一个 active」挡在验收这一步之外。
 export const SESSION_KINDS = ['pm', 'task', 'qa', 'subagent']
 export const SLICE_TYPES = ['workitem', 'module']
-// v8（ADR-0005）：新增 'archived' —— 与 'ended' 区分开。
-// 'ended' 是「会话正常结束」，'archived' 专指「PM 轮换时被让位归档」：
-// 前者可能仍需要人回看，后者刻意要从侧边栏消失（配合 DSH workspaceRegistry.archiveSession）。
-export const SESSION_END_STATUSES = ['done', 'failed', 'interrupted', 'ended', 'archived']
+// 注：'archived' 曾经想加进来，但 schema.js 的 guard_sessions_status_* 触发器是
+// `status NOT IN ('active','done','failed','interrupted','ended')`，加新值要改触发器 + 迁移，
+// 对已在跑的项目库是不必要的风险（ADR-0005 §4）。所以 PM 轮换用的仍是 'ended'，
+// 区分靠事件 payload 的 archived=true 与 context_json.archived。
+export const SESSION_END_STATUSES = ['done', 'failed', 'interrupted', 'ended']
 
 // ---------------------------------------------------------------------------
 // 小工具
@@ -162,6 +163,9 @@ export function mapEvidence(row) {
     uri: row.uri ?? undefined,
     contentHash: row.content_hash ?? undefined,
     command: row.command ?? undefined,
+    exitCode: row.exit_code === null || row.exit_code === undefined ? undefined : Number(row.exit_code),
+    mergeSha: row.merge_sha ?? undefined,
+    createdAt: row.created_at,
     resultSummary: row.result_summary,
     createdBy: row.created_by ?? undefined,
     verifiedBy: row.verified_by ?? undefined,
@@ -294,6 +298,41 @@ export function updateSliceStatus(db, input = {}) {
  * 不允许：verified（已是终态，触发器也会拦）、open/in_progress（还没交付就验收 = 走过场）。
  * @returns {{slice:object, selfVerified:boolean}}
  */
+/**
+ * 追加一条验收签字（v8，平台缺陷 #12）。
+ *
+ * 为什么需要第二张表：slices.verified_by 只有一个字段，而 verified 又是终态 ——
+ * 复验、复审、补充结论全都没地方放，只能塞进自由文本或另开切片。
+ * 签字是**事实流**：append-only（DB 触发器兜底），第一行是首次验收，之后每行是一次独立结论。
+ */
+export function addSliceSignature(db, input = {}) {
+  const sliceId = requiredText(input.sliceId, 'sliceId')
+  const subject = requiredText(input.subject, 'subject')
+  const id = newId('sig')
+  const at = input.signedAt || nowIso()
+  db.db.prepare('INSERT INTO slice_signatures(id, project_id, slice_id, kind, subject, verdict, summary, evidence_id, session_id, signed_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .run(id, requireProjectId(db), sliceId, input.kind || 'verify', subject,
+      input.verdict ?? null, input.summary ?? null, input.evidenceId ?? null, input.sessionId ?? null, at)
+  try {
+    db.appendEvent({
+      kind: 'slice/signature',
+      sliceId: sliceId,
+      subjectType: 'slice',
+      subjectId: sliceId,
+      actorSession: input.sessionId ?? undefined,
+      role: input.role,
+      payload: { signatureId: id, kind: input.kind || 'verify', subject: subject, verdict: input.verdict || undefined, evidenceId: input.evidenceId || undefined },
+    })
+  } catch (error) { /* 事件失败不影响签字落库 */ }
+  return db.db.prepare('SELECT * FROM slice_signatures WHERE id = ?').get(id)
+}
+
+export function listSliceSignatures(db, options = {}) {
+  const sliceId = requiredText(options.sliceId, 'sliceId')
+  return db.db.prepare('SELECT * FROM slice_signatures WHERE project_id = ? AND slice_id = ? ORDER BY signed_at ASC')
+    .all(requireProjectId(db), sliceId)
+}
+
 export function verifySlice(db, input = {}) {
   const id = requiredText(input.id || input.sliceId, 'id')
   const verifier = requiredText(input.verifiedBy, 'verifiedBy')
@@ -303,7 +342,16 @@ export function verifySlice(db, input = {}) {
     const before = getSlice(db, id)
     if (!before) throw fail('NOT_FOUND', 'slice not found: ' + id)
     if (before.status === 'verified') {
-      throw fail('INVALID', '切片已经是 verified（验收是终态，不能重复验收）：' + id + '（验收人 ' + (before.verifiedBy || '?') + '）')
+      // v8（#12）：verified 仍是终态（不改 status、不改 verified_by），但**可以追加一条签字**。
+      // 复验/复审的结论必须有地方放，否则只能塞进自由文本或另开切片。
+      if (input.appendSignature === true) {
+        addSliceSignature(db, {
+          sliceId: id, subject: verifier, kind: input.kind || 'recheck', verdict: input.verdict,
+          summary: resultSummary, evidenceId: input.evidenceId, sessionId: verifierSession, role: input.role,
+        })
+        return { slice: getSlice(db, id), appended: true }
+      }
+      throw fail('INVALID', '切片已经是 verified（验收是终态，不能重复验收）：' + id + '（验收人 ' + (before.verifiedBy || '?') + '）。要追加复验结论，请传 appendSignature=true。')
     }
     if (before.status !== 'review' && before.status !== 'done') {
       throw fail('INVALID', '只有 review/done 状态的切片能验收，当前是 ' + before.status + '：' + before.key)
@@ -340,6 +388,11 @@ export function verifySlice(db, input = {}) {
         implementerName: lastImpl ? lastImpl.name : undefined,
         resultSummary: resultSummary,
       },
+    })
+    // v8：首次验收本身就是一条签字（与 verified_by 并存，前者是事实流，后者是兼容字段）。
+    addSliceSignature(db, {
+      sliceId: id, subject: verifier, kind: 'verify', verdict: 'passed',
+      summary: resultSummary, sessionId: verifierSession, role: input.role, signedAt: at,
     })
     // 顺带把该切片尚未签名的证据回填验收人（B5：verified_by 此前只读不写）。
     try {
@@ -879,18 +932,150 @@ export function addEvidence(db, input = {}) {
   return db.tx(() => {
     const id = newId('evidence')
     const at = nowIso()
-    db.db.prepare('INSERT INTO evidence(id, project_id, slice_id, task_id, kind, uri, content_hash, command, result_summary, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    // v8：exit_code / merge_sha 是判据采信的两端 ——「跑没跑出绿灯」与「合到哪个提交」。
+    const exitCode = Number.isInteger(Number(input.exitCode)) && input.exitCode !== null && input.exitCode !== undefined && String(input.exitCode).trim() !== ''
+      ? Number(input.exitCode) : null
+    db.db.prepare('INSERT INTO evidence(id, project_id, slice_id, task_id, kind, uri, content_hash, command, exit_code, merge_sha, result_summary, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
       .run(id, projectId, sliceId, input.taskId ?? null, kind, input.uri ?? null, input.contentHash ?? null,
-        input.command ?? null, input.resultSummary === undefined ? '' : String(input.resultSummary), input.createdBy ?? null, at)
+        input.command ?? null, exitCode, input.mergeSha ?? null,
+        input.resultSummary === undefined ? '' : String(input.resultSummary), input.createdBy ?? null, at)
     db.appendEvent({
       kind: 'evidence/add',
       sliceId: sliceId || undefined,
       subjectType: 'evidence',
       subjectId: id,
       actorSession: input.createdBy ?? undefined,
-      payload: { kind: kind, uri: input.uri || undefined, contentHash: input.contentHash || undefined, command: input.command || undefined, resultSummary: input.resultSummary || undefined },
+      payload: { kind: kind, uri: input.uri || undefined, contentHash: input.contentHash || undefined, command: input.command || undefined, exitCode: exitCode === null ? undefined : exitCode, mergeSha: input.mergeSha || undefined, resultSummary: input.resultSummary || undefined },
     })
     return getEvidence(db, id)
+  })
+}
+
+// ---------------------------------------------------------------------------
+// 交付尝试 deliveries（v8 / A4 + A6）
+//
+// 解决的现场：两代收尾工具并存时同一个切片重复收尾 8 次、同标题 PR 连发、7 条滞留分支。
+// 根因不是「工具不好用」，而是**没有实体记住「这个切片已经有一条开放交付链」**。
+//
+// 边界（R2）：只存 branch / pr_ref / head_sha / merge_sha 这些引用，不调用 git、不建 PR。
+// 唯一性由 DB 的 ux_delivery_open 兜底：每切片同时只能有一条 open。
+// ---------------------------------------------------------------------------
+
+export function mapDelivery(row) {
+  if (!row) return undefined
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    sliceId: row.slice_id,
+    branch: row.branch ?? undefined,
+    prRef: row.pr_ref ?? undefined,
+    headSha: row.head_sha ?? undefined,
+    mergeSha: row.merge_sha ?? undefined,
+    state: row.state,
+    openedBy: row.opened_by ?? undefined,
+    openedAt: row.opened_at,
+    mergedAt: row.merged_at ?? undefined,
+    lastError: row.last_error ?? undefined,
+  }
+}
+
+export function getOpenDelivery(db, sliceId) {
+  const row = db.db.prepare("SELECT * FROM deliveries WHERE project_id = ? AND slice_id = ? AND state = 'open' ORDER BY opened_at DESC LIMIT 1")
+    .get(requireProjectId(db), sliceId)
+  return mapDelivery(row)
+}
+
+export function listDeliveries(db, options = {}) {
+  let sql = 'SELECT * FROM deliveries WHERE project_id = ?'
+  const params = [requireProjectId(db)]
+  if (options.sliceId) { sql += ' AND slice_id = ?'; params.push(options.sliceId) }
+  if (options.state) { sql += ' AND state = ?'; params.push(options.state) }
+  sql += ' ORDER BY opened_at DESC LIMIT ?'
+  params.push(Math.max(1, Math.min(Number(options.limit) || 50, 200)))
+  return db.db.prepare(sql).all(...params).map(mapDelivery)
+}
+
+/** 开一条交付链。同切片已有 open → DELIVERY_ALREADY_OPEN（把已有那条原样返回，便于当场复用）。 */
+export function openDelivery(db, input = {}) {
+  const sliceId = requiredText(input.sliceId, 'sliceId')
+  const branch = optionalText(input.branch)
+  const prRef = optionalText(input.prRef)
+  const headSha = optionalText(input.headSha)
+  if (!branch && !prRef && !headSha) throw fail('INVALID', '交付链至少要给出 branch / prRef / headSha 之一（否则它没有可追溯的引用）')
+  return db.tx(() => {
+    const existing = db.db.prepare("SELECT * FROM deliveries WHERE project_id = ? AND slice_id = ? AND state = 'open'").get(requireProjectId(db), sliceId)
+    if (existing) {
+      throw fail('DELIVERY_ALREADY_OPEN', '该切片已有一条开放交付链：' + existing.id + '（' + [existing.branch, existing.pr_ref, existing.head_sha].filter(Boolean).join(' / ') + '）。先合并它，或显式关掉它再开新的。', {
+        deliveryId: existing.id,
+        sliceId: sliceId,
+        branch: existing.branch ?? undefined,
+        prRef: existing.pr_ref ?? undefined,
+      })
+    }
+    const id = newId('delivery')
+    const at = nowIso()
+    db.db.prepare('INSERT INTO deliveries(id, project_id, slice_id, branch, pr_ref, head_sha, merge_sha, state, opened_by, opened_at, merged_at, last_error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(id, requireProjectId(db), sliceId, branch ?? null, prRef ?? null, headSha ?? null, null, 'open', input.openedBy ?? null, at, null, null)
+    db.appendEvent({
+      kind: 'delivery/open',
+      sliceId: sliceId,
+      subjectType: 'delivery',
+      subjectId: id,
+      actorSession: input.openedBy ?? undefined,
+      payload: { branch: branch || undefined, prRef: prRef || undefined, headSha: headSha || undefined },
+    })
+    return mapDelivery(db.db.prepare('SELECT * FROM deliveries WHERE id = ?').get(id))
+  })
+}
+
+/** 记一次交付失败（不关链：链仍是 open，可以重试同一分支）。 */
+export function markDeliveryFailed(db, input = {}) {
+  const id = requiredText(input.deliveryId, 'deliveryId')
+  return db.tx(() => {
+    const row = db.db.prepare('SELECT * FROM deliveries WHERE id = ? AND project_id = ?').get(id, requireProjectId(db))
+    if (!row) throw fail('NOT_FOUND', 'delivery not found: ' + id)
+    db.db.prepare('UPDATE deliveries SET last_error = ? WHERE id = ?').run(optionalText(input.error) ?? null, id)
+    db.appendEvent({ kind: 'delivery/failed', sliceId: row.slice_id, subjectType: 'delivery', subjectId: id, payload: { error: optionalText(input.error) || undefined } })
+    return mapDelivery(db.db.prepare('SELECT * FROM deliveries WHERE id = ?').get(id))
+  })
+}
+
+/**
+ * 标记已合并并回写证据（A6）。
+ *
+ * 为什么必须回写证据而不是只改 deliveries：!72 / !69 的 merge sha 在 EV 里查不到，
+ * 「这份证据对应哪次合并」只能靠人记。回写后，证据到提交的链路是可查询的。
+ */
+export function markDeliveryMerged(db, input = {}) {
+  const mergeSha = requiredText(input.mergeSha, 'mergeSha')
+  return db.tx(() => {
+    const byId = optionalText(input.deliveryId)
+    const sliceId = optionalText(input.sliceId)
+    const row = byId
+      ? db.db.prepare('SELECT * FROM deliveries WHERE id = ? AND project_id = ?').get(byId, requireProjectId(db))
+      : db.db.prepare("SELECT * FROM deliveries WHERE project_id = ? AND slice_id = ? AND state = 'open'").get(requireProjectId(db), sliceId)
+    if (!row) throw fail('NOT_FOUND', '没有可标记合并的交付链' + (byId ? '：' + byId : '（切片 ' + sliceId + ' 没有 open 交付链）'))
+    if (row.state === 'merged' && row.merge_sha === mergeSha) return { delivery: mapDelivery(row), evidence: undefined, replayed: true }
+    const at = nowIso()
+    db.db.prepare("UPDATE deliveries SET state = 'merged', merge_sha = ?, merged_at = ? WHERE id = ?").run(mergeSha, at, row.id)
+    const evidence = addEvidence(db, {
+      sliceId: row.slice_id,
+      kind: 'merge',
+      uri: 'delivery/' + row.id,
+      contentHash: mergeSha,
+      mergeSha: mergeSha,
+      resultSummary: '合并提交 ' + mergeSha + (row.pr_ref ? '（' + row.pr_ref + '）' : ''),
+      createdBy: input.mergedBy ?? null,
+    })
+    db.appendEvent({
+      kind: 'delivery/merged',
+      sliceId: row.slice_id,
+      subjectType: 'delivery',
+      subjectId: row.id,
+      actorSession: input.mergedBy ?? undefined,
+      payload: { mergeSha: mergeSha, prRef: row.pr_ref || undefined, evidenceId: evidence ? evidence.id : undefined },
+    })
+    return { delivery: mapDelivery(db.db.prepare('SELECT * FROM deliveries WHERE id = ?').get(row.id)), evidence: evidence }
   })
 }
 

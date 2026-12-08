@@ -16,7 +16,7 @@ function projectJsonOf(deps, actor) {
   return undefined
 }
 import {
-  params, S, B, STRING_ARRAY, requireProjectActor, requireText, optionalText,
+  params, S, N, B, STRING_ARRAY, requireProjectActor, requireText, optionalText,
   requireSliceId, notifyWrite, currentStageOf, normalizeProjectPath,
   clipDetail, clipPmMessage,
 } from './spec-helpers.js'
@@ -235,6 +235,7 @@ export const evidenceAdd = {
     resultSummary: S('结果摘要（命令 + 关键输出/结论）'),
     uri: S('引用路径/URL（可选）'),
     command: S('执行过的命令（可选）'),
+    exitCode: N('命令退出码（可选，但给了 command 就该给：没有退出码的「绿灯」只能靠叙述，门禁不认）'),
     contentHash: S('产物 hash（可选）'),
     sliceId: S('切片 id（可选，默认本切片）'),
     taskId: S('任务 id（可选，默认本任务）'),
@@ -260,6 +261,7 @@ export const evidenceAdd = {
       uri: optionalText(args.uri),
       contentHash: optionalText(args.contentHash),
       command: optionalText(args.command),
+      exitCode: args.exitCode === undefined || args.exitCode === null ? undefined : Number(args.exitCode),
       resultSummary: requireText(args.resultSummary, 'resultSummary'),
       createdBy: actor.dshSessionId,
     })

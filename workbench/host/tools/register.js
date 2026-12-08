@@ -154,12 +154,14 @@ import { createReadTools } from './read-tools.js'
 import { createPmTools } from './pm-tools.js'
 import { createTaskTools } from './task-tools.js'
 import { createSharedTools } from './shared-tools.js'
+import { createPmRotationTools } from './pm-rotation-tools.js'
 
 /** 全部工具 spec（不注册，测试/清单用）。 */
 export function createToolSpecs(ctx, deps) {
   return [
     ...createReadTools(ctx, deps),
     ...createPmTools(ctx, deps),
+    ...createPmRotationTools(ctx, deps),
     ...createTaskTools(ctx, deps),
     ...createSharedTools(ctx, deps),
   ]

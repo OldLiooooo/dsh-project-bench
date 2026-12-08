@@ -22,11 +22,14 @@ import { registerSessionHooks } from '../../host/session-hooks.js'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const EXPECTED_TOOLS = [
   'artifact_add', 'decision_create', 'doc_export', 'doc_freeze', 'doc_unfreeze', 'doc_get', 'doc_list', 'doc_write',
+  'delivery_mark_merged', 'delivery_open',
   'evidence_add', 'export_project', 'file_index', 'gate_submit', 'import_inbox', 'project_brief',
   'project_init', 'project_status', 'project_recall', 'scope_policy', 'session_finish_qa', 'stage_config',
   'session_finish_task', 'session_send_task',
   'period_roll', 'session_spawn_qa', 'session_spawn_task', 'session_task_report', 'slice_create',
   'slice_list', 'slice_scope', 'slice_update', 'slice_verify', 'task_create', 'task_list', 'task_update',
+  // ADR-0005：PM 轮换（写交接并让位）。与两边会话协调后的最小追加。
+  'session_rotate_pm',
   'weekly_report',
 ]
 
@@ -171,6 +174,16 @@ function createQaSession(env, slice) {
   return { row, agent: agentFor('dsh-qa-1', env.root, 'project-qa') }
 }
 
+/**
+ * v8 / A1：门禁现在要求「命令原文 + 退出码 0」的证据。
+ * 测试里直接走 store 建一条，避免每处都占一个任务会话。
+ */
+function commandEvidence(env, sliceId) {
+  return store.addEvidence(env.db, {
+    kind: 'command', command: 'node --test', exitCode: 0, resultSummary: '12 passed, 0 failed', sliceId: sliceId,
+  })
+}
+
 function assertToolError(promise, code) {
   return assert.rejects(promise, (error) => {
     assert.equal(error && error.code, code, '期望错误 code=' + code + '，实际 ' + (error && error.code) + ' / ' + (error && error.message))
@@ -197,14 +210,16 @@ test('工具清单与契约一致（34 个：v4 的 slice_scope、v5 的 slice_v
   }
 })
 
-test('when 过滤：PM 看 30 个、任务会话看 17 个、验收会话看 10 个、普通/子 agent 看 0 个', async (t) => {
+test('when 过滤：PM 看 31 个、任务会话看 17 个、验收会话看 10 个、普通/子 agent 看 0 个', async (t) => {
   const env = createEnv()
   t.after(() => env.dispose())
   const pm = createPm(env)
   const slice = createSlice(env)
   const task = createTaskSession(env, slice)
   const pmVisible = visibleToolNames(env, pm.agent)
-  assert.equal(pmVisible.length, 30)
+  // ADR-0005：+session_rotate_pm（PM 轮换）→ 30 → 31；v8：+delivery_open/+delivery_mark_merged → 33
+  assert.equal(pmVisible.length, 33)
+  assert.ok(pmVisible.includes('session_rotate_pm'), 'PM 应能看到 session_rotate_pm（交接并让位）')
   assert.ok(pmVisible.includes('session_spawn_task'))
   assert.ok(pmVisible.includes('project_status'))
   assert.ok(pmVisible.includes('gate_submit'))
@@ -215,7 +230,8 @@ test('when 过滤：PM 看 30 个、任务会话看 17 个、验收会话看 10 
     assert.ok(!pmVisible.includes(hidden), 'PM 不应看到 ' + hidden)
   }
   const taskVisible = visibleToolNames(env, task.agent)
-  assert.equal(taskVisible.length, 17)
+  // v8：任务会话也能登记交付链 → 17 → 19
+  assert.equal(taskVisible.length, 19)
   // v6.4（lumio P2-2）：任务会话也能导入外部产物 —— 否则 imports 表恒空，外部材料无从溯源。
   assert.ok(taskVisible.includes('import_inbox'), '任务会话应能 import_inbox（限本切片）')
   assert.ok(taskVisible.includes('doc_write'))
@@ -416,7 +432,7 @@ test('任务会话：doc_write 版本链/冻结拒写 + 证据 + 收工硬校验
   assert.ok(evidence.evidence.id)
   // 片外零改动声明缺失 → INVALID
   await assertToolError(callTool(env, 'session_finish_task', {
-    status: 'done', handoff: '实现完成', evidenceIds: [evidence.evidence.id],
+    status: 'done', handoff: '实现完成', evidenceIds: [evidence.evidence.id, commandEvidence(env).id],
   }, task.agent), 'INVALID')
   // 正常收工
   const finished = await callTool(env, 'session_finish_task', {
@@ -465,7 +481,7 @@ test('PM 决策与门禁：decision_create + gate_submit 生成 pending approval
   const gate = await callTool(env, 'gate_submit', {
     gate: 'G1',
     docIds: [written.doc.id],
-    evidenceIds: [evidence.evidence.id],
+    evidenceIds: [evidence.evidence.id, commandEvidence(env).id],
     summary: 'PRD v1 完成，评审通过，申请 G1。',
   }, pm.agent)
   assert.ok(gate.approvalId)
@@ -509,7 +525,7 @@ test('P1 门禁：不能把门禁提交给未来阶段（否则会出现两个 a
   const evidence = await callTool(env, 'evidence_add', { kind: 'review', resultSummary: 'PRD 评审通过' }, task.agent)
   // 当前 active 是 S1/G1：提交到 S3/G3 必须被拒
   await assertToolError(callTool(env, 'gate_submit', {
-    gate: 'G3', stage: 'S3', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id], summary: '跳过前两个阶段',
+    gate: 'G3', stage: 'S3', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id, commandEvidence(env).id], summary: '跳过前两个阶段',
   }, pm.agent), 'GATE_STAGE_INVALID')
   const activeCount = env.db.db.prepare("SELECT COUNT(*) AS c FROM stages WHERE status = 'active'").get().c
   assert.equal(Number(activeCount), 1, '拒绝后阶段状态不应变化')
@@ -526,7 +542,7 @@ test('P1 门禁：gate 与当前阶段不匹配被拒', async (t) => {
   const evidence = await callTool(env, 'evidence_add', { kind: 'review', resultSummary: '评审通过' }, task.agent)
   // 当前是 S1（门禁 G1），提交 G2 应被拒
   await assertToolError(callTool(env, 'gate_submit', {
-    gate: 'G2', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id], summary: '门禁错配',
+    gate: 'G2', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id, commandEvidence(env).id], summary: '门禁错配',
   }, pm.agent), 'GATE_STAGE_INVALID')
 })
 
@@ -542,7 +558,7 @@ test('P1 门禁：批准时按「提交时的文档集合」冻结，不按 stag
   const other = await callTool(env, 'doc_write', { mode: 'create', type: 'prd', title: '未被提交的 PRD', content: '# 没提交\n', logicalKey: 'prd/other' }, task.agent)
   const evidence = await callTool(env, 'evidence_add', { kind: 'review', resultSummary: '评审通过' }, task.agent)
   const gate = await callTool(env, 'gate_submit', {
-    gate: 'G1', docIds: [submitted.doc.id], evidenceIds: [evidence.evidence.id], summary: '只提交一篇',
+    gate: 'G1', docIds: [submitted.doc.id], evidenceIds: [evidence.evidence.id, commandEvidence(env).id], summary: '只提交一篇',
   }, pm.agent)
   const project = await import('../../host/project.js')
   const result = await project.resolveDecisionAction(env.ctx, env.db, { id: gate.decision.id, status: 'approved', confirmed: true }, { root: env.root })
@@ -563,7 +579,7 @@ test('P1 门禁：提交后文档改版 → 批准被拒并要求重新提交（
   const written = await callTool(env, 'doc_write', { mode: 'create', type: 'prd', title: '退款 PRD', content: '# v1\n' }, task.agent)
   const evidence = await callTool(env, 'evidence_add', { kind: 'review', resultSummary: '评审通过' }, task.agent)
   const gate = await callTool(env, 'gate_submit', {
-    gate: 'G1', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id], summary: '提交 v1',
+    gate: 'G1', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id, commandEvidence(env).id], summary: '提交 v1',
   }, pm.agent)
   // 提交后追加 v2（未经审批的内容）
   await callTool(env, 'doc_write', { mode: 'new-version', docId: written.doc.id, content: '# v2 未审批的改动\n' }, task.agent)
@@ -645,7 +661,7 @@ test('门禁判据：机检 FAIL → gate_submit 直接拒绝并带 issues 原�
   const evidence = await callTool(env, 'evidence_add', { kind: 'review', resultSummary: '评审通过' }, task.agent)
   let caught
   try {
-    await callTool(env, 'gate_submit', { gate: 'G1', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id], summary: '提交' }, pm.agent)
+    await callTool(env, 'gate_submit', { gate: 'G1', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id, commandEvidence(env).id], summary: '提交' }, pm.agent)
   } catch (error) { caught = error }
   assert.ok(caught, '机检失败必须拒绝提交')
   assert.equal(caught.code, 'GATE_PRECHECK_FAILED')
@@ -670,7 +686,7 @@ test('门禁判据：机检 PASS → 落 check 证据并允许生成 pending app
   const task = createTaskSession(env, slice)
   const written = await callTool(env, 'doc_write', { mode: 'create', type: 'prd', title: '退款 PRD', content: '# 退款 PRD\n' }, task.agent)
   const evidence = await callTool(env, 'evidence_add', { kind: 'review', resultSummary: '评审通过' }, task.agent)
-  const gate = await callTool(env, 'gate_submit', { gate: 'G1', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id], summary: '提交' }, pm.agent)
+  const gate = await callTool(env, 'gate_submit', { gate: 'G1', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id, commandEvidence(env).id], summary: '提交' }, pm.agent)
   assert.ok(gate.approvalId)
   assert.equal(gate.machineCheck.ok, true)
   assert.equal(gate.machineCheck.skipped, false)
@@ -692,7 +708,7 @@ test('门禁判据：判据模块跑不起来按失败处理（fail-closed，不
   const task = createTaskSession(env, slice)
   const written = await callTool(env, 'doc_write', { mode: 'create', type: 'prd', title: '退款 PRD', content: '# x\n' }, task.agent)
   const evidence = await callTool(env, 'evidence_add', { kind: 'review', resultSummary: '评审通过' }, task.agent)
-  await assertToolError(callTool(env, 'gate_submit', { gate: 'G1', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id], summary: '提交' }, pm.agent), 'GATE_PRECHECK_FAILED')
+  await assertToolError(callTool(env, 'gate_submit', { gate: 'G1', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id, commandEvidence(env).id], summary: '提交' }, pm.agent), 'GATE_PRECHECK_FAILED')
 })
 
 test('门禁判据：没有判据文件时跳过机检但如实标注（不假装通过）', async (t) => {
@@ -704,7 +720,7 @@ test('门禁判据：没有判据文件时跳过机检但如实标注（不假�
   const task = createTaskSession(env, slice)
   const written = await callTool(env, 'doc_write', { mode: 'create', type: 'prd', title: '退款 PRD', content: '# x\n' }, task.agent)
   const evidence = await callTool(env, 'evidence_add', { kind: 'review', resultSummary: '评审通过' }, task.agent)
-  const gate = await callTool(env, 'gate_submit', { gate: 'G1', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id], summary: '提交' }, pm.agent)
+  const gate = await callTool(env, 'gate_submit', { gate: 'G1', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id, commandEvidence(env).id], summary: '提交' }, pm.agent)
   assert.equal(gate.machineCheck.skipped, true)
   assert.equal(gate.machineCheck.reason, 'no-checker-executed')
   assert.match(String(gate.note), /未发现可用判据/)
@@ -735,7 +751,7 @@ test('真实判据：lumio 的 checker 让门禁真的红 → gate_submit 拒绝
   const evidence = await callTool(env, 'evidence_add', { kind: 'review', resultSummary: '评审通过' }, task.agent)
   let caught
   try {
-    await callTool(env, 'gate_submit', { gate: 'G1', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id], summary: '拿真实判据过门禁' }, pm.agent)
+    await callTool(env, 'gate_submit', { gate: 'G1', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id, commandEvidence(env).id], summary: '拿真实判据过门禁' }, pm.agent)
   } catch (error) { caught = error }
   assert.ok(caught, '真实判据红灯时门禁必须拒绝')
   assert.equal(caught.code, 'GATE_PRECHECK_FAILED')
@@ -786,7 +802,7 @@ async function submitGreenGate(env) {
   const task = createTaskSession(env, slice)
   const written = await callTool(env, 'doc_write', { mode: 'create', type: 'prd', title: '退款 PRD', content: '# 退款 PRD\n' }, task.agent)
   const evidence = await callTool(env, 'evidence_add', { kind: 'review', resultSummary: '评审通过' }, task.agent)
-  const gate = await callTool(env, 'gate_submit', { gate: 'G1', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id], summary: '提交' }, pm.agent)
+  const gate = await callTool(env, 'gate_submit', { gate: 'G1', docIds: [written.doc.id], evidenceIds: [evidence.evidence.id, commandEvidence(env).id], summary: '提交' }, pm.agent)
   return { pm, gate, doc: written.doc }
 }
 

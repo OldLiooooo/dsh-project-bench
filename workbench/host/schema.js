@@ -8,7 +8,9 @@
 //   v5  Verified Done：slices 增 verified 状态与验收人 / 证据增 verified_at；触发器防「未验证冒充已完成」
 //   v6  租约通道化（平台缺陷 #18）：leases 主键 slice_id -> (slice_id, channel)
 //   v7  会话存活心跳（平台缺陷 P0-2 / P2-10）：sessions.last_seen_at
-export const SCHEMA_VERSION = 7
+//   v8  判据采信与交付唯一性（#12 / A1 / A4 / A6）：evidence.exit_code + merge_sha、
+//       slice_signatures（verified 后仍可追加签字）、deliveries（每切片一条 open 交付链）
+export const SCHEMA_VERSION = 8
 
 const STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
@@ -58,7 +60,14 @@ const STATEMENTS = [
   // 人身份：单机单用户时只有一个 'local' 行；共享实例按登录主体逐行（见 host/identity.js）。
   "CREATE TABLE IF NOT EXISTS identities (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, subject TEXT NOT NULL, display_name TEXT, kind TEXT NOT NULL DEFAULT 'human', source TEXT NOT NULL DEFAULT 'local', created_at TEXT NOT NULL, UNIQUE(project_id, subject))",
   // 审批签名的结构化身份（approvals.approved_by 保持字符串向后兼容）。
-  "CREATE TABLE IF NOT EXISTS approval_signers (approval_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, identity_id TEXT, subject TEXT NOT NULL, display_name TEXT, source TEXT NOT NULL DEFAULT 'local', client_hint TEXT, signed_at TEXT NOT NULL)"
+  "CREATE TABLE IF NOT EXISTS approval_signers (approval_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, identity_id TEXT, subject TEXT NOT NULL, display_name TEXT, source TEXT NOT NULL DEFAULT 'local', client_hint TEXT, signed_at TEXT NOT NULL)",
+  // v8：验收签字。slices.verified_by 只有一个字段，verified 又是终态 —— 复验/复审的结论无处可放
+  // （平台缺陷 #12）。签字是 append-only 的事实流，第一行是 slice_verify，之后可以是复验/复审。
+  "CREATE TABLE IF NOT EXISTS slice_signatures (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slice_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'verify', subject TEXT NOT NULL, verdict TEXT, summary TEXT, evidence_id TEXT, session_id TEXT, signed_at TEXT NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS ix_signatures_slice ON slice_signatures(project_id, slice_id, signed_at)",
+  // v8：交付尝试。一个��切片同时只能有一条 open 链（A4）。插件只存引用，不接管 git（R2）。
+  "CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slice_id TEXT NOT NULL, branch TEXT, pr_ref TEXT, head_sha TEXT, merge_sha TEXT, state TEXT NOT NULL DEFAULT 'open', opened_by TEXT, opened_at TEXT NOT NULL, merged_at TEXT, last_error TEXT)",
+  "CREATE INDEX IF NOT EXISTS ix_deliveries_slice ON deliveries(project_id, slice_id, state)"
 ]
 
 export const DDL = STATEMENTS.join(';\n') + ';'
@@ -109,6 +118,11 @@ export function migrate(db, at = new Date().toISOString()) {
     migrateV7(db)
     db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(7, at)
   }
+  if (current < 8) {
+    // v7 -> v8：判据采信（A1）与交付唯一性（A4/A6）。
+    migrateV8(db)
+    db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(8, at)
+  }
   if (current < SCHEMA_VERSION) {
     db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(SCHEMA_VERSION, at)
   }
@@ -129,6 +143,7 @@ export function ensureGuards(db) {
   let indexes = 0
   for (const statement of GUARD_INDEXES) { db.exec(statement); indexes += 1 }
   for (const statement of GUARD_TRIGGERS) { db.exec(statement); triggers += 1 }
+  for (const statement of STATUS_GUARD_TRIGGERS) { db.exec(statement); triggers += 1 }
   return { triggers, indexes }
 }
 
@@ -341,6 +356,35 @@ export function migrateV6(db) {
  * 幂等：列存在即跳过。
  * @returns {{added:boolean}}
  */
+export function migrateV8(db) {
+  const summary = { addedColumns: [], commandEvidenceSince: null }
+  const columnsOf = (table) => db.prepare('PRAGMA table_info(' + table + ')').all().map((row) => String(row.name))
+  const addColumn = (table, column, ddl) => {
+    if (columnsOf(table).includes(column)) return false
+    db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + ddl)
+    summary.addedColumns.push(table + '.' + column)
+    return true
+  }
+  // A1：判据必须能回答「跑没跑、退出码几」。command 列 v1 就有（实测 3606/4163 条已有），
+  // 缺的只是 exit_code —— 没有它，「绿灯」仍然只能靠叙述。
+  addColumn('evidence', 'exit_code', 'exit_code INTEGER')
+  // A6：合并后把 merge sha 写回证据，证据与交付物才真正绑在一起。
+  addColumn('evidence', 'merge_sha', 'merge_sha TEXT')
+  // 门禁新口径的生效时刻：只对「这条线之后」的证据硬性要求 exit_code=0，
+  // 存量证据不追溯（否则所有历史门禁会永久变红，谁也批不过）。
+  const key = 'gate/commandEvidenceSince'
+  let existing = null
+  try { existing = db.prepare('SELECT value FROM project_meta WHERE key = ?').get(key) } catch (error) { existing = null }
+  if (!existing) {
+    const at = new Date().toISOString()
+    db.prepare('INSERT OR REPLACE INTO project_meta(key, value) VALUES (?, ?)').run(key, at)
+    summary.commandEvidenceSince = at
+  } else {
+    summary.commandEvidenceSince = String(existing.value)
+  }
+  return summary
+}
+
 export function migrateV7(db) {
   const columns = db.prepare('PRAGMA table_info(sessions)').all().map((row) => String(row.name))
   if (columns.includes('last_seen_at')) return { added: false }
@@ -441,14 +485,55 @@ export const GUARD_TRIGGERS = [
 export const GUARD_INDEXES = [
   `CREATE UNIQUE INDEX IF NOT EXISTS ux_artifacts_fact ON artifacts(project_id, kind, path)`,
   // uri 允许 NULL（运行期证据可能没有文件），非 NULL 时必须唯一
-  `CREATE UNIQUE INDEX IF NOT EXISTS ux_evidence_fact ON evidence(project_id, kind, uri) WHERE uri IS NOT NULL`
+  `CREATE UNIQUE INDEX IF NOT EXISTS ux_evidence_fact ON evidence(project_id, kind, uri) WHERE uri IS NOT NULL`,
+  // v8（A4）：一个切片只允许一条 open 交付链。重复收尾 8 次、同标题 PR 连发的根因就是没有这条。
+  `CREATE UNIQUE INDEX IF NOT EXISTS ux_delivery_open ON deliveries(project_id, slice_id) WHERE state = 'open'`,
+]
+
+/**
+ * v8：数据库层状态枚举（D2）。
+ *
+ * SQLite 不能给已存在的表加 CHECK，所以用 BEFORE INSERT/UPDATE 触发器做等价的事。
+ * 为什么只钉这三张表：它们的 status 决定「进度怎么算、能不能写、算不算交付」——
+ * 一个拼错的字符串会让整个面板静默错位，而应用层校验对「绕过工具直连 DB」无效。
+ *
+ * 注意 slices 的白名单包含 abandoned：lumio 活库里真实存在 2 条，枚举不能比现实窄。
+ */
+export const STATUS_GUARD_TRIGGERS = [
+  `CREATE TRIGGER IF NOT EXISTS guard_slices_status_insert BEFORE INSERT ON slices
+   WHEN NEW.status NOT IN ('open','in_progress','review','blocked','done','verified','archived','cut','abandoned')
+   BEGIN SELECT RAISE(ABORT, 'SLICE_STATUS_INVALID'); END`,
+  `CREATE TRIGGER IF NOT EXISTS guard_slices_status_update BEFORE UPDATE OF status ON slices
+   WHEN NEW.status NOT IN ('open','in_progress','review','blocked','done','verified','archived','cut','abandoned')
+   BEGIN SELECT RAISE(ABORT, 'SLICE_STATUS_INVALID'); END`,
+  `CREATE TRIGGER IF NOT EXISTS guard_documents_status_insert BEFORE INSERT ON documents
+   WHEN NEW.status NOT IN ('draft','review','approved','frozen')
+   BEGIN SELECT RAISE(ABORT, 'DOCUMENT_STATUS_INVALID'); END`,
+  `CREATE TRIGGER IF NOT EXISTS guard_documents_status_update BEFORE UPDATE OF status ON documents
+   WHEN NEW.status NOT IN ('draft','review','approved','frozen')
+   BEGIN SELECT RAISE(ABORT, 'DOCUMENT_STATUS_INVALID'); END`,
+  `CREATE TRIGGER IF NOT EXISTS guard_sessions_status_insert BEFORE INSERT ON sessions
+   WHEN NEW.status NOT IN ('active','done','failed','interrupted','ended')
+   BEGIN SELECT RAISE(ABORT, 'SESSION_STATUS_INVALID'); END`,
+  `CREATE TRIGGER IF NOT EXISTS guard_sessions_status_update BEFORE UPDATE OF status ON sessions
+   WHEN NEW.status NOT IN ('active','done','failed','interrupted','ended')
+   BEGIN SELECT RAISE(ABORT, 'SESSION_STATUS_INVALID'); END`,
+  // 签字是事实流：只增不改不删。
+  `CREATE TRIGGER IF NOT EXISTS guard_signatures_no_update BEFORE UPDATE ON slice_signatures
+   BEGIN SELECT RAISE(ABORT, 'SIGNATURE_APPEND_ONLY'); END`,
+  `CREATE TRIGGER IF NOT EXISTS guard_signatures_no_delete BEFORE DELETE ON slice_signatures
+   BEGIN SELECT RAISE(ABORT, 'SIGNATURE_APPEND_ONLY'); END`,
+  // 交付链是状态机：merged 之后不再回退（回到 open 等于允许同一切片第二次交付）。
+  `CREATE TRIGGER IF NOT EXISTS guard_delivery_terminal BEFORE UPDATE OF state ON deliveries
+   WHEN OLD.state = 'merged' AND NEW.state != 'merged'
+   BEGIN SELECT RAISE(ABORT, 'DELIVERY_MERGED_TERMINAL'); END`,
 ]
 
 /** v2 的状态枚举：每个实体一张白名单，迁移时用它校验存量数据。 */
 export const STATUS_ENUMS = {
   // v5 加 verified：交付方自认完成（done）与独立验收通过（verified）是两件事，
   // 设计 §6.2 的「唯一进度口径」只认后者。
-  slices: ['open', 'in_progress', 'review', 'blocked', 'done', 'verified', 'archived', 'cut'],
+  slices: ['open', 'in_progress', 'review', 'blocked', 'done', 'verified', 'archived', 'cut', 'abandoned'],
   tasks: ['pending', 'in_progress', 'review', 'blocked', 'done', 'failed'],
   decisions: ['pending', 'approved', 'rejected', 'superseded', 'hang'],
   approvals: ['pending', 'approved', 'rejected'],

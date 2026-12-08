@@ -10,6 +10,8 @@
 import { estimateTokens, truncateToTokens } from './util.js'
 import { defaultBudget } from './project-defaults.js'
 import { PM_ROLE, roleCardText } from './roles.js'
+import * as docsApi from './docs.js'
+import { latestHandover, handoverPreview } from './pm-rotation.js'
 
 const EVENTS_LIMIT = 3
 const DOC_LIMIT = 4
@@ -289,6 +291,14 @@ export function buildL0(db, options = {}) {
         + (progress.blocked > 0 ? '｜阻塞 ' + progress.blocked : ''))
     : '进度：（还没有切片）'
   lines.push(progressLine)
+  // ADR-0005：轮换提示。只给 PM —— 任务会话不该换 PM，看到这条只会困惑。
+  //
+  // 为什么必须进 L0：PM 不会主动想起「我可以换人」。lumio 实测里，PM 在上下文快满时
+  // 的反应是「赶工派活」（推理里连续 8 次 "context nearly exhausted"），而不是交接。
+  // 这条提示就是给它一个明确的替代动作，成本约 60 token。
+  if (options.roleKind === 'pm') {
+    lines.push('轮换：上下文吃紧或要换模型时，用 session_rotate_pm(handoff) 交接让位——旧 PM 自动归档，新 PM 首步读交接。')
+  }
   // v6.8：临时目录。放在 L0 而不是派单 brief 里，是因为它对**每个**会话都成立，
   // 而 brief 只覆盖被派单的任务会话（PM 自己跑脚本时同样需要）。
   lines.push(TEMP_DIR_HINT)
@@ -313,6 +323,18 @@ export function buildL2(db, options = {}) {
   const lines = []
   const sliceId = options.sliceId
   if (options.roleKind === 'pm' || !sliceId) {
+    // ADR-0005：PM 接手时**先**看交接，再看在办切片。
+    //
+    // 为什么放最前：新 PM 的第一需求不是「有哪些切片」，而是「上一任做到哪、交代了什么」。
+    // 实测（lumio，978 轮）换 PM 时新 PM 从零开始，只能靠 L0 进度 + 摘要瞎猜，
+    // 于是重复派活、丢掉用户指令。有交接时把它顶到最前面，并让出「最近事件」的预算。
+    const handover = safeQuery(() => latestHandover(db, { docs: docsApi }), undefined)
+    const preview = handover ? handoverPreview(handover.content) : ''
+    if (preview) {
+      lines.push('【工作台 L2 · PM 交接】' + (handover.version ? 'v' + handover.version : '') + (handover.updatedAt ? '（' + String(handover.updatedAt).slice(0, 16).replace('T', ' ') + '）' : ''))
+      for (const line of preview.split('\n')) lines.push(line)
+      lines.push('')
+    }
     const slices = activeSliceRows(db)
     lines.push('【工作台 L2】在办切片（' + slices.length + '）')
     if (slices.length === 0) lines.push('· （暂无在办切片）')
@@ -331,7 +353,10 @@ export function buildL2(db, options = {}) {
     for (const decision of pendingDecisions(db, undefined)) {
       lines.push('待决策：' + oneLine(decision.title, 60) + '｜' + oneLine(decision.question, 80))
     }
-    for (const line of recentEventLines(db, undefined)) lines.push(line)
+    // 有交接时省掉「最近事件」：交接里已经写了卡点与下一步，事件是重复信息且最占预算。
+    if (!preview) {
+      for (const line of recentEventLines(db, undefined)) lines.push(line)
+    }
     return lines.join('\n')
   }
 

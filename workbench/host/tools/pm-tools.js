@@ -383,6 +383,8 @@ export const sliceVerify = {
     verifiedBy: S('验收人（人名/身份标识，必填；会写进 verified_by 并计入审批签名）'),
     verifierSession: S('验收会话的 dshSessionId（可选但强烈建议：只有给了它才能做「建造者不验收」的强校验）'),
     resultSummary: S('验收结论摘要（验了什么、怎么验的、有没有遗留问题）'),
+    appendSignature: B('切片已 verified 时追加一条复验/复审签字（不改状态，只追加事实；默认 false）'),
+    verdict: S('appendSignature 时的结论：passed | rejected（可选）'),
   }, ['verifiedBy']),
   actors: ['pm', 'qa'],
   execute: async function (args, _exec, actor, deps) {
@@ -399,9 +401,21 @@ export const sliceVerify = {
       verifierSession: verifierSession,
       resultSummary: optionalText(args.resultSummary),
       role: actor.role,
+      appendSignature: args.appendSignature === true,
+      verdict: optionalText(args.verdict),
     })
     notifyWrite(deps, actor)
+    const signatures = deps.store.listSliceSignatures(actor.db, { sliceId: slice.id })
+    if (result.appended) {
+      return {
+        appended: true,
+        slice: { id: result.slice.id, key: result.slice.key, status: result.slice.status, verifiedBy: result.slice.verifiedBy },
+        signatures: signatures.map(function (row) { return { subject: row.subject, kind: row.kind, verdict: row.verdict, signedAt: row.signed_at } }),
+        note: '已追加一条复验签字：切片仍是 verified（终态不回退），签字是 append-only 的事实流。',
+      }
+    }
     return {
+      signatures: signatures.map(function (row) { return { subject: row.subject, kind: row.kind, verdict: row.verdict, signedAt: row.signed_at } }),
       slice: {
         id: result.slice.id, key: result.slice.key, title: result.slice.title,
         status: result.slice.status, verifiedBy: result.slice.verifiedBy, verifiedAt: result.slice.verifiedAt,
@@ -821,7 +835,30 @@ export const gateSubmit = {
     for (const evidenceId of evidenceIds) {
       const item = deps.store.getEvidence(actor.db, evidenceId)
       if (!item) throw fail('NOT_FOUND', '证据不存在：' + evidenceId)
-      evidence.push({ id: item.id, kind: item.kind, resultSummary: item.resultSummary })
+      evidence.push({ id: item.id, kind: item.kind, command: item.command, exitCode: item.exitCode, createdAt: item.createdAt, resultSummary: item.resultSummary })
+    }
+    // A1 判据采信：门禁必须至少有一条「跑过命令、且退出码为 0」的证据。
+    //
+    // 为什么必须硬拦：gate/approve 原先只证明「有人点了按钮」。机检绿了会另记一条 check 证据，
+    // 但那证明的是「检查器跑过」，不能替代「这次交付自己的判据跑过」——两者混同就是假绿的来源。
+    //
+    // 存量兼容：只对 migrateV8 登记时刻之后创建的证据生效（gate/commandEvidenceSince）。
+    // 全量追溯会把所有历史门禁永久判红，谁也批不过 —— 那不是严格，是把系统锁死。
+    const since = (function () { try { return actor.db.getMeta('gate/commandEvidenceSince') } catch (error) { return undefined } })()
+    const fresh = evidence.filter(function (item) { return !since || !item.createdAt || String(item.createdAt) >= String(since) })
+    if (fresh.length > 0) {
+      // 判据两条：命令原文必须存在（能重跑），退出码必须是 0（真的绿）。kind 只是标签，
+      // 真正防假绿的是这两列 —— 所以不按 kind 卡死，避免「换个标签就绕过」。
+      const green = fresh.filter(function (item) { return Boolean(item.command) && item.exitCode !== undefined && Number(item.exitCode) === 0 })
+      if (green.length === 0) {
+        throw fail('NO_COMMAND_EVIDENCE', '门禁提交被拒：至少要有一条「命令证据」——kind=command 且 exitCode=0。'
+          + '现有证据里没有满足的组合；「人点了批准」或「测试通过了」的叙述不算判据。'
+          + (since ? '（该口径对 ' + since + ' 之后登记的证据生效）' : ''), {
+          evidenceIds: evidenceIds,
+          commandEvidenceSince: since,
+          provided: evidence.map(function (item) { return { id: item.id, kind: item.kind, exitCode: item.exitCode === undefined ? null : item.exitCode } }),
+        })
+      }
     }
     const decision = deps.store.createDecision(actor.db, {
       kind: 'gate',
@@ -1106,6 +1143,68 @@ export const importInbox = {
   },
 }
 
+/**
+ * delivery_open：登记一条交付链（A4）。
+ *
+ * 只记引用，不碰 git（R2）：branch / pr / head_sha 由项目侧工具（ai-finish 等）产生，
+ * 插件负责的是「一个切片同一时刻只允许一条开放链」——重复收尾 8 次的那类损失就出在这里。
+ */
+export const deliveryOpen = {
+  name: 'delivery_open',
+  description: '登记本切片的交付尝试（分支/PR/head sha）。同一时刻每个切片只允许一条 open 交付链；已存在时返回 DELIVERY_ALREADY_OPEN 并带上已有那条。插件不执行 git，只保存引用。',
+  parameters: params({
+    sliceId: S('切片 id（与 sliceKey 二选一）'),
+    sliceKey: S('切片 key（与 sliceId 二选一）'),
+    branch: S('交付分支名（可选）'),
+    prRef: S('PR 引用（如 !283，可选）'),
+    headSha: S('本次交付的 head 提交（可选但建议）'),
+  }, []),
+  actors: ['pm', 'task'],
+  execute: async function (args, _exec, actor, deps) {
+    const slice = resolveSlice(deps, actor, { sliceId: optionalText(args.sliceId), sliceKey: optionalText(args.sliceKey) })
+    if (actor.kind === 'task' && slice.id !== actor.sliceId) throw fail('PERMISSION_DENIED', '任务会话只能登记自己的切片：' + (actor.sliceId || '(无)'))
+    const delivery = deps.store.openDelivery(actor.db, {
+      sliceId: slice.id,
+      branch: optionalText(args.branch),
+      prRef: optionalText(args.prRef),
+      headSha: optionalText(args.headSha),
+      openedBy: actor.dshSessionId,
+    })
+    notifyWrite(deps, actor)
+    return { delivery: delivery, note: '交付链已登记。合并后调 delivery_mark_merged 回写 merge sha，否则证据与交付物仍然是断开的。' }
+  },
+}
+
+/** delivery_mark_merged：标记合并并把 merge sha 回写进证据（A6）。 */
+export const deliveryMarkMerged = {
+  name: 'delivery_mark_merged',
+  description: '标记交付链已合并：写 merge sha、生成一条 kind=merge 的证据（带 contentHash=merge sha），并把合并事件落时间线。!72/!69 那类「EV 里查不到 merge sha」就靠这一步消除。',
+  parameters: params({
+    deliveryId: S('交付链 id（与 sliceId/sliceKey 二选一）'),
+    sliceId: S('切片 id（取该切片当前 open 链）'),
+    sliceKey: S('切片 key（与 sliceId 二选一）'),
+    mergeSha: S('合并后的提交 sha（必填）'),
+  }, ['mergeSha']),
+  actors: ['pm', 'task'],
+  execute: async function (args, _exec, actor, deps) {
+    let sliceId = optionalText(args.sliceId)
+    if (!sliceId && optionalText(args.sliceKey)) sliceId = resolveSlice(deps, actor, { sliceKey: optionalText(args.sliceKey) }).id
+    const result = deps.store.markDeliveryMerged(actor.db, {
+      deliveryId: optionalText(args.deliveryId),
+      sliceId: sliceId,
+      mergeSha: requireText(args.mergeSha, 'mergeSha'),
+      mergedBy: actor.dshSessionId,
+    })
+    notifyWrite(deps, actor)
+    return {
+      delivery: result.delivery,
+      evidenceId: result.evidence ? result.evidence.id : undefined,
+      replayed: result.replayed === true,
+      note: '合并已回写：证据 → merge sha → 交付链，三者可互相反查。',
+    }
+  },
+}
+
 /** doc_export：PM 导出单篇文档。 */
 export const docExport = {
   name: 'doc_export',
@@ -1141,5 +1240,5 @@ export const docExport = {
 }
 
 export function createPmTools(_ctx, _deps) {
-  return [projectInit, sliceCreate, sliceUpdate, sliceScope, scopePolicy, stageConfig, sliceVerify, taskCreate, sessionSpawnTask, sessionSpawnQa, sessionSendTask, decisionCreate, gateSubmit, exportProject, importInbox, docExport, periodRoll, weeklyReport]
+  return [projectInit, sliceCreate, sliceUpdate, sliceScope, scopePolicy, stageConfig, sliceVerify, taskCreate, sessionSpawnTask, sessionSpawnQa, sessionSendTask, deliveryOpen, deliveryMarkMerged, decisionCreate, gateSubmit, exportProject, importInbox, docExport, periodRoll, weeklyReport]
 }

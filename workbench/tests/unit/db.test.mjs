@@ -640,12 +640,12 @@ test('重开 DB：自动推导 projectId/root，数据保留，迁移幂等', fu
 // 这些断言的意义在于：即使有人拿到 sqlite 句柄，不变量也仍然成立。
 // ---------------------------------------------------------------------------
 
-const { GUARD_TRIGGERS, STATUS_ENUMS, auditStatuses } = schema
+const { GUARD_TRIGGERS, STATUS_GUARD_TRIGGERS, STATUS_ENUMS, auditStatuses } = schema
 
 test('W1: 迁移到 v2..v5 后触发器与唯一索引到位', function () {
   withProject(function ({ db }) {
     const triggers = db.db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name").all().map(function (row) { return row.name })
-    assert.equal(triggers.length, GUARD_TRIGGERS.length)
+    assert.equal(triggers.length, GUARD_TRIGGERS.length + STATUS_GUARD_TRIGGERS.length)
     for (const name of ['guard_events_no_update', 'guard_events_no_delete', 'guard_events_seq_contiguous',
       'guard_doc_versions_no_delete', 'guard_doc_versions_body_immutable',
       'guard_decisions_terminal', 'guard_approvals_terminal',
@@ -653,14 +653,17 @@ test('W1: 迁移到 v2..v5 后触发器与唯一索引到位', function () {
       'guard_lease_epoch_monotonic', 'guard_task_session_terminal',
       'guard_approval_epoch_monotonic', 'guard_outbox_done_terminal',
       // v5：Verified Done —— 验收是终态，且必须有签名人
-      'guard_verified_slice_terminal', 'guard_verified_requires_signer']) {
+      'guard_verified_slice_terminal', 'guard_verified_requires_signer',
+      // v8：状态枚举（DB 层）+ 签字 append-only + 交付链终态
+      'guard_slices_status_update', 'guard_documents_status_update', 'guard_sessions_status_update',
+      'guard_signatures_no_update', 'guard_signatures_no_delete', 'guard_delivery_terminal']) {
       assert.ok(triggers.includes(name), '缺触发器 ' + name)
     }
     const indexes = db.db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'ux_%'").all().map(function (row) { return row.name })
     assert.ok(indexes.includes('ux_artifacts_fact'), '缺 artifacts 唯一索引')
     assert.ok(indexes.includes('ux_evidence_fact'), '缺 evidence 唯一索引')
     assert.equal(Number(db.db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get().v), schema.SCHEMA_VERSION)
-    assert.equal(schema.SCHEMA_VERSION, 7)
+    assert.equal(schema.SCHEMA_VERSION, 8)
   })
 })
 
@@ -848,6 +851,10 @@ test('W1: auditStatuses 报告越界状态且不抛错', function () {
   withProject(function ({ db }) {
     const slice = store.createSlice(db, { key: 'audit', title: '审计' })
     assert.deepEqual(auditStatuses(db), [], '新建项目不应有越界状态')
+    // v8 之后越界状态在写入时就被触发器拒了（这是 DB 层防线）。auditStatuses 的用途是
+    // 「检查存量脏数据」，所以这里先摘掉守卫模拟一个历史库，再断言审计能报出来。
+    db.db.exec('DROP TRIGGER IF EXISTS guard_slices_status_update')
+    db.db.exec('DROP TRIGGER IF EXISTS guard_slices_status_insert')
     db.db.exec("UPDATE slices SET status='随便什么' WHERE id='" + slice.id + "'")
     const findings = auditStatuses(db)
     assert.equal(findings.length, 1)
@@ -1057,11 +1064,11 @@ test('P0 迁移自检：结构缺失时 verifyMigration 必须报出来（防静
   const file = join(root, 'project.db')
   const db = new ProjectDb(file, { projectId: 'p0-verify', projectName: 'P0', root })
   try {
-    // 正常库：自检应通过，且触发器数 == 13
+    // 正常库：自检应通过；触发器数 = v2 至今的全部守卫（v8 之后 22 个）
     const good = verifyMigration(db.db)
     assert.equal(good.ok, true, '正常库自检应通过：' + JSON.stringify(good.issues))
-    assert.equal(good.triggers, 13, '应看到 13 个触发器，实际 ' + good.triggers)
-    assert.equal(good.version, 7)
+    assert.equal(good.triggers, 22, '应看到 22 个触发器，实际 ' + good.triggers)
+    assert.equal(good.version, 8)
 
     // 人为删掉一个不变量触发器 → 自检必须失败并点名
     db.db.exec('DROP TRIGGER guard_verified_requires_signer')

@@ -1107,7 +1107,8 @@ function makeTaskDoc(env, type, content) {
 }
 
 function evidenceFor(env, slice) {
-  return store.addEvidence(env.db, { sliceId: slice.id, kind: 'review', resultSummary: '评审通过' })
+  // v8 / A1：门禁要求「命令原文 + 退出码 0」的证据，夹具直接给足这两列。
+  return store.addEvidence(env.db, { sliceId: slice.id, kind: 'command', command: 'node --test', exitCode: 0, resultSummary: '评审通过' })
 }
 
 test('v6.6 门禁交付物：docIds 为空 → GATE_DELIVERABLE_INVALID（空门禁进不去）', async () => {

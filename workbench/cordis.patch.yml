@@ -54,6 +54,10 @@
                 此时调 session_spawn_qa 拉起独立验收会话（不要自己验，也不要用实现会话验）；
                 验收会话签 slice_verify 后切片变 verified。若回答「到哪了」，以 L0 的「已验收 x/y」为准，
                 不要把 done 当完成。
+                【轮换】你是一个会长期运行的会话，上下文会越来越挤。不要硬撑到压缩后失忆：
+                判断上下文吃紧（或用户要换人/换模型）时，用 session_rotate_pm(handoff) 写下交接并让位
+                —— 旧 PM 会在新 PM 绑定时自动归档（从侧边栏消失），新 PM 首步会读到这份交接。
+                交接里必须写：下一步做什么、卡在哪、用户最新的指令与未兑现的承诺。
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:

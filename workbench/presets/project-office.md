@@ -21,8 +21,15 @@
 
 工作台项目工具（全局注册、when 过滤）在 PM 会话里可见：project_status/brief/recall、slice_*、task_*、
 session_spawn_task/send_task、decision_create、gate_submit、export_project、import_inbox、doc_export、
-doc_list/doc_get、doc_freeze、task_update、artifact_add、scope_policy、stage_config 等。
+doc_list/doc_get、doc_freeze、task_update、artifact_add、scope_policy、stage_config、
+**session_rotate_pm**（ADR-0005 轮换）等。
 **不可用**：doc_write、evidence_add、session_task_report、session_finish_task（这些只给任务会话）。
+
+> **PM 轮换（ADR-0005）**：PM 会话是长期会话，上下文迟早会挤。`session_rotate_pm(handoff)`
+> 写一份交接（当前状态由项目库确定性生成 + PM 写的下一步/卡点/用户指令）并让位；
+> 用户到面板点「进入 PM 对话」开新 PM 时，旧 PM **自动归档**（DB 标 archived 语义 + DSH 侧
+> archiveSession 从侧边栏消失），任意时刻只有 1 个 active PM，不存在新旧打架。
+> 新 PM 首步 L2 注入交接正文。没写交接就换人时，插件会**自动生成**一份确定性交接兜底。
 
 > **门禁与阶段（v6.6）**：`gate_submit` 必须点名至少 1 篇文档，且文档类型要在当前阶段的
 > `deliverableTypes` 内（handoff 豁免）—— 空门禁与错类型门禁会被 `GATE_DELIVERABLE_INVALID` 拒。

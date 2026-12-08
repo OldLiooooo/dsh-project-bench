@@ -1,0 +1,277 @@
+// PM 轮换（ADR-0005）单测：
+// - 旧 PM 自动归档（archived），任意时刻恰好一个 active
+// - 没写交接时自动生成确定性交接；PM 写过新鲜的优先用它的
+// - 新 PM 首步 L2 注入交接
+// - session_rotate_pm 工具：写交接 + 事件 + 轮换计数
+// 运行：node --test --test-isolation=none workbench/tests/unit/pm-rotation.test.mjs
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { ProjectDb } from '../../host/db.js'
+import * as store from '../../host/store.js'
+import * as docs from '../../host/docs.js'
+import * as project from '../../host/project.js'
+import * as pmRotation from '../../host/pm-rotation.js'
+import { compileContext } from '../../host/context.js'
+import { sessionRotatePm } from '../../host/tools/pm-rotation-tools.js'
+import { resetActorCache } from '../../host/orchestration.js'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+
+// 注意：本测试**刻意不 import tools/index.js**。
+// 理由（ADR-0005 §协调）：旁边会话正在同时改 task-tools.js / pm-tools.js 等工具文件，
+// import 整个工具注册层会被它们的「中间态」拖挂（实测踩到 task-tools.js 缺 N 导入）。
+// 这里只测本模块契约：直接调工具 spec 的 execute + 断言 actors 白名单。
+function createEnv() {
+  const root = mkdtempSync(join(HERE, '.tmp-pmrot-'))
+  const db = new ProjectDb(join(root, '.project', 'project.db'), { projectId: 'proj-rot', projectName: '轮换测试', root })
+  const ctx = {
+    // 故意不提供 workspaceRegistry：验证「DSH 归档失败」不会影响 DB 轮换
+    get: () => undefined,
+    logger: { info: () => {}, warn: () => {} },
+    on: () => {},
+    effect: (fn) => { const disposer = fn(); return typeof disposer === 'function' ? disposer : () => {} },
+  }
+  const registry = {
+    rootForWorkspace: () => ({ workspaceId: 'ws-1', root, title: '工作区' }),
+    open: () => db,
+    ensure: () => db,
+    listProjects: () => [{ workspaceId: 'ws-1', root, title: '工作区', exists: true, initialized: true }],
+    projectJson: () => ({ exportMap: {} }),
+    closeAll: () => {},
+  }
+  const bus = { emit: () => {}, subscribe: () => () => {} }
+  const deps = { ctx, registry, bus, store, docs }
+  resetActorCache()
+  function dispose() {
+    resetActorCache()
+    try { db.close() } catch (error) { /* closed */ }
+    try { rmSync(root, { recursive: true, force: true }) } catch (error) { /* best effort */ }
+  }
+  return { root, db, ctx, registry, bus, deps, dispose }
+}
+
+/** 与 register.js 的 resolveActor 同形：够工具 execute 用即可。 */
+function pmActorFor(env, dshSessionId) {
+  const row = store.listSessions(env.db, { kind: 'pm', status: 'active' }).find((item) => item.dshSessionId === dshSessionId)
+  return {
+    kind: 'pm',
+    dshSessionId,
+    root: env.root,
+    db: env.db,
+    role: 'PM',
+    name: row ? row.name : store.PM_SESSION_NAME,
+    session: row,
+  }
+}
+
+function activePmRows(db) {
+  return db.db.prepare("SELECT * FROM sessions WHERE project_id = ? AND kind = 'pm' AND status = 'active'").all(db.projectId)
+}
+
+function allPmRows(db) {
+  return db.db.prepare("SELECT * FROM sessions WHERE project_id = ? AND kind = 'pm' ORDER BY started_at ASC").all(db.projectId)
+}
+
+function agentFor(sessionId, cwd, preset) {
+  return { session: { id: sessionId, header: { cwd, agentPreset: preset } } }
+}
+
+test('ADR-0005 首次绑定 PM：不生成交接（没有上一任）', (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  project.initProject(env.registry, { workspaceId: 'ws-1' })
+  const bound = project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-1' })
+  assert.equal(bound.name, store.PM_SESSION_NAME)
+  assert.equal(bound.status, 'active')
+  assert.deepEqual(bound.archivedPrevious, [], '首次绑定没有上一任')
+  assert.equal(bound.handover, undefined, '首次绑定不该写交接')
+  assert.equal(allPmRows(env.db).length, 1)
+  assert.equal(activePmRows(env.db).length, 1)
+})
+
+test('ADR-0005 换 PM：旧 PM 自动归档为 archived，且任意时刻恰好一个 active', (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  project.initProject(env.registry, { workspaceId: 'ws-1' })
+  const first = project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-1' })
+  const second = project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-2', reason: '上下文吃紧' })
+
+  const actives = activePmRows(env.db)
+  assert.equal(actives.length, 1, '任意时刻只能有一个 active PM')
+  assert.equal(actives[0].dsh_session_id, 'dsh-pm-2', '新的那个是 active')
+
+  const rows = allPmRows(env.db)
+  const oldRow = rows.find((row) => row.id === first.id)
+  // 状态值仍是 'ended'（DB 触发器只放行 5 个值，见 ADR-0005 §4）；
+  // 归档语义由 context_json.archived + 事件 payload.archived 承载。
+  assert.equal(oldRow.status, 'ended', '旧 PM 必须让位（ended）')
+  assert.ok(oldRow.ended_at, '让位要写 ended_at')
+  assert.equal(JSON.parse(oldRow.context_json).archived, true, 'context 里要标 archived')
+  assert.equal(JSON.parse(oldRow.context_json).supersededBy, 'dsh-pm-2')
+  assert.equal(second.archivedPrevious.length, 1)
+  assert.equal(second.archivedPrevious[0].dshSessionId, 'dsh-pm-1', '要把旧 DSH 会话 id 交给调用方去归档')
+
+  // 事件：旧 PM 的 session/end 带 status=archived + reason=pm rotated；还有 session/handover
+  const endEvent = env.db.db.prepare("SELECT * FROM events WHERE kind = 'session/end' AND subject_id = ?").get(first.id)
+  assert.ok(endEvent, '必须写 session/end 事件')
+  const endPayload = JSON.parse(endEvent.payload_json)
+  assert.equal(endPayload.archived, true, '事件里必须能看出这是轮换归档，不是普通结束')
+  assert.equal(endPayload.reason, 'pm rotated')
+  assert.equal(endPayload.supersededBy, 'dsh-pm-2')
+  const handoverEvent = env.db.db.prepare("SELECT * FROM events WHERE kind = 'session/handover'").get()
+  assert.ok(handoverEvent, '必须写 session/handover 事件')
+  const handoverPayload = JSON.parse(handoverEvent.payload_json)
+  assert.equal(handoverPayload.to, 'dsh-pm-2')
+  assert.equal(handoverPayload.handoverSource, 'auto', 'PM 没写过交接 → 自动生成')
+  assert.equal(handoverPayload.rotation, 1)
+})
+
+test('ADR-0005 没写交接时自动生成确定性交接：含进度/在办切片/活跃会话', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  project.initProject(env.registry, { workspaceId: 'ws-1' })
+  project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-1' })
+  // 造事实：两个切片（一个在办、一个已验证）+ 一个活跃任务会话
+  const sliceA = store.createSlice(env.db, { key: 'gateway', title: '网关计费', type: 'workitem' })
+  store.updateSliceStatus(env.db, { id: sliceA.id, status: 'in_progress' })
+  const sliceB = store.createSlice(env.db, { key: 'login', title: '登录', type: 'workitem' })
+  store.createSession(env.db, { name: '码农-gateway-实现', kind: 'task', role: '码农', sliceId: sliceA.id, dshSessionId: 'dsh-task-1' })
+
+  const bound = project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-2' })
+  assert.equal(bound.handover.source, 'auto')
+  const doc = docs.findDocumentByLogicalKey(env.db, pmRotation.HANDOVER_LOGICAL_KEY)
+  assert.ok(doc, '交接文档必须存在')
+  assert.equal(doc.type, 'handoff')
+  const version = docs.getDocVersion(env.db, doc.id, doc.currentVersion)
+  const text = version.content
+  assert.match(text, /PM 交接/)
+  assert.match(text, /在办切片/)
+  assert.match(text, /码农-gateway-实现/, '活跃任务会话要进交接')
+  assert.match(text, /已验收 0\/2/, '进度要进交接（确定性推导）')
+  assert.match(text, /接手须知/)
+  // 非空但要有界
+  assert.ok(text.length < 8000)
+})
+
+test('ADR-0005 PM 自己写过交接（比上一任开始更新）→ 用它的，不覆盖', (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  project.initProject(env.registry, { workspaceId: 'ws-1' })
+  project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-1' })
+  // 模拟 PM 用工具写了交接
+  let written
+  env.db.tx(() => {
+    written = pmRotation.writeHandover(env.db, { store: env.deps.store, docs: env.deps.docs }, {
+      text: '下一步：把 S4 门禁过掉；卡点：oss 凭据没配；用户说先别动插件。',
+      fromName: store.PM_SESSION_NAME,
+      rotation: 1,
+      authorSession: 'dsh-pm-1',
+    })
+  })
+  const bound = project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-2' })
+  assert.equal(bound.handover.source, 'pm', 'PM 写了新鲜交接就用它的')
+  assert.equal(bound.handover.docId, written.docId)
+  const doc = docs.findDocumentByLogicalKey(env.db, pmRotation.HANDOVER_LOGICAL_KEY)
+  const latest = docs.getDocVersion(env.db, doc.id, doc.currentVersion)
+  assert.match(latest.content, /oss 凭据没配/, 'PM 的自由文本必须保留')
+  assert.match(latest.content, /先别动插件/)
+})
+
+test('ADR-0005 新 PM 首步 L2 注入交接（且挤压「最近事件」省预算）', (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  project.initProject(env.registry, { workspaceId: 'ws-1' })
+  project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-1' })
+  env.db.tx(() => {
+    pmRotation.writeHandover(env.db, { store: env.deps.store, docs: env.deps.docs }, {
+      text: '下一步：验收 gateway 切片。卡点：CI 红。',
+      fromName: store.PM_SESSION_NAME, rotation: 1, authorSession: 'dsh-pm-1',
+    })
+  })
+  project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-2' })
+  const compiled = compileContext(env.db, { roleKind: 'pm', includeL1: true, includeL2: true })
+  assert.match(compiled.parts.l2, /PM 交接/, 'L2 必须带交接')
+  assert.match(compiled.parts.l2, /CI 红/, '交接正文要进 L2')
+  assert.match(compiled.parts.l2, /在办切片/, '在办切片仍在')
+  assert.ok(compiled.used <= 2000, '总注入不得超硬上限，实际 ' + compiled.used)
+})
+
+test('ADR-0005 同一 DSH 会话重复绑定：不会把自己归档（幂等）', (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  project.initProject(env.registry, { workspaceId: 'ws-1' })
+  const first = project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-1' })
+  const again = project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-1' })
+  assert.equal(again.id, first.id, '同会话重绑到同一行')
+  assert.deepEqual(again.archivedPrevious, [], '不能把自己当上一任归档')
+  assert.equal(activePmRows(env.db).length, 1)
+  assert.equal(store.getSession(env.db, first.id).status, 'active')
+})
+
+test('ADR-0005 session_rotate_pm：写交接 + session/rotate 事件 + 轮换计数 + 只有 PM 能调', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  project.initProject(env.registry, { workspaceId: 'ws-1' })
+  project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-1' })
+  const actor = pmActorFor(env, 'dsh-pm-1')
+  // 白名单在注册层（register.js 的 actors 过滤）执行；这里断言声明本身。
+  assert.deepEqual(sessionRotatePm.actors, ['pm'], '只有 PM 能用')
+  assert.equal(sessionRotatePm.name, 'session_rotate_pm')
+
+  const result = await sessionRotatePm.execute({ handoff: '下一步：过 S4 门禁。卡点：等凭据。', reason: '上下文吃紧' }, {}, actor, env.deps)
+  assert.ok(result.handover.docId)
+  assert.equal(result.handover.version, 1)
+  assert.equal(result.handover.rotation, 1)
+  assert.ok(Array.isArray(result.next) && result.next.length > 0, '要告诉 PM 下一步怎么做')
+  assert.ok(result.next.some((line) => line.includes('进入 PM 对话')), '要指引用户去开新 PM')
+  assert.ok(result.autoFacts && result.autoFacts.slices, '要回显系统自动写进去的事实')
+
+  const ev = env.db.db.prepare("SELECT * FROM events WHERE kind = 'session/rotate'").get()
+  assert.ok(ev, '必须写 session/rotate 事件')
+  const payload = JSON.parse(ev.payload_json)
+  assert.equal(payload.rotation, 1)
+  assert.equal(payload.reason, '上下文吃紧')
+  assert.equal(env.db.getMeta('pm.rotation'), '1')
+
+  // 再调一次 → 交接进 v2，轮换计数 +1
+  const again = await sessionRotatePm.execute({ handoff: '再补一条：别忘了跑 replay。' }, {}, actor, env.deps)
+  assert.equal(again.handover.version, 2, '同一交接文档写新版本（只增不改）')
+  assert.equal(again.handover.rotation, 2)
+
+  // 缺 handoff → 拒绝
+  await assert.rejects(
+    () => sessionRotatePm.execute({}, {}, actor, env.deps),
+    (error) => {
+      assert.equal(error && error.code, 'INVALID')
+      return true
+    },
+  )
+})
+
+test('ADR-0005 archiveDshSession：服务缺失/会话未知都降级，不抛异常', async () => {
+  const none = await pmRotation.archiveDshSession({ get: () => undefined }, 'session-x')
+  assert.equal(none.archived, false)
+  assert.equal(none.reason, 'no-service')
+  const empty = await pmRotation.archiveDshSession(null, 'session-x')
+  assert.equal(empty.archived, false)
+  assert.equal(empty.reason, 'no-service')
+  // 有活动 → 带 stopActivity 重试一次
+  const calls = []
+  const ws = {
+    async archiveSession(id, options) {
+      calls.push({ id, options })
+      if (!options || options.stopActivity !== true) {
+        const error = new Error('active')
+        error.constructor = { name: 'WorkspaceActiveSessionError' }
+        throw Object.assign(error, { name: 'WorkspaceActiveSessionError' })
+      }
+    },
+  }
+  Object.defineProperty(ws.archiveSession, 'name', { value: 'archiveSession' })
+  const retried = await pmRotation.archiveDshSession({ get: (name) => (name === 'workspaceRegistry' ? ws : undefined) }, 'session-y')
+  assert.equal(retried.archived, true, 'ACTIVE 错误要带 stopActivity 重试')
+  assert.equal(retried.stopped, true)
+})

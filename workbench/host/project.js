@@ -763,15 +763,21 @@ export function bindPmSession(db, input = {}) {
     const at = nowIso()
     for (const row of actives) {
       if (existing && row.id === existing.id) continue
-      // ① 归档（不是普通结束）：'archived' 让面板/侧边栏能区分「被让位」与「正常结束」。
-      db.db.prepare("UPDATE sessions SET status = 'archived', ended_at = ? WHERE id = ?").run(at, row.id)
+      // ① 让位归档。**状态值用 'ended'**：DB 的 guard_sessions_status_* 触发器只放行
+      // active/done/failed/interrupted/ended，加 'archived' 要改触发器 + 迁移，
+      // 对已在跑的项目库是没有回报的风险（ADR-0005 §4）。归档语义靠两处承载：
+      // 事件 payload 的 archived=true（可查询、可审计）+ DSH 侧 archiveSession（用户看得见）。
+      db.db.prepare("UPDATE sessions SET status = 'ended', ended_at = ? WHERE id = ?").run(at, row.id)
+      const previousContext = parseJson(row.context_json, {})
+      db.db.prepare('UPDATE sessions SET context_json = ? WHERE id = ?')
+        .run(jsonText(Object.assign({}, previousContext, { archived: true, archivedReason: 'pm rotated', supersededBy: dshSessionId })), row.id)
       db.appendEvent({
         kind: 'session/end',
         subjectType: 'session',
         subjectId: row.id,
         actorSession: row.dsh_session_id || undefined,
         role: row.role,
-        payload: { name: row.name, kind: 'pm', status: 'archived', reason: 'pm rotated', supersededBy: dshSessionId },
+        payload: { name: row.name, kind: 'pm', status: 'ended', archived: true, reason: 'pm rotated', supersededBy: dshSessionId },
       })
       archivedPrevious.push({ id: row.id, name: row.name, dshSessionId: row.dsh_session_id || undefined, startedAt: row.started_at })
     }

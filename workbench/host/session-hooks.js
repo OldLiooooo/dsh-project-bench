@@ -14,6 +14,7 @@ import {
 import {
   markSessionStartInjection, noteStep, pendingFullInjection, consumeFullInjection, forgetSessionInjection,
 } from './context.js'
+import { archiveDshSession } from './pm-rotation.js'
 
 const PROJECT_PRESETS = ['project-office', 'project-task', 'project-qa']
 
@@ -58,7 +59,7 @@ function remember(sessionIndex, session, entry) {
   if (session && session.id) sessionIndex.set(session.id, entry)
 }
 
-/** PM 会话创建：初始化项目 + 登记/切换 PM 行（幂等）。 */
+/** PM 会话创建：初始化项目 + 登记/切换 PM 行（幂等）+ 归档上一任（ADR-0005）。 */
 function handlePmCreated(ctx, registry, bus, sessionIndex, session) {
   const rootInfo = resolveRoot(registry, cwdOf(session))
   if (!rootInfo) return
@@ -71,10 +72,30 @@ function handlePmCreated(ctx, registry, bus, sessionIndex, session) {
     return
   }
   if (!db) return
+  let bound
   try {
-    project.bindPmSession(db, { dshSessionId: session.id })
+    bound = project.bindPmSession(db, { dshSessionId: session.id })
   } catch (error) {
     warn(ctx, '登记 PM 会话失败：' + String(error && error.message ? error.message : error))
+  }
+  // ADR-0005：上一任 PM 在 bindPmSession 里已经标 archived（DB 已提交、事务已闭），
+  // 这里把它在 DSH 侧**真归档**。只改 DB 不改 DSH 的话，旧会话还挂在侧边栏里，
+  // 用户下次点进去就会在一个「工具面已关闭」的死 PM 里接着聊（参考实现列为首要坑）。
+  // 归档的是**别人**，不是本会话，所以可以立即执行，不需要延迟。
+  const previous = bound && Array.isArray(bound.archivedPrevious) ? bound.archivedPrevious : []
+  const orphans = previous.filter(function (row) { return row.dshSessionId && row.dshSessionId !== session.id })
+  if (orphans.length > 0) {
+    Promise.resolve().then(async function () {
+      for (const row of orphans) {
+        const result = await archiveDshSession(ctx, row.dshSessionId)
+        if (!result.archived) {
+          warn(ctx, '旧 PM 会话未能从侧边栏归档（' + row.dshSessionId + '）：' + (result.reason || '-')
+            + '；项目库里已标 archived，工具面不会再生效')
+        }
+      }
+    }).catch(function (error) {
+      warn(ctx, '归档旧 PM 会话时出错：' + String(error && error.message ? error.message : error))
+    })
   }
   remember(sessionIndex, session, { root: rootInfo.root, db: db, kind: 'pm' })
   markSessionStartInjection(session.id, undefined)
