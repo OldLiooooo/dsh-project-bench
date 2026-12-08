@@ -8,6 +8,7 @@ import {
   mapSession as mapSessionRow,
   mapDecision as mapDecisionRow,
   mapEvidence as mapEvidenceRow,
+  sessionLiveness,
 } from './store.js'
 import {
   mapDocument as mapDocumentRow,
@@ -351,6 +352,12 @@ export function buildSnapshot(db, options = {}) {
   const sessions = listSessions(db).map((session) => ({
     ...session,
     sliceTitle: session.sliceId ? (slices.get(session.sliceId)?.title ?? null) : null,
+    // P0-2：面板 sessions tab 必须能看出「这条 active 是不是已经很久没动静了」。
+    // 只显示 active 等于把「活着」和「行还是 active」混为一谈 —— 2026-12-05 夜
+    // PM 就是照着这个列表重复派单 6 次的。口径与 store.sessionLiveness 完全一致
+    // （同一个函数，不另写一份，避免面板和工具各说各话）。
+    liveness: sessionLiveness(session).state,
+    lastSeenAt: session.lastSeenAt ?? null,
   }))
   const pendingDecisions = listPendingDecisions(db).map((decision) => ({
     ...decision,

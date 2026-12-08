@@ -18,6 +18,7 @@ function projectJsonOf(deps, actor) {
 import {
   params, S, B, STRING_ARRAY, requireProjectActor, requireText, optionalText,
   requireSliceId, notifyWrite, currentStageOf, normalizeProjectPath,
+  clipDetail, clipPmMessage,
 } from './spec-helpers.js'
 
 function minimalDocument(doc) {
@@ -127,6 +128,9 @@ export const docWrite = {
     const mode = optionalText(args.mode)
     const wantCreate = mode === 'create' || (!args.docId && !args.logicalKey)
     let doc
+    // 自动键命中已有文档时为 true：让「新建」与「追加到已有」在回执里可区分（见下方 P1-6）。
+    let reusedExisting = false
+    let logicalKeySource
     if (wantCreate) {
       const type = requireText(args.type, 'type')
       if (!deps.docs.DOCUMENT_TYPES.includes(type)) throw fail('INVALID', '文档类型必须是 ' + deps.docs.DOCUMENT_TYPES.join('/'))
@@ -154,8 +158,25 @@ export const docWrite = {
           stage: policyCheck.stageKey, allowedTypes: policyCheck.allowedTypes, requestedType: type,
         })
       }
-      const logicalKey = optionalText(args.logicalKey) || (isReadonlyRole(actor.role) ? 'report/research-' + slice.key + '-' + String(actor.session ? actor.session.id : '').slice(-8) : type + '/' + slice.key)
+      // 逻辑键来源（P1-6，2026-12-05 夜 2 份重复草稿）：
+      //
+      // 旧实现给只读角色自动生成 'report/research-<切片key>-<会话id后8位>' —— 把**会话 id**
+      // 拼进了逻辑键。逻辑键的语义是「同一个逻辑文档的所有版本挂在它下面」，而会话 id 每派
+      // 一次就变一次，于是每个调研会话必然生成一篇**新文档**，永远命中不了
+      // findDocumentByLogicalKey。现场就是 doc-91a9bad6 与 doc-d9b36575 两份内容重复的草稿。
+      //
+      // 现在自动键只由「类型 + 切片」决定，是确定性的：同切片的第二次调研是**追加新版本**，
+      // 不是新建文档。显式传 logicalKey 仍然优先（一次调研要拆成两篇报告时用）。
+      //
+      // 为什么不改成「缺 logicalKey 直接报错」：自动键是确定性的，重复调用只会命中同一篇、
+      // 追加版本，本身不可能造出重复文档（tools.test 里十余处正当用法都依赖它）。
+      // 真正会让人意外的是「我以为在新建，其实追加到了已有文档」—— 这个用
+      // logicalKeySource / reusedExisting 两个字段显式回传，让调用方看得见。
+      const explicitKey = optionalText(args.logicalKey)
+      const logicalKeySource = explicitKey ? 'explicit' : 'auto'
+      const logicalKey = explicitKey || (isReadonlyRole(actor.role) ? 'report/research-' + slice.key : type + '/' + slice.key)
       doc = deps.docs.findDocumentByLogicalKey(db, logicalKey)
+      reusedExisting = Boolean(doc)
       if (!doc) {
         const stage = currentStageOf(deps, db)
         doc = deps.docs.createDocument(db, {
@@ -196,6 +217,11 @@ export const docWrite = {
       version: written.version ? written.version.version : undefined,
       created: written.created,
       contentHash: written.version ? written.version.contentHash : undefined,
+      // P1-6：把「逻辑键从哪来」「是不是追加到了已有文档」显式回传。
+      // 这两个字段存在的唯一目的，是让「我以为在新建」这种误解在回执里就暴露，
+      // 而不是等到面板上看见两份重复草稿才发现。
+      logicalKeySource: logicalKeySource,
+      reusedExisting: reusedExisting,
     }
   },
 }
@@ -531,6 +557,8 @@ export const sessionFinishTask = {
       finishedSlice = deps.store.updateSliceStatus(db, {
         id: sliceId,
         status: status === 'done' ? 'review' : 'blocked',
+        // current_handoff 是**摘要**字段（L2 注入时还会再截到 400），与 failure_detail 的
+        // 语义不同，这里保持 800 不变 —— 完整交接正文在 handoff 文档里。
         currentHandoff: handoff.slice(0, 800),
         role: actor.role,
       }) || slice
@@ -541,7 +569,8 @@ export const sessionFinishTask = {
       handoffId: handoffDoc.doc.id,
       // 失败必须留原因（v4）：只写 status='failed' 的会话，重启对账/面板/PM 都无法回答「为什么失败」。
       failureCode: status === 'failed' ? (optionalText(args.failureCode) || 'TASK_REPORTED_FAILED') : undefined,
-      failureDetail: status === 'failed' ? (optionalText(args.failureDetail) || handoff.slice(0, 500)) : undefined,
+      // P0-3：失败详情是事后唯一的复核依据，截断等于把「为什么失败」删掉一半。
+      failureDetail: status === 'failed' ? clipDetail(optionalText(args.failureDetail) || handoff) : undefined,
     })
     try {
       // 缺陷 #18：收工要释放本会话持有的全部通道租约，不能只放 code ——
@@ -559,7 +588,7 @@ export const sessionFinishTask = {
         + '；作用域 ' + (scopeCheck.verifiable
           ? ('已校验：改动 ' + scopeCheck.counts.changed + ' 个，域内 ' + scopeCheck.counts.inScope + '，域外 ' + scopeCheck.counts.outOfScope)
           : ('未校验（' + (scopeCheck.unresolvedReason || 'unknown') + '）'))
-        + '。' + handoff.slice(0, 400)
+        + '。' + clipPmMessage(handoff)
         // v5：唤醒消息里直接带「下一步」，因为 PM 先看到的是这条消息，不是工具返回值。
         + '\n【下一步】' + buildNextStep(actor, sliceId, finishedSlice, { status: status, evidenceCount: evidenceCount }).hint,
     })

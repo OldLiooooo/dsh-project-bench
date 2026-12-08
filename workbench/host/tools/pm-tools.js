@@ -21,6 +21,21 @@ function normalizeDeadline(value) {
   return new Date(at).toISOString()
 }
 
+/**
+ * 会话存活口径（P0-2）。minimalSession 是**纯函数**（没有 deps），所以这里直接按
+ * store.sessionLiveness 的同一套阈值算，而不是 import 一个需要 db 的版本 ——
+ * 阈值只有一处定义（store.DEFAULT_STALE_SESSION_MS），口径不会漂。
+ */
+const STALE_MS = 30 * 60 * 1000
+function livenessOf(session) {
+  if (!session) return 'ended'
+  if (session.status !== 'active') return 'ended'
+  if (!session.lastSeenAt) return 'unobserved'
+  const seen = Date.parse(session.lastSeenAt)
+  if (!Number.isFinite(seen)) return 'unobserved'
+  return Date.now() - seen > STALE_MS ? 'stale' : 'alive'
+}
+
 function minimalSession(session) {
   return {
     id: session.id,
@@ -33,6 +48,9 @@ function minimalSession(session) {
     model: session.model,
     reasoningEffort: session.reasoningEffort,
     status: session.status,
+    // P0-2：派单/发消息回执里也带上存活口径，PM 不必再自己推「它还在不在跑」。
+    lastSeenAt: session.lastSeenAt,
+    liveness: livenessOf(session),
   }
 }
 
@@ -450,15 +468,31 @@ export const sessionSpawnTask = {
       // 例外：旧会话虽然 active，但在 DSH 侧已经投递不到（PM 重开/换树/进程重启）。
       // 那种情况下拒绝派单等于把 PM 锁死 —— 发不出去也派不进来。交给 spawnTaskSession 接替它。
       // 判定不出来（目录服务不可用）时保持原语义：宁可报明确冲突，也不误杀。
+      // P2-10：判据从「能不能投递」升级为「能不能投递 **且** 最近有没有心跳」。
+      //
+      // 旧判据只看 canDeliverToSession()：DSH 认为可投递、但会话其实已经死了（换树 /
+      // 进程重启 / 回合结束但对象没翻转）时，它返回 true，于是这条 active 行永远挡着
+      // —— 2026-12-05 夜 feature-map-coverage-audit 就被这样占了几小时，派不进去。
+      //
+      // 现在多一条：心跳超阈值（stale）也算「不可用」。注意 'unobserved'（v7 之前的存量行、
+      // 或刚建还没跑过一步的会话）**不算** —— 那是「不知道」，不是「死了」，据它接替会误杀。
       let unreachableAll = true
+      const livenessDetail = []
       for (const row of existing) {
         const deliverable = await canDeliverToSession(ctx, actor.dshSessionId, row.dshSessionId)
-        if (deliverable !== false) { unreachableAll = false; break }
+        const liveness = livenessOf(row)
+        livenessDetail.push({ sessionId: row.id, name: row.name, deliverable: deliverable, liveness: liveness, lastSeenAt: row.lastSeenAt })
+        const usable = deliverable !== false && liveness !== 'stale'
+        if (usable) { unreachableAll = false; break }
       }
       if (!unreachableAll) {
+        const blocker = livenessDetail.find(function (item) { return item.deliverable !== false && item.liveness !== 'stale' }) || livenessDetail[0]
         throw fail('DUPLICATE_ACTIVE_SESSION',
-          '同一（切片,角色）已有 **可投递的** active 任务会话：' + existing[0].name + '（先收工、换切片/角色，或用 session_send_task 补充要求）。',
-          { sessionId: existing[0].id })
+          '同一（切片,角色）已有 **可用的** active 任务会话：' + existing[0].name
+          + '（心跳 ' + String(blocker && blocker.liveness) + '，lastSeenAt=' + String(blocker && blocker.lastSeenAt || '从未观测到')
+          + '；先收工、换切片/角色，或用 session_send_task 补充要求）。'
+          + '若你确认它已经死了，等它心跳超阈值（30 分钟）后重新派单会自动接替，或直接对这条会话调 session_send_task 触发失联判定。',
+          { sessionId: existing[0].id, sessions: livenessDetail })
       }
     }
     const spawned = await spawnTaskSession(ctx, deps, {
@@ -515,6 +549,10 @@ export const sessionSendTask = {
     if (!target) throw fail('NOT_FOUND', '任务/验收会话不存在')
     if (target.kind !== 'task' && target.kind !== 'qa') throw fail('INVALID', '目标不是任务或验收会话：' + target.name)
     if (target.status !== 'active') throw fail('INVALID', '会话已结束（' + target.status + '），不能再发消息：' + target.name)
+    // P0-1 的投递闸：active 但长时间没有心跳的会话，多半已经死了。
+    // 这里**不拦**（可能是长任务，硬拦会误伤），但把口径写进回执，并提示接替路径 ——
+    // 收工后仍能收消息的会话会因此显形，而不是让 PM 继续对着它发指令。
+    const targetLiveness = livenessOf(target)
     if (!target.dshSessionId) throw fail('INVALID', '任务会话没有绑定 DSH 会话（可能尚未启动）：' + target.name)
     const sender = _exec && _exec.agent
     if (!sender || !ctx.subagents || typeof ctx.subagents.sendMessage !== 'function') throw fail('UNAVAILABLE', 'subagents 服务不可用')
@@ -540,7 +578,18 @@ export const sessionSendTask = {
           : '消息投递失败：' + detail,
         { sessionId: target.id, dshSessionId: target.dshSessionId, ...(unreachable ? { hint: 'respown' } : {}) })
     }
-    return { delivered: true, session: minimalSession(target), messageChars: message.length }
+    return {
+      delivered: true,
+      session: minimalSession(target),
+      messageChars: message.length,
+      // P0-1：收工后仍能收消息，是「消息发到了一个没有工具可用的会话」的入口。
+      // 收工本身会结束会话（status 变终态），这里守的是 active 但实际已死的那些。
+      targetLiveness: targetLiveness,
+      ...(targetLiveness === 'stale'
+        ? { warning: '这条会话的最近心跳已超过 30 分钟（lastSeenAt=' + String(target.lastSeenAt) + '）。'
+            + '消息可能投给了一个已经停止执行的会话；若迟迟没有回音，请重新 session_spawn_task 接替它，不要反复 send。' }
+        : {}),
+    }
   },
 }
 
@@ -569,9 +618,25 @@ export const sessionSpawnQa = {
     const slice = resolveSlice(deps, actor, { sliceId: optionalText(args.sliceId), sliceKey: optionalText(args.sliceKey) })
     const action = requireText(args.action, 'action')
     const brief = requireText(args.prompt, 'prompt')
-    const existing = deps.store.listSessions(actor.db, { kind: 'qa', status: 'active', sliceId: slice.id })
+    // P2-10：判据与 task 派单一致 —— 心跳超阈值的 active 验收会话视为失联，不再挡复验。
+    // 旧实现只看 status='active'，于是一条已经死掉的 QA 行会让该切片**永久**拉不起复验
+    // （与 v6.3 修掉的「QA 行永远是终态 active」是同一个坑的第二个入口）。
+    const activeQa = deps.store.listSessions(actor.db, { kind: 'qa', status: 'active', sliceId: slice.id })
+    for (const stale of activeQa) {
+      if (livenessOf(stale) !== 'stale') continue
+      // 只判「不再挡路」是不够的：留着一条 active 的死行，面板会一直显示有个验收会话在跑。
+      // 顺手标 interrupted 并留原因，让「它为什么没了」在时间线上有答案。
+      try {
+        deps.store.endSession(actor.db, {
+          id: stale.id, status: 'interrupted', failureCode: 'HEARTBEAT_TIMEOUT',
+          failureDetail: '派新验收会话时判定失联：lastSeenAt=' + String(stale.lastSeenAt) + '，超过 30 分钟无心跳',
+        })
+      } catch (error) { /* 标失败不影响本次派单，唯一性判断已经放行 */ }
+    }
+    const existing = activeQa.filter(function (row) { return livenessOf(row) !== 'stale' })
     if (existing.length > 0) {
-      throw fail('DUPLICATE_ACTIVE_SESSION', '该切片已有 active 验收会话：' + existing[0].name + '（先收工或换切片）', {
+      throw fail('DUPLICATE_ACTIVE_SESSION', '该切片已有 active 验收会话：' + existing[0].name
+        + '（心跳 ' + livenessOf(existing[0]) + '，lastSeenAt=' + String(existing[0].lastSeenAt || '从未观测到') + '；先收工或换切片）', {
         sessionId: existing[0].id, name: existing[0].name,
       })
     }

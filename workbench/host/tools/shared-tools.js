@@ -3,6 +3,7 @@ import { fail } from '../db.js'
 import { notifyPm, invalidateActorCache } from '../orchestration.js'
 import {
   params, S, N, B, requireProjectActor, requireText, optionalText, notifyWrite, requireSliceId,
+  clipDetail, clipPmMessage,
 } from './spec-helpers.js'
 
 function minimalTask(task) {
@@ -195,7 +196,9 @@ export const sessionFinishQa = {
       status: verdict === 'passed' ? 'done' : 'failed',
       // 失败留原因（v4 以来的硬约定）：只写 status 的会话，重启对账/面板/PM 都答不出「为什么」
       failureCode: verdict === 'passed' ? undefined : 'QA_REJECTED',
-      failureDetail: verdict === 'passed' ? undefined : summary.slice(0, 500),
+      // P0-3：拒签理由必须完整落库。原先这里 slice(0,500)，是「#22 已修」假结论的元凶之一
+      // （store 层不截了，但真实入口在截）。完整理由只能靠它事后复核，砍了就只剩解 zstd 一条路。
+      failureDetail: verdict === 'passed' ? undefined : clipDetail(summary),
     })
     try { invalidateActorCache(actor.dshSessionId) } catch (error) { /* 缓存失效失败不阻断离场 */ }
     const verified = Boolean(slice && slice.status === 'verified')
@@ -210,7 +213,7 @@ export const sessionFinishQa = {
       signal: _exec && _exec.signal,
       text: '【验收会话 ' + actor.name + ' 离场】verdict=' + verdict
         + '；切片「' + (slice ? slice.title : '-') + '」当前 ' + (slice ? slice.status : '-')
-        + '。' + summary.slice(0, 400)
+        + '。' + clipPmMessage(summary)
         + '\n【下一步】' + nextStep,
     })
     notifyWrite(deps, actor)

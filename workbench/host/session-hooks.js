@@ -9,7 +9,7 @@ import * as leases from './leases.js'
 import * as project from './project.js'
 import { findProjectRoot } from './util.js'
 import {
-  resolveActor, isProjectActor, reconcileStaleSessions, invalidateActorCache,
+  resolveActor, isProjectActor, reconcileStaleSessions, invalidateActorCache, presetOfSession,
 } from './orchestration.js'
 import {
   markSessionStartInjection, noteStep, pendingFullInjection, consumeFullInjection, forgetSessionInjection,
@@ -17,12 +17,14 @@ import {
 
 const PROJECT_PRESETS = ['project-office', 'project-task', 'project-qa']
 
-function presetOf(session) {
-  return session && session.header ? session.header.agentPreset : undefined
+// preset 一律投影优先（见 orchestration.presetOfSession）：header 是创建事实且被冻结，
+// 空白会话切换 preset 后不更新，只读 header 会把切换后的会话认成旧口径。
+function presetOf(ctx, session) {
+  return presetOfSession(ctx, session)
 }
 
-function isProjectPreset(session) {
-  return PROJECT_PRESETS.includes(presetOf(session))
+function isProjectPreset(ctx, session) {
+  return PROJECT_PRESETS.includes(presetOf(ctx, session))
 }
 
 function cwdOf(session) {
@@ -120,7 +122,7 @@ function handleModelSelection(ctx, registry, bus, sessionIndex, session, event) 
     root = rootInfo.root
     try { db = registry.open(rootInfo.workspaceId) } catch (error) { db = undefined }
     if (!db) return
-    remember(sessionIndex, session, { root: root, db: db, kind: presetOf(session) === 'project-office' ? 'pm' : 'task' })
+    remember(sessionIndex, session, { root: root, db: db, kind: presetOf(ctx, session) === 'project-office' ? 'pm' : 'task' })
   }
   let row
   try { row = store.findSessionByDshId(db, session.id) } catch (error) { row = undefined }
@@ -237,8 +239,8 @@ export function registerSessionHooks(ctx, registry, bus) {
 
   ctx.on('session/created', function (session) {
     try {
-      if (!isProjectPreset(session)) return
-      if (presetOf(session) === 'project-office') handlePmCreated(ctx, registry, bus, sessionIndex, session)
+      if (!isProjectPreset(ctx, session)) return
+      if (presetOf(ctx, session) === 'project-office') handlePmCreated(ctx, registry, bus, sessionIndex, session)
       else handleTaskCreated(ctx, registry, bus, sessionIndex, session)
     } catch (error) {
       warn(ctx, 'session/created 处理失败：' + String(error && error.message ? error.message : error))
@@ -247,11 +249,43 @@ export function registerSessionHooks(ctx, registry, bus) {
 
   ctx.on('session/event', function (session, event) {
     try {
-      if (!isProjectPreset(session)) return
-      if (!event || event.type !== 'model/selection') return
+      if (!isProjectPreset(ctx, session)) return
+      if (!event || typeof event.type !== 'string') return
+      // ADR-0004 §2.3：压缩后把 L1/L2 的注入标记置回「首步」。
+      //
+      // 为什么必须有这条：pendingFullInjection 是进程内状态，首步消费一次后就一直是 false，
+      // 于是角色卡（## 开工/## 收工/## 红线）只在会话启动那一步注入过。lumio 真机会话
+      // 978 轮里角色卡只出现过 5 次（全是会话重开），8 次 compaction 之后 0 次重注入 ——
+      // 而压缩后正是模型最容易被「继续推进」的摘要叙事带着走、忘记角色边界的时刻。
+      // 压缩摘要会 shadow 掉旧的 L1/L2 注入消息，这里重新标记，下一步 prompts.js 会再注入一份。
+      if (event.type === 'compaction/end') {
+        // sliceId 传 undefined：markSessionStartInjection 会保留原 lastSliceId，只把 pendingFull 置回 true。
+        markSessionStartInjection(session.id, undefined)
+        return
+      }
+      if (event.type !== 'model/selection') return
       handleModelSelection(ctx, registry, bus, sessionIndex, session, event)
     } catch (error) {
       warn(ctx, 'session/event 处理失败：' + String(error && error.message ? error.message : error))
+    }
+  })
+
+  // 空白会话切换 preset：DSH 先落 agent-preset/selected 事件（投影随之推进），再 emit
+  // 这个宿主事件，参数是 (session.id, 新 presetId) —— 注意不是 session 对象。
+  //
+  // 为什么必须有这条：session/created 那一刻读到的 preset 可能还是 header 口径（投影
+  // 尚未建 cell），而切换发生在创建之后、第一个 turn 之前。只用 header 的结果是 actor
+  // 缓存里留着按旧 preset 算出的身份/工具面，切换后仍然按旧口径跑（正缓存 TTL 5s、
+  // 且缓存命中时不重算 preset）。把该会话的缓存整条作废，下一次 resolveActor 就会按
+  // 新投影重新判定。身份仍以项目 sessions 表为准，所以这里不新建/结束 DB 行。
+  ctx.on('agent-preset/selected', function (dshSessionId, agentPreset) {
+    try {
+      if (!dshSessionId) return
+      // agentPreset 只是宿主给出的新值（用于日志/排障），身份不在这里算：
+      // 缓存作废后由 resolveActor → presetOfSession 重新读投影。
+      invalidateActorCache(dshSessionId)
+    } catch (error) {
+      warn(ctx, 'agent-preset/selected 处理失败（' + String(agentPreset) + '）：' + String(error && error.message ? error.message : error))
     }
   })
 
@@ -260,9 +294,13 @@ export function registerSessionHooks(ctx, registry, bus) {
     try {
       const agent = payload && payload.agent
       const session = agent && agent.session
-      if (session && isProjectPreset(session)) {
+      if (session && isProjectPreset(ctx, session)) {
         const actor = resolveActor(deps, agent)
         if (isProjectActor(actor)) {
+          // 心跳（v7，平台缺陷 P0-2 / P2-10）：每一步都刷，粒度是「回合」。
+          // 这一行是 PM 判断「它还活着吗」的唯一依据 —— 平台的 list_agents 只给回合级
+          // running/inactive，不暴露 pid/心跳，2026-12-05 夜就因此重复派单 6 次。
+          try { store.touchSession(actor.db, actor.session.id) } catch (error) { /* 心跳是观测，失败不阻断 */ }
           const wasPending = pendingFullInjection(session.id)
           noteStep(session.id, { step: payload.step, sliceId: actor.sliceId })
           // 本步的 L1/L2 已在 prompt 组装时注入（pendingFull=true）；落账后为下一步收紧。
@@ -277,7 +315,7 @@ export function registerSessionHooks(ctx, registry, bus) {
 
   ctx.on('session/disposed', function (session) {
     try {
-      if (!isProjectPreset(session)) return
+      if (!isProjectPreset(ctx, session)) return
       handleDisposed(ctx, registry, bus, sessionIndex, session)
     } catch (error) {
       warn(ctx, 'session/disposed 处理失败：' + String(error && error.message ? error.message : error))

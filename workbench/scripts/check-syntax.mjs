@@ -12,9 +12,12 @@ import { readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import process from 'node:process'
+import { checkEncoding, renderReport as renderEncodingReport } from './check-encoding.mjs'
 
 export const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 export const WORKBENCH_ROOT = dirname(SCRIPT_DIR)
+/** 仓库根（`workbench/` 的上一层）：编码守卫要扫的范围比语法检查大，含 `docs/`。 */
+export const REPO_ROOT = dirname(WORKBENCH_ROOT)
 /**
  * Directories never imported by the checker.
  * `probes` holds 一次性验收探针（直连 SQLite / 拷真实库），它们在模块顶层就执行并 `process.exit`，
@@ -119,13 +122,31 @@ export async function main(argv = process.argv.slice(2)) {
   const json = argv.includes('--json')
   const list = argv.includes('--list')
   const result = await checkSyntax({ includeTests: argv.includes('--include-tests') })
+  // v6.8：编码守卫并进同一个入口。
+  //
+  // 为什么合进来而不是另起一个「记得去跑」的脚本：本仓此前**只有文档约定**「禁用 PowerShell
+  // 文本 cmdlet」，而约定挡不住下一个人顺手 Set-Content —— 四次事故（BOM / UTF-16 / GBK /
+  // 往返损坏）全是在没有任何机器判据的情况下发生的。门禁必须只有一个人会记得跑。
+  //
+  // 编码检查与语法检查互不干扰：一个读字节、一个 import；都失败时退出码同样是 1。
+  const encoding = checkEncoding({ root: REPO_ROOT })
+  const failed = result.syntaxErrors.length > 0 || result.importErrors.length > 0 || !encoding.ok
   if (json) {
-    console.log(JSON.stringify({ files: result.files.length, ok: result.ok.length, testFiles: result.testFiles, syntaxErrors: result.syntaxErrors, importErrors: result.importErrors }, null, 2))
+    console.log(JSON.stringify({
+      files: result.files.length,
+      ok: result.ok.length,
+      testFiles: result.testFiles,
+      syntaxErrors: result.syntaxErrors,
+      importErrors: result.importErrors,
+      encoding: { checked: encoding.checked, violations: encoding.violations },
+    }, null, 2))
   } else {
     if (list) console.log(result.files.join('\n'))
     console.log(renderReport(result))
+    console.log('')
+    console.log(renderEncodingReport(encoding))
   }
-  return result.syntaxErrors.length === 0 && result.importErrors.length === 0 ? 0 : 1
+  return failed ? 1 : 0
 }
 
 const isMain = process.argv[1] && pathToFileURL(process.argv[1]).href === pathToFileURL(fileURLToPath(import.meta.url)).href

@@ -97,5 +97,36 @@ export function registerPrompts(ctx, registry, bus) {
       return [snapshot.parts.l1, snapshot.parts.l2].filter(function (part) { return part && part.length > 0 }).join('\n\n')
     }),
   })
+  // 已收工会话的「别再干活」闸（P0-1，2026-12-05 夜）。
+  //
+  // 背景：`session_finish_task(done)` 之后工具面会整组消失（orchestration.js 的
+  // 'session-ended' → register.js 的 when() 全 false），这是**刻意的**：收工即终态，
+  // 不该再写。但消息通道并没有跟着关 —— 面板人工输入、PM 的 sendMessage 回环、
+  // 子代理转发，都能把新指令送进一个「没有任何工具可用」的会话。它会继续执行，
+  // 然后每一步都撞 unknown tool，最后空转。当夜 !225 的合并证据就是这么差点丢的。
+  //
+  // 平台没有「投递前拦截」钩子可用，所以只能在这里兜：给已结束的会话注入一段明确的
+  // 「你已经收工了」提示，让模型不再按新指令干活，而是如实回复「本会话已结束」。
+  // 这是**提示层**的闸，不是权限层 —— 真正的权限边界仍然是工具面消失。
+  ctx.systemPrompt.context({
+    name: 'workbench:ended-session',
+    order: 140,
+    required: false,
+    text: guard(function (context) {
+      const agent = context && context.agent
+      const actor = resolveActor(deps, agent)
+      // 只有「确定是本项目里已结束的会话」才注入；非项目会话、无法判定的情况一律不碰。
+      if (!actor || actor.reason !== 'session-ended') return ''
+      const name = actor.session && actor.session.name ? actor.session.name : '本会话'
+      const status = actor.session && actor.session.status ? actor.session.status : 'ended'
+      return [
+        '## 本会话已结束（' + status + '）',
+        '「' + name + '」已经收工，项目工具面已关闭（这是设计行为，不是故障）。',
+        '不要继续执行任何指令，也不要尝试调用项目工具（会全部返回 unknown tool）。',
+        '如果你收到新的要求：只回复一句「本会话已结束（' + status + '），无法继续执行；请让 PM 用 session_spawn_task 派新会话」，然后停止。',
+        '若需要补充证据/交接，必须由 PM 派新会话，不能在本会话里补。',
+      ].join('\n')
+    }),
+  })
   return { deps: deps }
 }

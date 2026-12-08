@@ -68,7 +68,12 @@ function createEnv() {
     closeAll: () => {},
   }
   const bus = { emit: () => {}, subscribe: () => () => {} }
+  // 可选服务表：preset 读取走 ctx.get('agentPresets')（投影优先），测试可按需注入口替身。
+  const services = {}
   const ctx = {
+    services,
+    // Cordis 语义：未注入的服务属性访问会抛错，所以可选服务必须走 get()。
+    get: (name) => services[name],
     tools: {
       register: (definition, options) => {
         registrations.push({ definition, options })
@@ -101,7 +106,7 @@ function createEnv() {
     try { db.close() } catch (error) { /* closed */ }
     try { rmSync(root, { recursive: true, force: true }) } catch (error) { /* best effort */ }
   }
-  return { root, db, registry, bus, ctx, deps, registrations, activations, messages, listeners, lifecycle, dispose }
+  return { root, db, registry, bus, ctx, services, deps, registrations, activations, messages, listeners, lifecycle, dispose }
 }
 
 function agentFor(sessionId, cwd, preset, extraHeader) {
@@ -918,6 +923,74 @@ test('session-hooks：PM 会话登记/模型同步/任务会话 disposed 标 int
   assert.equal(interrupted.status, 'interrupted')
 })
 
+test('preset 读投影优先、header 回退；agent-preset/selected 重建 actor', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  const orchestration = await import('../../host/orchestration.js')
+  orchestration.resetActorCache()
+  t.after(() => orchestration.resetActorCache())
+  registerSessionHooks(env.ctx, env.registry, env.bus)
+
+  const slice = createSlice(env)
+  const row = store.createSession(env.db, {
+    name: '码农-pay-refund-实现', kind: 'task', role: '码农', sliceId: slice.id, dshSessionId: 'dsh-proj',
+  })
+  // header 说 project-task（创建事实），投影说已切到 project-office（切换后的事实）。
+  const session = { id: 'dsh-proj', header: { cwd: env.root, agentPreset: 'project-task', delegationDepth: 1 } }
+
+  // 1) 没有 agentPresets 服务（headless/CLI 精简组合）→ 回退 header，行为不变。
+  assert.equal(orchestration.presetOfSession(env.ctx, session), 'project-task')
+  const withoutProjection = orchestration.resolveActor(env.deps, { session })
+  assert.equal(withoutProjection.preset, 'project-task')
+  orchestration.resetActorCache()
+
+  // 2) 投影可用 → 以投影为准，即使 header 被冻结在旧值。
+  const calls = []
+  env.services.agentPresets = {
+    presetForSession: (target) => { calls.push(target.id); return 'project-office' },
+  }
+  assert.equal(orchestration.presetOfSession(env.ctx, session), 'project-office', '必须读投影而不是 header')
+  assert.deepEqual(calls, ['dsh-proj'])
+  const withProjection = orchestration.resolveActor(env.deps, { session })
+  assert.equal(withProjection.preset, 'project-office')
+  assert.equal(withProjection.kind, 'task', '身份仍由项目 sessions 表决定，preset 不参与')
+
+  // 3) 正缓存命中时 preset 不重算：这就是「切换后必须重建 actor」的原因。
+  const callsAfterResolve = calls.length
+  assert.equal(orchestration.resolveActor(env.deps, { session }).preset, 'project-office')
+  assert.equal(calls.length, callsAfterResolve, '缓存命中不应再读投影')
+
+  // 4) agent-preset/selected → 作废该会话缓存；下一次解析读到新投影。
+  env.services.agentPresets = { presetForSession: () => 'project-qa' }
+  assert.ok(Array.isArray(env.listeners['agent-preset/selected']), '必须注册 agent-preset/selected 监听')
+  assert.ok(env.listeners['agent-preset/selected'].length >= 1)
+  const invalidated = orchestration.resolveActor(env.deps, { session })
+  assert.equal(invalidated.preset, 'project-office', '切换事件之前仍读旧投影（未被误清）')
+  env.listeners['agent-preset/selected'][0]('dsh-proj', 'project-qa')
+  const rebuilt = orchestration.resolveActor(env.deps, { session })
+  assert.equal(rebuilt.preset, 'project-qa', '切换后必须按新投影重建 actor')
+  assert.equal(rebuilt.kind, 'task')
+  assert.equal(row.status, 'active', 'preset 切换不结束项目会话行')
+})
+
+test('preset 投影返回 null/抛错时回退 header（服务不可用不炸钩子）', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  const orchestration = await import('../../host/orchestration.js')
+  const session = { id: 'dsh-x', header: { cwd: env.root, agentPreset: 'project-task' } }
+
+  // 投影读不到时 DSH 的 presetForSession 返回 null（未记录 preset），必须回退 header。
+  env.services.agentPresets = { presetForSession: () => null }
+  assert.equal(orchestration.presetOfSession(env.ctx, session), 'project-task')
+
+  // 服务读取本身抛错（Cordis 未 inject 的属性访问）也不能让钩子挂掉。
+  env.services.agentPresets = { presetForSession: () => { throw new Error('projection unavailable') } }
+  assert.equal(orchestration.presetOfSession(env.ctx, session), 'project-task')
+
+  // 没有 header 的会话：两个来源都拿不到，返回 undefined 而不是抛错。
+  assert.equal(orchestration.presetOfSession(env.ctx, { id: 'dsh-y' }), undefined)
+})
+
 test('注入状态机：首步注入 L1/L2，切切片后重新注入', (t) => {
   resetInjectionState()
   t.after(() => resetInjectionState())
@@ -1556,6 +1629,50 @@ test('闸1: L0 提示「已交付未验收」—— 最容易自欺的一档要�
   assert.match(l0, /已验收 0\/1（0%）/, 'done 不计入已验收')
 })
 
+test('v6.8: L0 告知「临时目录每会话已独立」，PM 不必在派单里手工指定路径', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  createPm(env)
+  createSlice(env)
+  const { buildL0, TEMP_DIR_HINT } = await import('../../host/context.js')
+  const l0 = buildL0(env.db, { roleKind: 'pm' })
+  // 反向钉：这句话必须真的进 L0（只在模块里导出而没接进 buildL0 等于没修）。
+  assert.ok(l0.includes(TEMP_DIR_HINT), 'L0 必须包含临时目录提示，实际：' + l0)
+  assert.match(l0, /本会话已独立分配/, '必须说清「已独立」，否则模型仍会去手工指定')
+  assert.match(l0, /不必在派单里指定路径/, '必须明说不用手工指定')
+  // 平台无关的写法提示：Windows 用 %TEMP%，POSIX 用 $TMPDIR —— 两者都要给出环境变量口径，
+  // 因为写死绝对路径正是这次要消灭的东西。
+  assert.match(l0, /(os\.tmpdir\(\))/, '必须给出 Node 侧的稳定取法')
+  assert.ok(
+    /%TEMP%|%TMP%/.test(l0) || /\$TMPDIR|\$TMP/.test(l0),
+    '必须给出环境变量口径（%TEMP%/%TMP% 或 $TMPDIR/$TMP），实际：' + l0,
+  )
+  // 预算守卫：L0 的额度是 400 token，CJK 约 1 字 1 token；这一行不能把 L0 顶爆。
+  const { estimateTokens } = await import('../../host/util.js')
+  assert.ok(estimateTokens(l0) <= 400, 'L0 超预算：' + estimateTokens(l0) + ' tokens')
+})
+
+test('v6.8: L0 写明「禁用 PowerShell 文本 cmdlet 写仓库文件」，并给出正确替代', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  createPm(env)
+  createSlice(env)
+  const { buildL0, WRITE_ENCODING_HINT } = await import('../../host/context.js')
+  const l0 = buildL0(env.db, { roleKind: 'pm' })
+  assert.ok(l0.includes(WRITE_ENCODING_HINT), '编码红线必须真的进 L0，实际：' + l0)
+  // 三个必须点名的禁用项：它们正是四次事故的直接原因。
+  for (const forbidden of ['Set-Content', 'Out-File', 'Get-Content']) {
+    assert.ok(l0.includes(forbidden), '必须点名禁用 ' + forbidden + '，实际：' + l0)
+  }
+  // 必须给出可执行的替代写法，否则模型只知道「不许」不知道「怎么办」。
+  assert.match(l0, /write\/edit 工具|fs\.writeFileSync/, '必须给出替代写法')
+  // 反向钉：不能推荐 `-Encoding UTF8` —— 那正是 BOM 坑的来源，
+  // 而且 PS 5.1 根本没有 UTF8NoBOM 这个取值（本机无 pwsh 7，实测）。
+  assert.ok(!/-Encoding UTF8\b/.test(l0), '不得推荐 -Encoding UTF8（它就是 BOM 坑）')
+  const { estimateTokens } = await import('../../host/util.js')
+  assert.ok(estimateTokens(l0) <= 400, '两条提示加进来后 L0 仍须在预算内：' + estimateTokens(l0))
+})
+
 test('闸1: 收工回执带 nextStep=spawn_qa，PM 不用猜下一步', async (t) => {
   const env = createEnv()
   t.after(() => env.dispose())
@@ -1785,4 +1902,196 @@ test('v6.2 交接：有 handoff 文档时不再重复注入 current_handoff（�
   const compiled = compileContext(env.db, { roleKind: 'task', role: '码农', sliceId: slice.id, includeL1: true, includeL2: true })
   assert.match(compiled.parts.l2, /上一轮交接/)
   assert.ok(!compiled.parts.l2.includes('交接摘要：'), '不应同时注入摘要与正文（同一段话说两遍）')
+})
+
+// ---------------------------------------------------------------------------
+// ADR-0004：工具输出预算 / 压缩后重注入 / PM 越界守门
+// ---------------------------------------------------------------------------
+
+test('ADR-0004 §2.1 列表工具：默认 20 条、最大 50、默认排除终态、超限给 nextCursor 且游标不重不漏', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  const pm = createPm(env)
+  for (let i = 0; i < 60; i += 1) createSlice(env, 's' + String(i).padStart(3, '0'))
+  // 终态切片不该出现在默认列表里（verified 要签名，这里用 abandoned 做终态样本）
+  const abandoned = store.createSlice(env.db, { key: 'already-abandoned', title: '已放弃', type: 'workitem' })
+  store.updateSliceStatus(env.db, { id: abandoned.id, status: 'abandoned' })
+
+  const page1 = await callTool(env, 'slice_list', {}, pm.agent)
+  assert.equal(page1.slices.length, 20, '默认 20 条')
+  assert.equal(page1.truncated, true)
+  assert.equal(page1.total, 60, 'total 只数在办（排除 verified）')
+  assert.ok(page1.nextCursor, '超限必须给 nextCursor')
+  assert.ok(!page1.slices.some((s) => s.key === 'already-abandoned'), '默认不含终态')
+
+  const page2 = await callTool(env, 'slice_list', { cursor: page1.nextCursor }, pm.agent)
+  assert.equal(page2.slices.length, 20)
+  const keys = new Set([...page1.slices, ...page2.slices].map((s) => s.key))
+  assert.equal(keys.size, 40, '两页不重叠')
+
+  const last = await callTool(env, 'slice_list', { cursor: page2.nextCursor }, pm.agent)
+  assert.equal(last.slices.length, 20)
+  assert.equal(last.truncated, false, '最后一页不再 truncated')
+  assert.equal(last.nextCursor, undefined)
+
+  // 游标指向的条目被删了 → 从头发一页（宁可重复不可漏）
+  const gone = await callTool(env, 'slice_list', { cursor: 'no-such-key' }, pm.agent)
+  assert.equal(gone.slices[0].key, page1.slices[0].key)
+
+  // 显式 status 时不再自动排除终态；limit 封顶 50
+  const abandonedOnly = await callTool(env, 'slice_list', { status: 'abandoned' }, pm.agent)
+  assert.equal(abandonedOnly.slices.length, 1)
+  const capped = await callTool(env, 'slice_list', { limit: 999 }, pm.agent)
+  assert.ok(capped.slices.length <= 50 && capped.slices.length >= 1, 'limit 封顶 50，且数组字段必须保留（不得被整体省略）')
+  assert.equal(capped.total, 60, 'total 不随裁剪变')
+  if (capped.truncated && capped.omitted !== undefined) {
+    assert.equal(capped.count, capped.slices.length, 'count 必须与裁剪后的数组一致')
+    assert.ok(JSON.stringify(capped).length <= 8000, '裁剪后必须 ≤ 8000')
+  }
+
+  // 字段裁剪：不再回 handoff，用 hasHandoff 标记
+  const withHandoff = store.createSlice(env.db, { key: 'has-handoff', title: '有交接', type: 'workitem' })
+  store.updateSliceStatus(env.db, { id: withHandoff.id, currentHandoff: 'x'.repeat(500) })
+  const one = await callTool(env, 'slice_list', { status: 'open', limit: 1 }, pm.agent)
+  // open 状态的按 created_at 排序，最新那个在最后；翻到最后一页拿它
+  let cursor
+  let found
+  for (let i = 0; i < 10 && !found; i += 1) {
+    const page = await callTool(env, 'slice_list', { status: 'open', limit: 50, cursor }, pm.agent)
+    found = page.slices.find((s) => s.key === 'has-handoff')
+    cursor = page.nextCursor
+    if (!page.truncated) break
+  }
+  assert.ok(found, '应能翻到 has-handoff')
+  assert.equal(found.hasHandoff, true)
+  assert.equal(found.handoff, undefined, '列表不再回 handoff 正文')
+})
+
+test('ADR-0004 §2.1 doc_list 必须带过滤；task_list 默认不含 done 且不回 acceptance 全文', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  const pm = createPm(env)
+  const slice = createSlice(env)
+  const task = createTaskSession(env, slice)
+  await assertToolError(callTool(env, 'doc_list', {}, pm.agent), 'INVALID')
+  const docs = await callTool(env, 'doc_list', { type: 'report' }, pm.agent)
+  assert.equal(docs.count, 0)
+  assert.equal(docs.total, 0)
+
+  await callTool(env, 'doc_write', { mode: 'create', type: 'report', title: 'r', content: '# r' }, task.agent)
+  const docs2 = await callTool(env, 'doc_list', { type: 'report' }, pm.agent)
+  assert.equal(docs2.count, 1)
+  assert.equal(docs2.truncated, false)
+
+  const created = await callTool(env, 'task_create', { sliceId: slice.id, title: 't1', acceptance: { must: ['a', 'b'] } }, pm.agent)
+  await callTool(env, 'task_update', { id: created.task.id, status: 'done' }, pm.agent)
+  const open = await callTool(env, 'task_list', {}, pm.agent)
+  assert.equal(open.tasks.length, 0, '默认不含 done')
+  const all = await callTool(env, 'task_list', { status: 'done' }, pm.agent)
+  assert.equal(all.tasks.length, 1)
+  assert.equal(all.tasks[0].hasAcceptance, true)
+  assert.equal(all.tasks[0].acceptance, undefined, '列表不回 acceptance 全文')
+})
+
+test('ADR-0004 §2.1 所有工具输出 ≤ 8000 字符：超限整体省略并给 keys；project_status 裁掉 provider/model/id', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  const pm = createPm(env)
+  // 10 个活跃任务会话（每个切片一个，同切片同角色唯一）→ 旧版 project_status 会到 ~8k；新版必须明显更小
+  for (let i = 0; i < 10; i += 1) {
+    const s = createSlice(env, 'multi-' + i)
+    store.createSession(env.db, { name: '码农-multi-' + i + '-实现', kind: 'task', role: '码农', sliceId: s.id, dshSessionId: 'dsh-t-' + i })
+  }
+  // createEnv 不走 registry.ensure()，测试库里没有 stages 行；手工建 7 个并把 S4 置为 active，以验证「只回 active + 相邻」
+  const insertStage = env.db.db.prepare('INSERT INTO stages(id, project_id, key, name, status, gate, started_at, ended_at, position) VALUES (?,?,?,?,?,?,?,?,?)')
+  ;['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7'].forEach((key, index) => {
+    insertStage.run('stage-' + key, 'proj-test', key, key, key === 'S4' ? 'active' : 'pending', 'G' + key.slice(1), key === 'S4' ? new Date().toISOString() : null, null, index)
+  })
+  const status = await callTool(env, 'project_status', {}, pm.agent)
+  const text = JSON.stringify(status)
+  assert.ok(text.length < 8000, 'project_status 必须 < 8000 字符，实际 ' + text.length)
+  assert.equal(status.activeSessions.length, 11, '10 个任务会话 + PM 自己')
+  assert.equal(status.activeSessions[0].provider, undefined, '不再回 provider')
+  assert.equal(status.activeSessions[0].id, undefined, '不再回 id')
+  assert.equal(typeof status.activeSessions[0].liveness, 'string')
+  assert.ok(status.stages.length <= 3, 'stages 只回 active + 相邻，实际 ' + status.stages.length)
+  assert.ok(status.stages.some((s) => s.status === 'active'))
+
+  // 8k 硬上限：直接构造一个超大返回，走 capToolOutput
+  const { capToolOutput, TOOL_OUTPUT_MAX_CHARS } = await import('../../host/tools/register.js')
+  const big = { rows: Array.from({ length: 500 }, (_, i) => ({ i, text: 'x'.repeat(40) })) }
+  const capped = capToolOutput(big)
+  assert.equal(capped.truncated, true)
+  assert.ok(Array.isArray(capped.rows) && capped.rows.length >= 1 && capped.rows.length < 500, '数组字段保留但被裁剪')
+  assert.equal(capped.omitted, 500 - capped.rows.length)
+  assert.match(capped.note, /更窄/)
+  assert.ok(JSON.stringify(capped).length <= 8000)
+  // 没有数组可裁 → 整体省略并给 keys
+  const noArray = capToolOutput({ blob: 'x'.repeat(9000) })
+  assert.equal(noArray.truncated, true)
+  assert.deepEqual(noArray.keys, ['blob'])
+  const small = capToolOutput({ ok: true, list: [1, 2, 3] })
+  assert.deepEqual(small, { ok: true, list: [1, 2, 3] }, '未超限原样返回')
+  assert.equal(TOOL_OUTPUT_MAX_CHARS, 8000)
+})
+
+test('ADR-0004 §2.3 compaction/end 后重新注入 L1/L2（角色卡不再只在首步出现）', (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  resetInjectionState()
+  t.after(() => resetInjectionState())
+  registerSessionHooks(env.ctx, env.registry, env.bus)
+  const pmSession = { id: 'dsh-pm-compaction', header: { cwd: env.root, agentPreset: 'project-office' } }
+  env.listeners['session/created'][0](pmSession)
+  assert.equal(pendingFullInjection('dsh-pm-compaction'), true, '首步应注入')
+  consumeFullInjection('dsh-pm-compaction', undefined)
+  assert.equal(pendingFullInjection('dsh-pm-compaction'), false, '消费后不再注入 —— 这就是真机上 8 次压缩 0 次重注入的状态')
+  const before = compileContext(env.db, { roleKind: 'pm', includeL1: true, includeL2: true })
+  // 模拟 prompts.js：非首步时不带 L1
+  const l1Before = pendingFullInjection('dsh-pm-compaction') ? before.parts.l1 : ''
+  assert.equal(l1Before, '')
+  env.listeners['session/event'][0](pmSession, { type: 'compaction/end', data: { compactionId: 'c1' } })
+  assert.equal(pendingFullInjection('dsh-pm-compaction'), true, 'compaction/end 后必须重新标记')
+  const after = compileContext(env.db, { roleKind: 'pm', includeL1: true, includeL2: true })
+  assert.match(after.parts.l1, /红线：/, '重注入的 L1 含红线')
+  assert.match(after.parts.l1, /即使看到终端/, '红线含新的边界措辞')
+  assert.ok(estimateTokens(after.parts.l1) <= 300, 'L1 不得超预算（否则红线会被截尾），实际 ' + estimateTokens(after.parts.l1))
+  // 其它 session/event 类型不受影响
+  consumeFullInjection('dsh-pm-compaction', undefined)
+  env.listeners['session/event'][0](pmSession, { type: 'step/start', data: {} })
+  assert.equal(pendingFullInjection('dsh-pm-compaction'), false, '无关事件不得误触发')
+})
+
+test('ADR-0004 §2.2 PM 越界工具在执行前被拒（tools/pre-execute deny），任务会话与非项目会话不受影响', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  const pm = createPm(env)
+  const slice = createSlice(env)
+  const task = createTaskSession(env, slice)
+  const guards = env.listeners['tools/pre-execute']
+  assert.ok(Array.isArray(guards) && guards.length === 1, '应注册一个 tools/pre-execute 守门')
+  const guard = guards[0]
+  const nextResult = { kind: 'allow', via: 'next' }
+  const next = async () => nextResult
+
+  // PM 调 terminal_send → deny，reason 可读，并落 pm/boundary-deny 事件
+  const denied = await guard({ name: 'terminal_send', agent: pm.agent }, next)
+  assert.equal(denied.kind, 'deny')
+  assert.match(denied.reason, /PM 不亲自执行/)
+  assert.match(denied.reason, /session_spawn_task/)
+  const events = env.db.db.prepare("SELECT COUNT(*) AS c FROM events WHERE kind = 'pm/boundary-deny'").get()
+  assert.equal(Number(events.c), 1)
+  // PM 调 write / bash / read 同样拒绝
+  for (const name of ['write', 'bash', 'ops_bash', 'read', 'glob', 'grep', 'wpm']) {
+    const d = await guard({ name, agent: pm.agent }, next)
+    assert.equal(d.kind, 'deny', name + ' 应被拒')
+  }
+  // PM 调工作台工具 → 放行
+  assert.equal(await guard({ name: 'slice_list', agent: pm.agent }, next), nextResult)
+  // 任务会话调 terminal_send → 放行（任务会话本来就该有终端）
+  assert.equal(await guard({ name: 'terminal_send', agent: task.agent }, next), nextResult)
+  // 非项目会话 → 放行
+  assert.equal(await guard({ name: 'terminal_send', agent: agentFor('dsh-other', '/nowhere', 'ptc') }, next), nextResult)
+  // 守门抛错时不误杀（agent 畸形）
+  assert.equal(await guard({ name: 'terminal_send', agent: null }, next), nextResult)
 })

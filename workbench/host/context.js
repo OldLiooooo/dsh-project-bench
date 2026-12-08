@@ -222,6 +222,44 @@ function recentEventLines(db, sliceId) {
   })
 }
 
+/**
+ * L0 的「本会话临时目录」一行（v6.8）。
+ *
+ * 为什么要有这一行：DSH 平台**已经**给每个会话分配了独立的临时目录 ——
+ * `dsh-sandbox-local` 用 `mkdtempSync(join(tmpdir(), 'dsh-'))` 按 `[sessionId, workspaceRoot]`
+ * 建目录，`dsh-sandbox-windows-acl` 的 runner 在 spawn 前把子进程的 TMP/TEMP 改写成它。
+ * 实测：主 agent / 每个子 agent / 子 agent 再派出的子 agent 拿到的都是不同的 `dsh-XXXXXX`，
+ * 同一会话内的前台命令、后台 job、terminal 共享同一个。
+ *
+ * 真正的缺口不是「不独立」，而是**路径随机且不可预测**（每次会话、每次 app 重启都换名字），
+ * 于是模型只能在派单 brief 里手工指定一个临时路径。用环境变量就绕开了这个随机性：
+ * 脚本里写 `$TMP` / `%TEMP%` / `os.tmpdir()` 永远指向本会话自己的目录。
+ *
+ * 注意 `TMPDIR` 不是 DSH 设的（源码里 0 处赋值），是 MSYS bash 从 `TEMP` → `TMP` 派生的；
+ * 所以这一行让模型「用环境变量」而不是「用 TMPDIR」，才是跨 shell 都成立的写法。
+ */
+export const TEMP_DIR_HINT = process.platform === 'win32'
+  ? '临时目录：本会话已独立分配（%TEMP% / %TMP%，Node 用 os.tmpdir()），不必在派单里指定路径；脚本里用环境变量，别写死绝对路径。'
+  : '临时目录：本会话已独立分配（$TMPDIR / $TMP，Node 用 os.tmpdir()），不必在派单里指定路径；脚本里用环境变量，别写死绝对路径。'
+
+/**
+ * 写文件的编码红线（v6.8）。
+ *
+ * 为什么这条要进 L0 而不是角色卡：它**不分角色** —— 码农写代码、测试写报告、发布写证据、
+ * 复盘写总结，任何一个角色用 PowerShell 文本 cmdlet 改仓库文件都会踩同一组坑。
+ * 而角色卡受 L1 的 300 token 预算约束，往 10 张卡里各加一句会整体推高降级概率。
+ *
+ * 四次事故的共同点都是「工具默认值和仓库约定不一致」，且**没有任何报错**：
+ *   ① Set-Content -Encoding UTF8          → 加 BOM，JSON.parse 抛 `Unexpected token`
+ *   ② Out-File / `>` 默认                 → 写成 UTF-16LE，UTF-8 读取器全废
+ *   ③ Set-Content 不带 -Encoding          → 按系统 ANSI(本机 936/GBK) 写，中文不可逆损坏
+ *   ④ Get-Content | Set-Content 往返      → 私用区字符 + BOM + CRLF 三处污染
+ *
+ * 写「用 Node / write 工具」而不是「用 -Encoding UTF8」：后者正是坑①的来源，
+ * 且 PS 5.1 根本没有 UTF8NoBOM 这个取值（只有 pwsh 7 才有）。
+ */
+export const WRITE_ENCODING_HINT = '写文件：用 write/edit 工具或 Node（fs.writeFileSync(p, t, "utf8")），禁用 PowerShell 的 Set-Content/Out-File/Get-Content 改仓库文件——它们会静默加 BOM、写成 UTF-16 或按 GBK 损坏中文；门禁 check-encoding 会拒。'
+
 /** L0：项目名/阶段/门禁/当前切片/待决策数/活跃任务会话数（每步注入）。 */
 export function buildL0(db, options = {}) {
   const project = projectRow(db)
@@ -251,6 +289,12 @@ export function buildL0(db, options = {}) {
         + (progress.blocked > 0 ? '｜阻塞 ' + progress.blocked : ''))
     : '进度：（还没有切片）'
   lines.push(progressLine)
+  // v6.8：临时目录。放在 L0 而不是派单 brief 里，是因为它对**每个**会话都成立，
+  // 而 brief 只覆盖被派单的任务会话（PM 自己跑脚本时同样需要）。
+  lines.push(TEMP_DIR_HINT)
+  // v6.8：编码红线。同样不分角色，且事故代价是「文件被静默改坏」——
+  // 这种失败没有报错，事后才发现（解 zstd 找原因那种时间黑洞就是这么来的）。
+  lines.push(WRITE_ENCODING_HINT)
   return lines.join('\n')
 }
 

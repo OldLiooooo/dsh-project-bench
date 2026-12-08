@@ -61,6 +61,30 @@ export function resetActorCache() {
   actorCache.clear()
 }
 
+/**
+ * 会话当前 agent preset：**投影优先，header 回退**。
+ *
+ * 为什么不能只读 header：header.agentPreset 是创建事实且被 DSH 深冻结，空白会话
+ * 切换 preset 后 header 不会更新；真正权威的是 `agentPresets` 的 `agentPreset`
+ * 投影（init 取 header，由 `agent-preset/selected` 推进）。只读 header 会把切换后的
+ * 会话认成旧 preset —— 例如任务会话被切到只读 preset 后仍拿到写工具。
+ *
+ * 回退场景：session/created 这一刻投影可能还没有 cell（注册表尚未建单元），或
+ * `agentPresets` 服务在该 profile 里没挂载（headless/CLI 精简组合）。此时用 header。
+ * 读取一律走 ctx.get（未 inject 的属性访问在 Cordis 里会抛错，见 registry.js）。
+ */
+export function presetOfSession(ctx, session) {
+  if (!session || !session.header) return undefined
+  try {
+    const presets = ctx && typeof ctx.get === 'function' ? ctx.get('agentPresets') : undefined
+    if (presets && typeof presets.presetForSession === 'function') {
+      const projected = presets.presetForSession(session)
+      if (projected !== undefined && projected !== null) return projected
+    }
+  } catch (error) { /* 服务未就绪/不可用 → 回退 header */ }
+  return session.header.agentPreset
+}
+
 function unknownActor(agent, extra = {}) {
   const session = agent && agent.session
   return {
@@ -77,7 +101,7 @@ function computeActor(deps, agent) {
   const header = session.header
   const dshSessionId = session.id
   const cwd = header.cwd
-  const preset = header.agentPreset
+  const preset = presetOfSession(deps && deps.ctx, session)
   // 注意：DSH 的 startActivation 子会话 header.origin 一律为 'subagent'（含工作台任务会话），
   // 因此身份的第一权威是项目 sessions 表的 dsh_session_id 行；只有"没有登记行 + DSH 层面是子会话"
   // 才判定为 subagent（子 agent 不写项目记忆 → 项目工具整组隐藏）。
@@ -341,13 +365,28 @@ export async function spawnTaskSession(ctx, deps, input) {
     for (const row of previous) {
       if (!row) continue
       const deliverable = await canDeliverToSession(ctx, actor.dshSessionId, row.dshSessionId)
-      if (deliverable !== false) continue
+      // P2-10（2026-12-05 夜）：判据不能只有「能不能投递」。
+      //
+      // 现场：feature-map-coverage-audit 那条会话已死，但 DSH 认为可投递，于是这个循环
+      // 跳过它、唯一索引 ux_sessions_active_role 继续挡着，同(切片,角色)几小时派不进去。
+      // 补一条心跳判据：超过阈值没心跳 = 失联，照样接替。
+      // 注意 'unobserved'（v7 之前的存量行、刚建还没跑过一步）**不算失联** ——
+      // 那是「不知道」，据它接替会误杀还能用的会话（与 canDeliverToSession 的 undefined 同理）。
+      const liveness = deps.store.sessionLiveness(row)
+      const heartbeatStale = liveness.state === 'stale'
+      if (deliverable !== false && !heartbeatStale) continue
       try {
         deps.store.endSession(db, {
           id: row.id,
           status: 'interrupted',
-          failureCode: 'SUPERSEDED_UNREACHABLE',
-          failureDetail: '会话在 DB 里仍是 active，但 DSH 侧已无法投递（换树/进程重启）：' + String(row.name || row.id)
+          // 两种原因要分开记：一个查 DSH 侧（投递不到），一个查心跳（长时间没动静）。
+          // 混成一个 code 会让「到底是通道断了还是进程死了」这个事后问题答不上来。
+          failureCode: heartbeatStale ? 'HEARTBEAT_TIMEOUT' : 'SUPERSEDED_UNREACHABLE',
+          failureDetail: (heartbeatStale
+            ? '会话在 DB 里仍是 active，但已 ' + String(Math.round((liveness.ageMs || 0) / 60000)) + ' 分钟没有心跳'
+              + '（lastSeenAt=' + String(row.lastSeenAt) + '），判定失联：'
+            : '会话在 DB 里仍是 active，但 DSH 侧已无法投递（换树/进程重启）：')
+            + String(row.name || row.id)
             + '（dshSessionId=' + String(row.dshSessionId || '-') + '）。PM 重新派单时被自动接替。',
         })
       } catch (error) { /* 结束失败就跳过接替，让下面的唯一约束报错（保留原语义） */ }

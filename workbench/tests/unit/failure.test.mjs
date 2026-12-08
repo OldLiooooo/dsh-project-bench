@@ -612,8 +612,25 @@ test('作用域校验（真实 git diff）：跨切片改动被拒、域内改�
     writeFileSync(join(env.root, 'src', 'b', 'x.js'), 'export const b = 2\n')
     writeFileSync(join(env.root, 'src', 'a', 'new.js'), 'export const n = 1\n')
 
-    const check = validateFinish(env.db, { sliceId: a.id, root: env.root, policy: 'strict' })
-    assert.equal(check.verifiable, true, '有 git + 有声明时应可判定')
+    // P1-5（2026-12-05 夜）：没有 baseline 快照的会话只能按整树归因（attribution='workspace'），
+    // 而整树口径无法区分「本会话改动」与「别人留下的存量」—— 这种口径**不能**当门禁。
+    // 这条断言就是那个降级：同样一棵脏树，未拍 baseline 时必须如实判为「不可判定」。
+    const degraded = validateFinish(env.db, { sliceId: a.id, root: env.root, policy: 'strict' })
+    assert.equal(degraded.verifiable, false, '没有 baseline 时只能看整树，必须判为不可判定')
+    assert.equal(degraded.ok, true, '不可判定不等于失败：不能因为环境限制就拒绝收工')
+    assert.match(String(degraded.unresolvedReason), /no-session-attribution/)
+    assert.equal(degraded.attributionUsed, 'workspace')
+
+    // 真正要做的是：把「本次会话的改动」显式喂进来（生产路径是 baselineSnapshot 归因，
+    // 这里直接注入等价结果），归因口径是 injected，此时才允许当门禁。
+    const injected = {
+      basis: 'git',
+      baseline: 'abc1234',
+      attribution: 'injected',
+      files: [{ path: 'src/a/new.js', status: 'A' }, { path: 'src/b/x.js', status: 'M' }],
+    }
+    const check = validateFinish(env.db, { sliceId: a.id, changes: injected, policy: 'strict' })
+    assert.equal(check.verifiable, true, '有 git + 有声明 + 明确归因时才可判定')
     assert.equal(check.ok, false, '改了别的切片的地盘必须拒绝')
     assert.equal(check.counts.crossScope, 1)
     assert.equal(check.crossScope[0].path, 'src/b/x.js')

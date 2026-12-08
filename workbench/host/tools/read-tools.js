@@ -8,6 +8,43 @@ import { params, S, N, requireProjectActor } from './spec-helpers.js'
 
 const RECALL_BUDGET_DEFAULT = 500
 
+// ADR-0004 §2.1：列表工具的输出预算。
+//
+// 为什么要有这一节：lumio PM 会话（978 轮）的真实上下文中位数 44 万 token，p90 69 万，
+// 其中压缩后仍留在 surface 上的 13 条工具结果合计 41 万字符 —— 单条 slice_list / doc_list
+// 就 5 万字符（DSH 的 spill 上限），因为它们一次返回全表 JSON。用户的指令在 60 万 token
+// 里占 0.003%，PM 不是「忘了」，是看不见。
+//
+// 规则：默认 limit 20、最大 50；超限时返回 truncated/total/nextCursor；默认排除终态。
+// 要全量的人读视图走面板（snapshot.js），不要走模型工具。
+export const LIST_LIMIT_DEFAULT = 20
+export const LIST_LIMIT_MAX = 50
+// 终态：模型几乎从不需要在「列出在办」时看到它们；要历史就显式传 status。
+const TERMINAL_SLICE_STATUS = ['verified', 'abandoned', 'archived', 'cut']
+const TERMINAL_TASK_STATUS = ['done', 'cancelled', 'canceled']
+const TERMINAL_DOC_STATUS = []
+
+function clampLimit(args) {
+  const raw = Number(args && args.limit)
+  if (!Number.isFinite(raw) || raw <= 0) return LIST_LIMIT_DEFAULT
+  return Math.min(Math.floor(raw), LIST_LIMIT_MAX)
+}
+
+/**
+ * 按游标切一页。cursor = 上一页最后一条的 cursorOf 值，不是 offset：
+ * 列表在两次调用之间会被增删，offset 会跳过或重复条目。
+ * 游标找不到（那条已被删/改）时从头发一页 —— 宁可重复，不要漏。
+ * @returns {{items:object[], total:number, truncated:boolean, nextCursor?:string}}
+ */
+function takePage(rows, limit, cursor, cursorOf) {
+  const start = cursor ? rows.findIndex((row) => cursorOf(row) === cursor) : -1
+  const from = start >= 0 ? start + 1 : 0
+  const items = rows.slice(from, from + limit)
+  const truncated = from + limit < rows.length
+  const last = items[items.length - 1]
+  return { items, total: rows.length, truncated, nextCursor: truncated && last ? cursorOf(last) : undefined }
+}
+
 function escapeLike(text) {
   return String(text).replace(/[#%_]/g, function (ch) { return '#' + ch })
 }
@@ -27,18 +64,20 @@ function minimalDocument(doc) {
 }
 
 function minimalTask(task) {
+  // ADR-0004：acceptance 全文（常 1–3k 字）不进列表；要验收用 project_brief。
   return {
     id: task.id,
     sliceId: task.sliceId,
     title: task.title,
     status: task.status,
     assigneeSession: task.assigneeSession,
-    acceptance: task.acceptance,
+    hasAcceptance: Boolean(task.acceptance && Object.keys(task.acceptance).length > 0),
     updatedAt: task.updatedAt,
   }
 }
 
 function minimalSlice(slice) {
+  // ADR-0004：handoff 摘要（200 字 × 200 条 = 4 万字符）不进列表；要交接用 project_brief。
   return {
     id: slice.id,
     key: slice.key,
@@ -48,7 +87,7 @@ function minimalSlice(slice) {
     ownerRole: slice.ownerRole,
     ownerSession: slice.ownerSession,
     parentId: slice.parentId,
-    handoff: slice.currentHandoff ? String(slice.currentHandoff).slice(0, 200) : undefined,
+    hasHandoff: Boolean(slice.currentHandoff),
     updatedAt: slice.updatedAt,
   }
 }
@@ -75,23 +114,32 @@ export const projectStatus = {
       }
     })
     const sessions = deps.store.listSessions(actor.db, { status: 'active' }).map(function (session) {
+      // P0-2：只报 status='active' 是不够的 —— 2026-12-05 夜 PM 就是对着「active」重复派单 6 次。
+      // 这里补上 lastSeenAt 与 liveness，让「多久没动静」变成一个能看见的数，而不是靠猜。
+      const liveness = deps.store.sessionLiveness(session)
+      // ADR-0004 §2.1：PM 用 provider/model/id 都要用不到（派单按名字、回收执按 name），
+      // 实测 project_status 最大 7,913 字符、离 8k 硬上限只差 87 —— 这几个字段是先砍的。
       return {
-        id: session.id,
         name: session.name,
         kind: session.kind,
         role: session.role,
         sliceId: session.sliceId,
-        provider: session.provider,
-        model: session.model,
         status: session.status,
+        liveness: liveness.state,
+        silentForMs: liveness.ageMs,
       }
+    })
+    const stages = overview.stages || []
+    const activeIndex = stages.findIndex(function (stage) { return stage.status === 'active' })
+    const stageWindow = stages.filter(function (stage, index) {
+      return stage.status === 'active' || (activeIndex >= 0 && Math.abs(index - activeIndex) === 1)
     })
     return {
       project: overview.project,
       counts: overview.counts,
       // v5：进度只报 verified 口径。PM 用它回答「到哪了」，而不是数 done。
       progress: overview.progress,
-      stages: overview.stages ? overview.stages.map(function (stage) { return { key: stage.key, name: stage.name, status: stage.status, gate: stage.gate } }) : [],
+      stages: stageWindow.map(function (stage) { return { key: stage.key, name: stage.name, status: stage.status, gate: stage.gate } }),
       pendingDecisions: decisions,
       activeSessions: sessions,
       self: { actorKind: actor.kind, role: actor.role, name: actor.name, sliceId: actor.sliceId, root: actor.root },
@@ -185,14 +233,16 @@ export const projectRecall = {
   },
 }
 
-/** doc_list：文档列表（可按切片/类型/状态过滤）。 */
+/** doc_list：文档列表（可按切片/类型/状态过滤）。ADR-0004：默认 20 条、必须带过滤条件。 */
 export const docList = {
   name: 'doc_list',
-  description: '列出项目文档（id/类型/logicalKey/标题/状态/当前版本）。可按 sliceId、type、status 过滤。',
+  description: '列出项目文档（id/类型/logicalKey/标题/状态/当前版本），默认 20 条、最多 50 条，超限返回 truncated/total/nextCursor。必须给 sliceId 或 type 之一（全量列表请用面板）。要正文用 doc_get。',
   parameters: params({
-    sliceId: S('切片 id（可选）'),
-    type: S('文档类型：prd|ux|adr|design|spec|report|handoff|retro（可选）'),
+    sliceId: S('切片 id（与 type 至少一个）'),
+    type: S('文档类型：prd|ux|adr|design|spec|report|handoff|retro（与 sliceId 至少一个）'),
     status: S('文档状态：draft|review|approved|frozen（可选）'),
+    limit: N('最多返回条数，默认 20，最大 50（可选）'),
+    cursor: S('上一页返回的 nextCursor（可选）'),
   }, []),
   actors: ['pm', 'task', 'qa'],
   execute: async function (args, _exec, actor, deps) {
@@ -200,8 +250,20 @@ export const docList = {
     if (args.sliceId) filter.sliceId = args.sliceId
     if (args.type) filter.type = args.type
     if (args.status) filter.status = args.status
-    const documents = deps.docs.listDocuments(actor.db, filter).map(minimalDocument)
-    return { count: documents.length, documents: documents }
+    if (!filter.sliceId && !filter.type) {
+      throw fail('INVALID', 'doc_list 需要 sliceId 或 type 之一：全量列表会一次返回几百篇文档把上下文撑爆（ADR-0004）。要找特定文档请用 project_recall。')
+    }
+    const limit = clampLimit(args)
+    const documents = deps.docs.listDocuments(actor.db, filter)
+    const cursorOf = (doc) => doc.logicalKey
+    const page = takePage(documents, limit, args.cursor, cursorOf)
+    return {
+      count: page.items.length,
+      documents: page.items.map(minimalDocument),
+      total: page.total,
+      truncated: page.truncated,
+      nextCursor: page.nextCursor,
+    }
   },
 }
 
@@ -235,33 +297,59 @@ export const docGet = {
   },
 }
 
-/** task_list：任务列表。 */
+/** task_list：任务列表。ADR-0004：默认 20 条、默认不含终态、不再回 acceptance 全文。 */
 export const taskList = {
   name: 'task_list',
-  description: '列出任务（id/切片/标题/状态/验收）。可按 sliceId、status 过滤。',
+  description: '列出任务（id/切片/标题/状态/负责人），默认 20 条、最多 50 条、默认不含 done/cancelled；超限返回 truncated/total/nextCursor。验收全文请用 project_brief。',
   parameters: params({
     sliceId: S('切片 id（可选）'),
-    status: S('任务状态（可选）'),
+    status: S('任务状态（可选；显式传入时不再自动排除终态）'),
+    limit: N('最多返回条数，默认 20，最大 50（可选）'),
+    cursor: S('上一页返回的 nextCursor（可选）'),
   }, []),
   actors: ['pm', 'task', 'qa'],
   execute: async function (args, _exec, actor, deps) {
     const filter = {}
     if (args.sliceId) filter.sliceId = args.sliceId
     if (args.status) filter.status = args.status
-    const tasks = deps.store.listTasks(actor.db, filter).map(minimalTask)
-    return { count: tasks.length, tasks: tasks }
+    const limit = clampLimit(args)
+    let tasks = deps.store.listTasks(actor.db, filter)
+    if (!args.status) tasks = tasks.filter((task) => !TERMINAL_TASK_STATUS.includes(task.status))
+    const cursorOf = (task) => task.id
+    const page = takePage(tasks, limit, args.cursor, cursorOf)
+    return {
+      count: page.items.length,
+      tasks: page.items.map(minimalTask),
+      total: page.total,
+      truncated: page.truncated,
+      nextCursor: page.nextCursor,
+    }
   },
 }
 
-/** slice_list：切片列表。 */
+/** slice_list：切片列表。ADR-0004：默认 20 条、默认只回在办切片、不再回 handoff。 */
 export const sliceList = {
   name: 'slice_list',
-  description: '列出项目切片（id/key/标题/类型/状态/owner/交接摘要）。可按 status 过滤。',
-  parameters: params({ status: S('切片状态（可选）') }, []),
+  description: '列出项目切片（id/key/标题/类型/状态/owner），默认 20 条、最多 50 条、默认只回在办（open/in_progress/review/blocked）；超限返回 truncated/total/nextCursor。已验收的历史切片请显式传 status=verified。交接正文请用 project_brief。',
+  parameters: params({
+    status: S('切片状态（可选；显式传入时不再自动排除终态）'),
+    limit: N('最多返回条数，默认 20，最大 50（可选）'),
+    cursor: S('上一页返回的 nextCursor（可选）'),
+  }, []),
   actors: ['pm', 'task', 'qa'],
   execute: async function (args, _exec, actor, deps) {
-    const slices = deps.store.listSlices(actor.db, { status: args.status || undefined }).map(minimalSlice)
-    return { count: slices.length, slices: slices }
+    const limit = clampLimit(args)
+    let slices = deps.store.listSlices(actor.db, { status: args.status || undefined })
+    if (!args.status) slices = slices.filter((slice) => !TERMINAL_SLICE_STATUS.includes(slice.status))
+    const cursorOf = (slice) => slice.key
+    const page = takePage(slices, limit, args.cursor, cursorOf)
+    return {
+      count: page.items.length,
+      slices: page.items.map(minimalSlice),
+      total: page.total,
+      truncated: page.truncated,
+      nextCursor: page.nextCursor,
+    }
   },
 }
 

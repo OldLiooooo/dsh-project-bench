@@ -21,8 +21,22 @@ import { join } from 'node:path'
 import { fail, requireProjectId } from './db.js'
 import { nowIso } from './util.js'
 
-/** 视为「非源码改动」的路径前缀：它们由插件自己写，不该算进任何人的写作用域。 */
-export const IGNORED_PREFIXES = ['.project/', '.devhome/', '.artifacts/', '.runtime/', 'node_modules/']
+/**
+ * 视为「非源码改动」的路径前缀：它们由插件自己写，不该算进任何人的写作用域。
+ *
+ * v6.8（平台缺陷 P1-5 形态②，2026-12-05 夜 9 次假阳性之一）：`docs/` 必须在这里。
+ *
+ * `export.js:106` 的 documentExportPath 固定把文档导出到 `<root>/docs/<subdir>/<file>.md`，
+ * 那是**插件自己写的导出快照**（设计上 docs/ 只写不读，唯一事实源是 DB）。而旧白名单不含
+ * docs/，于是任何一次 doc_export 之后，导出的报告都会被算成「本会话改了文件」，
+ * 收工时出现在 outOfScope 里，让会话花时间自证「这报告不是我改的」。
+ *
+ * 为什么用静态前缀而不是「按 export_outbox 动态忽略」：动态方案更准，但它把
+ * 「采集 diff」和「读 DB」耦合在一起，且历史导出（outbox 已被清理）会漏掉；
+ * 而 docs/ 在本设计里**本来就不允许人手工写**（写正文一律走 doc_write → DB）。
+ * 静态忽略的误伤面因此接近零，成本也接近零。
+ */
+export const IGNORED_PREFIXES = ['.project/', '.devhome/', '.artifacts/', '.runtime/', 'node_modules/', 'docs/']
 
 /** 收工作用域策略（project.json.scopePolicy）。缺省 strict；唯一写入口是 PM 的 scope_policy 工具。 */
 export const SCOPE_POLICIES = ['strict', 'declare', 'off']
@@ -390,6 +404,15 @@ export function classifyChanges(db, changes, sliceId) {
   const inScope = []
   const outOfScope = []
   const crossScope = []
+  /**
+   * 已被删除、且不属于任何切片声明的路径（P1-5 形态④）。
+   *
+   * 为什么单列一桶：`git diff --name-status` 对「文件曾经存在、现在没了」给的是 `D`，
+   * 旧实现不看 status，一律当「改动」扔进 outOfScope —— 于是清理临时文件/删掉自己建的
+   * 草稿这类正常操作，会被判成「改了片外文件」。但删除**别人声明地盘里的文件**仍然
+   * 是跨域（那是在动别人的东西），所以只把「无主」的删除降级为报告项。
+   */
+  const removed = []
   for (const file of files) {
     const ownHit = own.some((pattern) => matchesPattern(file.path, pattern))
     if (ownHit) { inScope.push({ ...file, sliceId }); continue }
@@ -398,8 +421,9 @@ export function classifyChanges(db, changes, sliceId) {
       if (otherSlice === sliceId) continue
       if (patterns.some((pattern) => matchesPattern(file.path, pattern))) { owner = otherSlice; break }
     }
-    if (owner) crossScope.push({ ...file, ownerSliceId: owner })
-    else outOfScope.push(file)
+    if (owner) { crossScope.push({ ...file, ownerSliceId: owner }); continue }
+    if (file.status === 'D') { removed.push(file); continue }
+    outOfScope.push(file)
   }
   return {
     basis: changes.basis,
@@ -409,6 +433,7 @@ export function classifyChanges(db, changes, sliceId) {
     inScope,
     outOfScope,
     crossScope,
+    removed,
     declared: own.slice(),
   }
 }
@@ -462,7 +487,16 @@ export function validateFinish(db, input = {}) {
   const hasDeclaredScope = classified.declared.length > 0 || classified.crossScope.some(() => true)
   const scopeDeclared = classified.declared.length > 0
   // 「能判定」= 有 git 基线 + 本切片声明过作用域（否则 in/out 的边界根本不存在）
-  const verifiable = changes.basis === 'git' && scopeDeclared
+  // P1-5（2026-12-05 夜 9 次假阳性）：这里原先只看 basis 与「有没有声明作用域」，
+  // 完全没看**归因口径**。于是没有 baseline 快照的老会话（attribution='workspace'，
+  // 见 collectSessionChanges 的降级路径）照样被判成 verifiable=true —— 拿「整棵树有多脏」
+  // 当「本次会话改了什么」来门禁，别人留下的任何未提交改动都会记到本会话头上。
+  // 归因必须是 'session' 才叫「能判定本次会话」；其余一律 unresolved，如实标注。
+  // 'injected' 是调用方显式喂进来的 diff（测试、以及将来「按 worktree 采集」的入口）——
+  // 它本身就是「要判定的那份改动」，不存在归因歧义，因此和 'session' 一样算可判定。
+  // 'workspace'（整树降级）与 'unavailable' 才是「不知道是谁改的」，一律不可判定。
+  const attributable = changes.attribution === 'session' || changes.attribution === 'injected'
+  const verifiable = changes.basis === 'git' && scopeDeclared && attributable
   // 语义：没有自己声明的写作用域时，inScope/outOfScope/crossScope 的边界都不存在——
   // 「crossScope」只是说某条路径属于别人的声明，对本切片而言与「域外」没有区别，
   // 因此不能据此拒绝收工（与 outOfScope 的门禁处理保持一致）。
@@ -470,7 +504,11 @@ export function validateFinish(db, input = {}) {
   const crossScopeIsMeaningful = scopeDeclared && verifiable
   const unresolvedReason = changes.basis !== 'git'
     ? ('no-git-baseline：' + (changes.reason || '工作区不是 git 仓库'))
-    : (!scopeDeclared ? 'no-scope-declared：本切片没有声明写作用域，无法区分「片内」与「片外」' : undefined)
+    : (!scopeDeclared ? 'no-scope-declared：本切片没有声明写作用域，无法区分「片内」与「片外」'
+      : (changes.attribution !== 'session'
+        ? ('no-session-attribution：只能看整棵工作树（attribution=' + String(changes.attribution || 'unknown')
+          + '），无法区分「本会话改动」与「别人留下的存量改动」')
+        : undefined))
   const issues = []
   if (policy !== 'off') {
     if (classified.crossScope.length > 0 && crossScopeIsMeaningful && !acceptCrossScope) {
@@ -486,7 +524,8 @@ export function validateFinish(db, input = {}) {
       })
     }
     // 只有「能判定」时，outOfScope 才是一个有意义的违规；否则它只是「没有边界」的同义词。
-    if (blockOutOfScope && scopeDeclared && classified.outOfScope.length > 0) {
+    // 同上：整树口径下「域外改动」也可能根本不是我改的，拿它当门禁就是 P1-5 那类假阳性。
+    if (blockOutOfScope && scopeDeclared && attributable && classified.outOfScope.length > 0) {
       const accepted = input.acceptedOutOfScope === true && acceptedReason
       // 文案判据必须是 policy，不是 accepted —— 旧代码在这里用 accepted 拼出
       // 「（declare 策略下仍不允许越界…）」，于是 strict 下传了 accepted 的人会看到一句
@@ -520,11 +559,16 @@ export function validateFinish(db, input = {}) {
     unresolved: !verifiable,
     unresolvedReason,
     hasDeclaredScope: hasDeclaredScope && scopeDeclared,
+    // 归因口径要能被门禁读到：verifiable 已经把它纳入判定，这里再单独暴露一份，
+    // 让报告/面板能解释「为什么这次是不可判定的」。
+    attributionUsed: changes.attribution,
     counts: {
       changed: classified.files.length,
       inScope: classified.inScope.length,
       outOfScope: classified.outOfScope.length,
       crossScope: classified.crossScope.length,
+      // 无主删除单列：它不算越界，但必须让人看见（「有文件被删了」本身是事实）。
+      removed: Array.isArray(classified.removed) ? classified.removed.length : 0,
     },
     inScope: classified.inScope.map((file) => file.path),
     outOfScope: classified.outOfScope.map((file) => file.path),

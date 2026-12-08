@@ -11,6 +11,8 @@ import * as store from '../../host/store.js'
 import * as docs from '../../host/docs.js'
 import * as leases from '../../host/leases.js'
 import { ensureGuards } from '../../host/schema.js'
+import { clipDetail, clipPmMessage, MAX_DETAIL_CHARS, MAX_PM_MESSAGE_CHARS } from '../../host/tools/spec-helpers.js'
+import * as scopeApi from '../../host/scope.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
@@ -76,7 +78,7 @@ test('#1 diffWorkspaceSnapshots 剔除 merge/ff 带入的上游文件', function
     const scopeApi = await import('../../host/scope.js')
     const fsMod = await import('node:fs')
     const pathMod = await import('node:path')
-    const root = fsMod.mkdtempSync(pathMod.join(process.cwd(), 'tests/unit/.tmp-scope1-'))
+    const root = fsMod.mkdtempSync(pathMod.join(HERE, '.tmp-scope1-'))
     fsMod.mkdirSync(pathMod.join(root, '.git'), { recursive: true })
     const realExec = cpMod.default.execFileSync
     const calls = []
@@ -194,3 +196,182 @@ test('#18 端到端：同切片先派实现、再派发布，两次派单都成�
     assert.equal(leases.getLease(fx.db, slice.id, 'release').sessionId, rel.id, '实现收工不得连带释放发布通道')
   } finally { fx.dispose() }
 })
+
+// ---------------------------------------------------------------------------
+// 2026-12-05 夜（S5）：今晚付过代价的几条
+//
+// 与 #22 的关系：#22 修的是 store.endSession 那一层，回归测试也直调 store —— 于是
+// 「已修」这个结论一直是假的，因为真实入口（session_finish_qa / session_finish_task）
+// 各自还硬编码着 slice(0,500) / slice(0,400)。这一组用例钉的是**工具入口那一层**。
+// ---------------------------------------------------------------------------
+
+test('P0-3 回执正文上限集中在一处，且截断会显式标注（不再静默砍掉）', function () {
+  const short = '理由很短'
+  assert.equal(clipDetail(short), short, '未超限必须原样返回，不加任何尾巴')
+  assert.equal(clipPmMessage(short), short)
+
+  // 旧实现是 500 字符硬截断：一段 1200 字的拒签理由会丢掉后 700 字且毫无提示。
+  const long = '#'.repeat(1200) + 'END-MARKER'
+  const detail = clipDetail(long)
+  assert.ok(detail.length > 500, '上限必须显著高于旧的 500（当前 ' + MAX_DETAIL_CHARS + '）')
+  assert.ok(detail.includes('END-MARKER'), '未超上限时必须完整保留，包括结尾标记')
+  assert.ok(MAX_PM_MESSAGE_CHARS < MAX_DETAIL_CHARS, 'PM 消息是摘要，必须比落库字段更短')
+
+  // 超过上限：截断但必须留痕（否则读的人以为看到的就是全部）
+  const huge = '#'.repeat(MAX_DETAIL_CHARS + 100)
+  const clipped = clipDetail(huge)
+  assert.ok(clipped.length > MAX_DETAIL_CHARS, '要带上说明尾巴')
+  assert.match(clipped, /已截断：原文 8100 字符/)
+  assert.ok(clipped.length < huge.length)
+})
+
+test('P1-5(b) docs/ 导出快照不算任何人的写作用域（doc_export 之后不再假阳性）', function () {
+  const fx = env()
+  try {
+    const slice = store.createSlice(fx.db, { key: 'fix-p15b', title: 'P1-5b' })
+    scopeApi.declareSliceScope(fx.db, { sliceId: slice.id, patterns: ['src/p15b/**'] })
+    // export.js:106 固定写 <root>/docs/<subdir>/<file>.md；旧白名单不含 docs/，于是导出的
+    // 报告会被算成「本会话改了文件」—— 2026-12-05 夜 9 次假阳性里的形态②。
+    const changes = {
+      basis: 'git',
+      baseline: 'abc1234',
+      attribution: 'injected',
+      files: [
+        { path: 'src/p15b/impl.ts', status: 'M' },
+        { path: 'docs/reports/handoff-fix-p15b.md', status: 'A' },
+        { path: 'docs/product/prd-fix.md', status: 'M' },
+      ],
+    }
+    const check = scopeApi.validateFinish(fx.db, { sliceId: slice.id, changes, policy: 'strict' })
+    assert.equal(check.counts.changed, 1, 'docs/ 下的导出物必须在归因前就被忽略，实际：' + JSON.stringify(check.counts))
+    assert.equal(check.counts.inScope, 1)
+    assert.equal(check.counts.outOfScope, 0)
+    assert.equal(check.ok, true)
+  } finally { fx.dispose() }
+})
+
+test('P1-5(d) 无主删除只报告、不拦收工；删别人声明地盘仍算跨域', function () {
+  const fx = env()
+  try {
+    const mine = store.createSlice(fx.db, { key: 'fix-p15d', title: 'P1-5d' })
+    const other = store.createSlice(fx.db, { key: 'fix-p15d-other', title: '别人' })
+    scopeApi.declareSliceScope(fx.db, { sliceId: mine.id, patterns: ['src/p15d/**'] })
+    scopeApi.declareSliceScope(fx.db, { sliceId: other.id, patterns: ['src/other15d/**'] })
+    const changes = {
+      basis: 'git',
+      baseline: 'abc1234',
+      attribution: 'injected',
+      files: [
+        { path: 'src/p15d/new.ts', status: 'A' },
+        { path: 'tmp/scratch-created-by-me.md', status: 'D' }, // 无主删除：报告，不拦
+        { path: 'src/other15d/owned.ts', status: 'D' },        // 删别人的东西：仍跨域
+      ],
+    }
+    const check = scopeApi.validateFinish(fx.db, { sliceId: mine.id, changes, policy: 'strict' })
+    assert.equal(check.counts.removed, 1, '无主删除要单列计数，让人看得见')
+    assert.equal(check.counts.outOfScope, 0, '删除不该被算成「改了片外文件」')
+    assert.equal(check.counts.crossScope, 1, '删别人声明地盘的路径仍然是跨域')
+    assert.equal(check.ok, false)
+    assert.ok(check.issues.some((i) => i.code === 'CROSS_SCOPE_CHANGES'))
+  } finally { fx.dispose() }
+})
+
+test('P1-5(a) 整树归因（没有 baseline）不得当门禁', function () {
+  const fx = env()
+  try {
+    const slice = store.createSlice(fx.db, { key: 'fix-p15a', title: 'P1-5a' })
+    scopeApi.declareSliceScope(fx.db, { sliceId: slice.id, patterns: ['src/p15a/**'] })
+    // attribution='workspace' = 只能看整棵树有多脏，分不清是谁改的
+    const changes = {
+      basis: 'git',
+      baseline: 'abc1234',
+      attribution: 'workspace',
+      files: [{ path: 'someone-elses-junk.ts', status: 'M' }],
+    }
+    const check = scopeApi.validateFinish(fx.db, { sliceId: slice.id, changes, policy: 'strict' })
+    assert.equal(check.verifiable, false, '整树口径不可判定')
+    assert.equal(check.ok, true, '不可判定不等于失败（否则非 git / 老会话永远收不了工）')
+    assert.equal(check.attributionUsed, 'workspace')
+    assert.match(String(check.unresolvedReason), /no-session-attribution/)
+    // 显式注入的 diff 与 baseline 归因一样可判定
+    const injected = scopeApi.validateFinish(fx.db, { sliceId: slice.id, changes: { ...changes, attribution: 'injected' }, policy: 'strict' })
+    assert.equal(injected.verifiable, true)
+  } finally { fx.dispose() }
+})
+
+// ---- v7 会话存活心跳（P0-2 / P2-10）：2026-12-05 夜重复派单 6 次的回归钉子 ----
+test('P0-2 心跳：touchSession 写入后 lastSeenAt 可读，且 liveness 三档口径正确', function () {
+  const fx = env()
+  try {
+    const slice = store.createSlice(fx.db, { key: 'hb', title: '心跳' })
+    const session = store.createSession(fx.db, { name: '码农-hb-实现', kind: 'task', role: '码农', sliceId: slice.id, dshSessionId: 'dsh-hb' })
+    // 刚建、还没跑过一步：这是「不知道」，不是「死了」
+    assert.equal(session.lastSeenAt, undefined, '存量/新建会话不得伪造心跳')
+    assert.equal(store.sessionLiveness(session).state, 'unobserved')
+    // 写一次心跳
+    const at = store.touchSession(fx.db, session.id)
+    assert.ok(at, 'touchSession 应返回时间戳')
+    const fresh = store.getSession(fx.db, session.id)
+    assert.equal(fresh.lastSeenAt, at)
+    assert.equal(store.sessionLiveness(fresh).state, 'alive')
+    // 超阈值：用 0 阈值模拟「很久没动」
+    assert.equal(store.sessionLiveness(fresh, { staleMs: -1 }).state, 'stale')
+    // 终态优先于心跳：会话结束后不该再被当成活的
+    store.endSession(fx.db, { id: session.id, status: 'done' })
+    assert.equal(store.sessionLiveness(store.getSession(fx.db, session.id)).state, 'ended')
+  } finally { fx.dispose() }
+})
+
+test('P2-10 失联判据：unobserved 不接替、stale 才接替（不误杀还能用的会话）', function () {
+  const fx = env()
+  try {
+    const slice = store.createSlice(fx.db, { key: 'hb2', title: '心跳2' })
+    const old = store.createSession(fx.db, { name: '码农-hb2-实现', kind: 'task', role: '码农', sliceId: slice.id, dshSessionId: 'dsh-old' })
+    // 没有心跳 = 无法判定 → 不能据它接替（否则会把刚派出去、还没跑第一步的会话杀掉）
+    assert.equal(store.sessionLiveness(old).state, 'unobserved')
+    // 写一个明显过期的心跳 → 判定 stale，这才是可以接替的依据
+    fx.db.db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?')
+      .run(new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), old.id)
+    assert.equal(store.sessionLiveness(store.getSession(fx.db, old.id)).state, 'stale')
+  } finally { fx.dispose() }
+})
+
+test('P0-1 已收工会话：注入「别再干活」闸；进行中的会话不注入', async function () {
+  const { registerPrompts } = await import('../../host/prompts.js')
+  const fx = env()
+  try {
+    const slice = store.createSlice(fx.db, { key: 'p01', title: 'P0-1' })
+    const ended = store.createSession(fx.db, { name: '码农-p01-实现', kind: 'task', role: '码农', sliceId: slice.id, dshSessionId: 'dsh-ended' })
+    store.endSession(fx.db, { id: ended.id, status: 'done' })
+    const live = store.createSession(fx.db, { name: '码农-p01-实现2', kind: 'task', role: '码农', sliceId: slice.id, dshSessionId: 'dsh-live' })
+
+    const contexts = []
+    const ctx = {
+      systemPrompt: { context(entry) { contexts.push(entry); return function () {} } },
+      logger: { warn() {} },
+    }
+    const registry = {
+      rootForWorkspace() { return { root: fx.root, workspaceId: 'ws-p01' } },
+      open() { return fx.db },
+    }
+    registerPrompts(ctx, registry, null)
+    const guard = contexts.find(function (entry) { return entry.name === 'workbench:ended-session' })
+    assert.ok(guard, '必须注册 workbench:ended-session 这个 context')
+
+    const agentOf = function (dshSessionId) {
+      return { session: { id: dshSessionId, header: { cwd: fx.root, agentPreset: 'project-task' } } }
+    }
+    // 已收工：注入，且文案必须明确「不要继续执行」+「别调工具」
+    const endedText = guard.text({ agent: agentOf('dsh-ended') })
+    assert.match(endedText, /本会话已结束/)
+    assert.match(endedText, /不要继续执行任何指令/)
+    assert.match(endedText, /unknown tool/)
+    // 还在跑：不注入（否则会把正常会话也劝停）
+    assert.equal(guard.text({ agent: agentOf('dsh-live') }), '')
+    // 非项目会话 / 拿不到 agent：不注入，也不能抛
+    assert.equal(guard.text({}), '')
+  } finally { fx.dispose() }
+})
+
+
+

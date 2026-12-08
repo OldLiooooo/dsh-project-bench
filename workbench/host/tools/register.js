@@ -41,6 +41,114 @@ export function toLosslessJson(value, seen) {
     visited.delete(value)
   }
 }
+
+/**
+ * 工具输出硬上限（ADR-0004 §2.1）。
+ *
+ * 8,000 字符：DSH 的 tool-result pruner 阈值是 8,192，超过才裁头尾；spill 上限 5 万。
+ * 我们主动压到 8k 以下 —— 既不触发 spill（「结果在临时文件里」这种路径模型不会去读，
+ * lumio 会话里 0 次），也让单条结果 ≤ ~5k token。
+ *
+ * 超限处理：整体换成一条说明 + 原对象的键名清单，让模型知道「有什么、该用什么参数缩小范围」，
+ * 而不是给它半截 JSON 让它以为看全了。
+ */
+export const TOOL_OUTPUT_MAX_CHARS = 8000
+
+/**
+ * 超限处理：**保留结构、裁数组**，而不是整体省略。
+ * 第一版是整体换成 {truncated, note, keys}，结果 limit=50 的 slice_list 被整个吞掉 ——
+ * 模型拿到一个没有 slices 字段的结果，只能再调一次。现在：顶层键原样保留，最长的数组字段
+ * 按比例裁到装得下，并在同级加 truncated/omitted 说明；没有数组可裁时才整体省略。
+ */
+export function capToolOutput(value) {
+  const clean = toLosslessJson(value)
+  let text
+  try { text = JSON.stringify(clean) } catch (error) { return clean }
+  if (text.length <= TOOL_OUTPUT_MAX_CHARS) return clean
+  const note = '工具输出超 ' + TOOL_OUTPUT_MAX_CHARS + ' 字符上限，已裁剪；请用更窄的过滤条件或更小的 limit 重新调用。'
+  const isPlainObject = clean && typeof clean === 'object' && !Array.isArray(clean)
+  if (isPlainObject) {
+    const arrayKey = Object.keys(clean)
+      .filter((key) => Array.isArray(clean[key]) && clean[key].length > 0)
+      .sort((a, b) => JSON.stringify(clean[b]).length - JSON.stringify(clean[a]).length)[0]
+    if (arrayKey) {
+      const items = clean[arrayKey]
+      const perItem = Math.max(1, Math.ceil(JSON.stringify(items).length / items.length))
+      const headroom = TOOL_OUTPUT_MAX_CHARS - (text.length - JSON.stringify(items).length) - note.length - 80
+      const keep = Math.max(1, Math.min(items.length - 1, Math.floor(headroom / perItem)))
+      const trimmed = { ...clean, [arrayKey]: items.slice(0, keep) }
+      // 只有显式叫 count 的键才跟随裁剪（它语义上就是「本页条数」）；total 等不动。
+      if (typeof trimmed.count === 'number' && trimmed.count === items.length) trimmed.count = keep
+      trimmed.truncated = true
+      trimmed.omitted = items.length - keep
+      trimmed.note = note
+      return trimmed
+    }
+  }
+  return { truncated: true, note, keys: isPlainObject ? Object.keys(clean) : [] }
+}
+
+// ---------------------------------------------------------------------------
+// PM 角色边界：tools/pre-execute 守门（ADR-0004 §2.2）
+// ---------------------------------------------------------------------------
+
+/**
+ * PM 不该亲自用的工具。命中即 deny，reason 直接给模型看（DSH 把 reason 作为 tool error 返回）。
+ *
+ * 为什么需要这道闸：cordis.patch.yml 的 project-office preset 已经不挂 terminal/fs 工具，
+ * 但 lumio 真机会话在 11-30 崩溃后 PM 的工具面从 49 个变成 61 个（混进 terminal_*），
+ * 此后 573 次自己上终端。preset 为什么被绕过是 DSH 侧的问题；插件能做的是：
+ * **就算工具面被污染，调用也在执行前被拒**，并且拒绝理由告诉它该派会话。
+ *
+ * 只认「名字前缀」，因为非工作台工具的定义不在我们手里：
+ *   terminal_* / bash / ops_bash / write / edit / apply_patch / read / glob / grep / wpm
+ */
+export const PM_FORBIDDEN_TOOL_PREFIXES = [
+  'terminal_', 'bash', 'ops_bash', 'write', 'edit', 'apply_patch', 'read', 'glob', 'grep', 'wpm', 'create_worktree',
+]
+
+export function isPmForbiddenTool(name) {
+  const value = String(name || '')
+  return PM_FORBIDDEN_TOOL_PREFIXES.some(function (prefix) {
+    return value === prefix || value.startsWith(prefix)
+  })
+}
+
+/**
+ * 注册守门。返回 disposer。
+ * @param {object} ctx  需 ctx.on（waterfall：返回值非 undefined 即为决策）
+ */
+export function registerPmBoundaryGuard(ctx, deps) {
+  if (!ctx || typeof ctx.on !== 'function') return function () {}
+  const handler = async function (exec, next) {
+    try {
+      if (exec && typeof exec.name === 'string' && isPmForbiddenTool(exec.name)) {
+        const actor = resolveActor(deps, exec.agent)
+        if (actor && actor.kind === 'pm') {
+          const reason = 'PM 不亲自执行（' + exec.name + '）：这是角色边界，不是能力限制。'
+            + '要执行命令/读写文件/查仓库，用 session_spawn_task(role:"码农"|"调研", action, prompt) 派一个任务会话去做，等它用 session_task_report 回执。'
+          try {
+            if (actor.db && typeof actor.db.appendEvent === 'function') {
+              actor.db.appendEvent({
+                kind: 'pm/boundary-deny',
+                subjectType: 'session',
+                subjectId: actor.session ? actor.session.id : undefined,
+                role: 'PM',
+                payload: { tool: exec.name, dshSessionId: actor.dshSessionId },
+              })
+            }
+          } catch (error) { /* 事件写失败不影响拒绝 */
+          }
+          try { ctx.logger?.warn?.('project-workbench: PM 越界工具已拒绝：' + exec.name + '（session ' + actor.dshSessionId + '）') } catch (error) { /* logger 不可用 */ }
+          return { kind: 'deny', reason }
+        }
+      }
+    } catch (error) { /* 解析失败不拦截：宁可放过，不可误杀 */ }
+    return next()
+  }
+  ctx.on('tools/pre-execute', handler)
+  return function () { try { ctx.off?.('tools/pre-execute', handler) } catch (error) { /* ignore */ } }
+}
 import { createReadTools } from './read-tools.js'
 import { createPmTools } from './pm-tools.js'
 import { createTaskTools } from './task-tools.js'
@@ -104,7 +212,7 @@ export function registerToolDefinitions(ctx, deps, options = {}) {
         if (!Array.isArray(spec.actors) || !spec.actors.includes(actor.kind)) {
           throw fail('PERMISSION_DENIED', '工具 ' + spec.name + ' 仅 ' + spec.actors.join('/') + ' 可用；当前是 ' + actor.kind + '。')
         }
-        return toLosslessJson(await spec.execute(args || {}, exec, actor, deps, deps.ctx))
+        return capToolOutput(await spec.execute(args || {}, exec, actor, deps, deps.ctx))
       },
     }
     const when = function (context) {
@@ -117,6 +225,11 @@ export function registerToolDefinitions(ctx, deps, options = {}) {
     }
     const dispose = ctx.tools.register(definition, { when: when })
     registered.push({ name: spec.name, dispose: dispose })
+  }
+  // ADR-0004 §2.2：PM 越界工具的执行前守门（与工具注册同生命周期）。
+  const guardDispose = registerPmBoundaryGuard(ctx, deps)
+  if (typeof guardDispose === 'function') {
+    ctx.effect?.(() => () => guardDispose(), 'workbench: pm boundary guard')
   }
   return registered
 }

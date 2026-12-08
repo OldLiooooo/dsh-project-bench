@@ -660,7 +660,7 @@ test('W1: 迁移到 v2..v5 后触发器与唯一索引到位', function () {
     assert.ok(indexes.includes('ux_artifacts_fact'), '缺 artifacts 唯一索引')
     assert.ok(indexes.includes('ux_evidence_fact'), '缺 evidence 唯一索引')
     assert.equal(Number(db.db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get().v), schema.SCHEMA_VERSION)
-    assert.equal(schema.SCHEMA_VERSION, 6)
+    assert.equal(schema.SCHEMA_VERSION, 7)
   })
 })
 
@@ -1061,7 +1061,7 @@ test('P0 迁移自检：结构缺失时 verifyMigration 必须报出来（防静
     const good = verifyMigration(db.db)
     assert.equal(good.ok, true, '正常库自检应通过：' + JSON.stringify(good.issues))
     assert.equal(good.triggers, 13, '应看到 13 个触发器，实际 ' + good.triggers)
-    assert.equal(good.version, 6)
+    assert.equal(good.version, 7)
 
     // 人为删掉一个不变量触发器 → 自检必须失败并点名
     db.db.exec('DROP TRIGGER guard_verified_requires_signer')

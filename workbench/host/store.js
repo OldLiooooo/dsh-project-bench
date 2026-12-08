@@ -114,6 +114,8 @@ export function mapSession(row) {
     failureCode: row.failure_code ?? undefined,
     failureDetail: row.failure_detail ?? undefined,
     failureAt: row.failure_at ?? undefined,
+    /** 最近一次观测到该会话在干活（v7 心跳）。undefined = 从未观测到。 */
+    lastSeenAt: row.last_seen_at ?? undefined,
   }
 }
 
@@ -395,7 +397,12 @@ export function updateTask(db, input = {}) {
   const id = requiredText(input.id || input.taskId, 'id')
   const patch = {}
   if (input.status !== undefined) patch.status = requiredText(input.status, 'status')
-  if (input.assigneeSession !== undefined) patch.assignee_session = optionalText(input.assigneeSession)
+  // null 表示显式清空指派（派活失败回滚 / 重启对账清理幽灵任务都会传 null）。
+  // optionalText(null) 返回 undefined，把它直接绑进 SQLite 会抛 TypeError（"cannot be bound"），
+  // 外层 catch 又把回滚吞掉 —— 任务就焊死在 in_progress。这里必须把 null 透传成 NULL。
+  if (input.assigneeSession !== undefined) {
+    patch.assignee_session = input.assigneeSession === null ? null : optionalText(input.assigneeSession)
+  }
   if (input.title !== undefined) patch.title = requiredText(input.title, 'title')
   if (input.acceptance !== undefined) patch.acceptance_json = jsonText(input.acceptance)
   if (Object.keys(patch).length === 0) throw fail('INVALID', 'updateTask 需要至少一个可变字段')
@@ -561,6 +568,64 @@ export function findSessionByDshId(db, dshSessionId) {
   if (!dshSessionId) return undefined
   const row = db.db.prepare('SELECT * FROM sessions WHERE project_id = ? AND dsh_session_id = ?').get(requireProjectId(db), dshSessionId)
   return mapSession(row)
+}
+
+/**
+ * 会话心跳（v7，平台缺陷 P0-2 / P2-10）。
+ *
+ * 为什么心跳要落库、而不是只放内存：PM 判断「这个会话还活着吗」发生在**另一个会话**里
+ * （派单前 / 发消息前），拿不到对方的进程内状态。而平台 list_agents 只给回合级
+ * running/inactive，2026-12-05 夜就是靠它把 6 条指令发给了已经死掉的会话。
+ *
+ * 写侧：agent/pre-step（每一步都过，见 session-hooks.js）。失败不抛 —— 心跳是观测，
+ * 不能因为写不进去就让会话的每一步都报错。
+ * @returns {string|undefined} 写入的时间戳（写入失败返回 undefined）
+ */
+export function touchSession(db, sessionId, at) {
+  if (!sessionId) return undefined
+  const stamp = at || nowIso()
+  try {
+    db.db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ? AND project_id = ?')
+      .run(stamp, String(sessionId), requireProjectId(db))
+    return stamp
+  } catch (error) {
+    return undefined
+  }
+}
+
+/**
+ * 默认「多久没心跳就算失联」。30 分钟是刻意选的大值：
+ *   - 太小 → 会话在跑一个长测试/长构建（实测 pre-push verify 136–526 秒）时被误判成死了，
+ *     于是 PM 会把它接替掉，成果全丢；
+ *   - 太大 → 又要白等。
+ * 30 分钟能覆盖已知最长单步，同时比一个「真的卡住」的会话短得多。
+ * 调用方可以传自己的阈值（测试、或未来按角色区分）。
+ */
+export const DEFAULT_STALE_SESSION_MS = 30 * 60 * 1000
+
+/**
+ * 会话存活判据：把「DB 行是 active」升级成「active 且最近有观测」。
+ *
+ * 三种状态：
+ *   'ended'     —— 已经不是 active（终态）；
+ *   'alive'     —— active 且有心跳且在阈值内；
+ *   'unobserved'—— active 但从未有过心跳（v7 之前的存量行 / 刚建还没跑过一步）。
+ *                  这不是「死了」，是「不知道」，调用方不得据此接替；
+ *   'stale'     —— active 但心跳已超阈值（疑似失联）。
+ *
+ * @returns {{state:'ended'|'alive'|'unobserved'|'stale', lastSeenAt?:string, ageMs?:number, staleMs:number}}
+ */
+export function sessionLiveness(session, options = {}) {
+  const staleMs = Number.isFinite(options.staleMs) ? Number(options.staleMs) : DEFAULT_STALE_SESSION_MS
+  if (!session) return { state: 'ended', staleMs }
+  if (session.status !== 'active') return { state: 'ended', lastSeenAt: session.lastSeenAt, staleMs }
+  const lastSeenAt = session.lastSeenAt
+  if (!lastSeenAt) return { state: 'unobserved', staleMs }
+  const seen = Date.parse(lastSeenAt)
+  if (!Number.isFinite(seen)) return { state: 'unobserved', lastSeenAt, staleMs }
+  const ageMs = Date.now() - seen
+  if (ageMs > staleMs) return { state: 'stale', lastSeenAt, ageMs, staleMs }
+  return { state: 'alive', lastSeenAt, ageMs, staleMs }
 }
 
 export function listSessions(db, options = {}) {

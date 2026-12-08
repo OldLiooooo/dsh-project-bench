@@ -7,7 +7,8 @@
 //   v4  失败状态 / 租约栅栏 / 切片作用域 / 导出 outbox / 身份（见 §V4）
 //   v5  Verified Done：slices 增 verified 状态与验收人 / 证据增 verified_at；触发器防「未验证冒充已完成」
 //   v6  租约通道化（平台缺陷 #18）：leases 主键 slice_id -> (slice_id, channel)
-export const SCHEMA_VERSION = 6
+//   v7  会话存活心跳（平台缺陷 P0-2 / P2-10）：sessions.last_seen_at
+export const SCHEMA_VERSION = 7
 
 const STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
@@ -93,6 +94,20 @@ export function migrate(db, at = new Date().toISOString()) {
     // v5 -> v6：租约通道化（缺陷 #18）。必须重建表：SQLite 不能改主键。
     migrateV6(db)
     db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(6, at)
+  }
+  if (current < 7) {
+    // v6 -> v7：会话存活心跳（平台缺陷 P0-2 / P2-10）。
+    //
+    // 为什么必须有一列而不是只靠「DB 里 status='active'」：2026-12-05 夜，PM 对
+    // 「看起来在跑」的会话重复派单 6 次（!195×4、!196×2、!225×2），每次都是发给
+    // 一个已经死了、但 DB 行还是 active 的会话。平台的 list_agents 只给回合级
+    // running/inactive，不暴露 pid 也不暴露心跳，所以存活判据只能由工作台自己攒。
+    //
+    // last_seen_at 由 agent/pre-step（每一步都会过）更新，粒度是「回合」而不是秒级：
+    // 会话只要还在干活就一定会持续刷新它；反过来，超过阈值没刷新 = 要么死了、
+    // 要么卡在等输入 —— 两种都该让 PM 看见，而不是让 PM 靠猜。
+    migrateV7(db)
+    db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(7, at)
   }
   if (current < SCHEMA_VERSION) {
     db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(SCHEMA_VERSION, at)
@@ -314,6 +329,23 @@ export function migrateV6(db) {
     throw error
   }
   return { rebuilt: true, migrated: migrated }
+}
+
+/**
+ * v7 迁移：sessions.last_seen_at（会话存活心跳）。
+ *
+ * 存量行为 NULL —— **不回填**。回填成「迁移那一刻」等于伪造一次心跳，会让所有历史
+ * 会话在面板上同时显示「刚刚活跃」，正好把这一列要解决的问题变成它的反面。
+ * 读侧必须把 NULL 当「从未观测到心跳」处理（见 store.sessionLiveness）。
+ *
+ * 幂等：列存在即跳过。
+ * @returns {{added:boolean}}
+ */
+export function migrateV7(db) {
+  const columns = db.prepare('PRAGMA table_info(sessions)').all().map((row) => String(row.name))
+  if (columns.includes('last_seen_at')) return { added: false }
+  db.exec('ALTER TABLE sessions ADD COLUMN last_seen_at TEXT')
+  return { added: true }
 }
 
 /**

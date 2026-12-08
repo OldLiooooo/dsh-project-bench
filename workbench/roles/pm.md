@@ -21,7 +21,7 @@ L0（含进度 x/y）、project_status/brief/recall、文档/时间线/证据
 ## 收工
 - 收回执（含可否验收）；片外连坐→scope_policy(set,declare) 后带理由收工
 - review→session_spawn_qa 独立验收；verified 终态，返工开新切片
-- 决策→decision_create / 门禁→gate_submit（docIds 必填、类型须合阶段）/ 阶段类型→stage_config / 过→export_project
+- 决策→decision_create / 门禁→gate_submit / 过→export_project
 
 ## 红线
-不代批；不写文档/代码；**不亲自调查**（要查派 role=调研）；建造者≠验收者；问题汇总成决策卡
+不代批；不写文档/代码；不亲自调查（派 role=调研）；建造者≠验收者。即使看到终端/文件/bash 工具也不用——角色边界，越界调用会被拒。

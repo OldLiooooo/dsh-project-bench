@@ -492,6 +492,7 @@ window.__ModuleLoader__.load({
       'sessions.allSlices': '显示全部切片',
       'sessions.kind.pm': 'PM',
       'sessions.kind.task': '任务',
+      'sessions.kind.qa': '验收',
       'sessions.kind.subagent': '子 agent',
       'sessions.kind.other': '会话',
       'sessions.enterPM': '进入 PM 对话',
@@ -839,6 +840,7 @@ window.__ModuleLoader__.load({
       'sessions.allSlices': 'Show all slices',
       'sessions.kind.pm': 'PM',
       'sessions.kind.task': 'Task',
+      'sessions.kind.qa': 'Verification',
       'sessions.kind.subagent': 'Subagent',
       'sessions.kind.other': 'Session',
       'sessions.enterPM': 'Enter PM chat',
@@ -1995,6 +1997,7 @@ window.__ModuleLoader__.load({
     function sessionKindKey(kind) {
       if (kind === 'pm') return 'sessions.kind.pm'
       if (kind === 'task') return 'sessions.kind.task'
+      if (kind === 'qa') return 'sessions.kind.qa'
       if (kind === 'subagent') return 'sessions.kind.subagent'
       return 'sessions.kind.other'
     }
@@ -3652,7 +3655,8 @@ window.__ModuleLoader__.load({
       const pm = findPMSession(norm)
       const openRow = (row) => {
         if (!row || !row.dshSessionId) return
-        if (row.kind === 'pm' || row.kind === 'task') runtime.openSession(row.dshSessionId)
+        // pm / task / qa 都是项目会话；此前漏了 qa（验收），按钮点了像没反应。
+        if (row.kind === 'pm' || row.kind === 'task' || row.kind === 'qa') runtime.openSession(row.dshSessionId)
       }
       return h('div', { className: 'wb-stack' },
         h('div', { className: 'wb-banner' },

@@ -29,6 +29,41 @@ export function B(description) { return { type: 'boolean', description: descript
 export function A(items, description) { return { type: 'array', items: items, description: description } }
 export function STRING_ARRAY(description) { return { type: 'array', items: { type: 'string' }, description: description } }
 
+// ---------------------------------------------------------------------------
+// 回执正文的长度上限（平台缺陷 P0-3）
+//
+// 为什么必须集中在一处：2026-12-05 夜，验收会话 5 次拒签的完整理由被三处各自
+// 硬编码的 slice(0, 500) / slice(0, 400) 砍掉，PM 每次都要另起调研会话去解压
+// session.v4.jsonl.zstd 才能看到真原因 —— 那是当晚最大的时间浪费源。
+//
+// 更糟的是它造出过一个假结论：store.endSession 的截断在 v6.7（fe3eb32）已经去掉，
+// 回归测试也绿了，但那个测试直调 store，**绕过了两个真实入口**，所以「#22 已修」
+// 一直不成立。上限分散在调用点，就会出现「改了一处、以为全修了」。
+//
+// 现在的口径：
+//   MAX_DETAIL_CHARS     —— 落库字段（sessions.failure_detail 是 TEXT，本无长度限制）。
+//                           8000 字符足够装下一条完整拒签理由 + 复现步骤；
+//                           超过就截断并在末尾标注，让人知道「这里还有」。
+//   MAX_PM_MESSAGE_CHARS —— 唤醒 PM 的**消息**（不是落库字段）。消息只做摘要，
+//                           完整正文由落库字段/交接文档承载，因此比落库上限更小。
+// ---------------------------------------------------------------------------
+export const MAX_DETAIL_CHARS = 8000
+export const MAX_PM_MESSAGE_CHARS = 2000
+
+/** 按 MAX_DETAIL_CHARS 截断并显式标注「被截了」，而不是静默砍掉。 */
+export function clipDetail(text) {
+  const value = typeof text === 'string' ? text : (text === undefined || text === null ? '' : String(text))
+  if (value.length <= MAX_DETAIL_CHARS) return value
+  return value.slice(0, MAX_DETAIL_CHARS) + '…（已截断：原文 ' + value.length + ' 字符，完整内容见交接文档/证据）'
+}
+
+/** 按 MAX_PM_MESSAGE_CHARS 截断 PM 消息（摘要用，可更短）。 */
+export function clipPmMessage(text) {
+  const value = typeof text === 'string' ? text : (text === undefined || text === null ? '' : String(text))
+  if (value.length <= MAX_PM_MESSAGE_CHARS) return value
+  return value.slice(0, MAX_PM_MESSAGE_CHARS) + '…（摘要已截断，全文见交接文档）'
+}
+
 /** 当前会话的 actor；非 PM/任务会话调用项目工具一律拒绝。 */
 export function requireProjectActor(deps, exec, allowed) {
   const agent = exec && exec.agent

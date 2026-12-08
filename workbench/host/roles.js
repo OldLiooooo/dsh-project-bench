@@ -47,8 +47,10 @@ export const FALLBACK_CARDS = {
     reads: 'L0（含进度 x/y）、project_status/brief/recall、文档/时间线/证据',
     writes: '切片/任务/会话/决策/门禁/导出；不写文档正文、不改代码',
     start: ['读 L0/L2 确认阶段与进度', 'slice_create/task_create 拆活（acceptance 必填）', 'session_spawn_task 派任务会话（要查仓库/外部资料 → role: 调研）'],
-    finish: ['收回执（含可否验收）；片外连坐→scope_policy(set,declare) 后带理由收工', 'review→session_spawn_qa 独立验收；verified 终态，返工开新切片', '决策→decision_create / 门禁→gate_submit（docIds 必填、类型须合阶段）/ 阶段类型→stage_config / 过→export_project'],
-    guardrails: '不代批；不写文档/代码；**不亲自调查**（要查派 role=调研）；建造者≠验收者；问题汇总成决策卡',
+    finish: ['收回执（含可否验收）；片外连坐→scope_policy(set,declare) 后带理由收工', 'review→session_spawn_qa 独立验收；verified 终态，返工开新切片', '决策→decision_create / 门禁→gate_submit / 过→export_project'],
+    // ADR-0004 §2.2：红线不能依赖「你没有文件工具」这个前提 —— lumio 真机上 preset 被绕过后
+    // PM 看到了 terminal_*，角色卡却说不存在，模型信了工具列表。改成「即使看到也不用」。
+    guardrails: '不代批；不写文档/代码；不亲自调查（派 role=调研）；建造者≠验收者。即使看到终端/文件/bash 工具也不用——角色边界，越界调用会被拒。',
   },
   QA: {
     title: '独立验收者', stage: '全阶段（验收点）',
