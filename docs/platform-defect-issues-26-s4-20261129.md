@@ -4,7 +4,7 @@
 > 分档依据：对交付的实际破坏程度（第一档直接阻塞 -> 第四档长期隐患）。
 > 逐条字段：表现 / 根因 / 后果次数 / 是否已修 / 建议修法。
 > 状态口径：未修 = 清单未记载任何修复；已修 = 有明确 PR 与验收；部分修 = 相关子问题已修但主问题仍在；流程规避 = 工具未改但有可执行绕法。
-> **v2（2026-11-29）**：本插件仓（`workbench/`）内的 **7 条已修**（commit `fe3eb32`，v6.7）：
+> **v2（2026-11-29）**：本插件仓（`workbench/`）内 7 条均有修复提交（commit `fe3eb32`，v6.7）；按现有证据，#1/#2/#3 可判已修，#4/#18/#22/#23 为部分修复，仍有残留缺口：
 > #1 / #2 / #3 / #4 / #18 / #22 / #23。其余条目属于 lumio 仓工具（`tools/engineering/`）或派单流程，
 > 不在本仓修复范围 —— 逐条归属见文末「归属划分」。
 > 与既有报告的关系：C:\Users\oldap\Documents\lumio-checkpoints\workbench-plugin-issues-s3-20261127.md 现为 17 条（v1 #1-#12 / v2 #13-#14 / v3 #15-#17）。本清单是 S4 增补批次，共 26 条，其中部分条目与既有 #8/#10/#11/#16/#17 同型（见文末「与既有报告的对应关系」）。本文可直接贴进 issue。
@@ -18,7 +18,7 @@
 | 1 | 一 | crossScope 收工误报（合并带入被算本会话改动） | ~15 | **已修**（fe3eb32） |
 | 2 | 一 | slice_scopes 空 -> inScope=0 -> 任何改动判越界 | ~6 切片 | **已修**（fe3eb32） |
 | 3 | 一 | rejectFinish 同时结束会话 + 收回工具集 | 11 会话 | **已修**（fe3eb32） |
-| 4 | 一 | crossScope 与 off/declare 策略判定顺序错误 | 1 误判 | **已修**（fe3eb32） |
+| 4 | 一 | crossScope 与 off/declare 策略判定顺序错误 | 1 误判 | **部分修**（fe3eb32） |
 | 5 | 二 | merge-pr.mjs 不读 mergeable / 不查冲突 -> dryRun 假阳性 | >=3 | 未修 |
 | 6 | 二 | checker.mjs 走 fs 遍历，不读 git ls-files | 今晚多次 | 未修 |
 | 7 | 二 | ai-finish 写死 tier:'gate'，永不产 -code check-run | 12/16 PR | 已修 |
@@ -32,12 +32,12 @@
 | 15 | 三 | PowerShell 文件写入的 BOM 问题 | 4 | 未修（流程禁用） |
 | 16 | 三 | coordination.test.mjs 的 Windows EPERM 竞态 | >=2 | 未修 |
 | 17 | 三 | WI 编号并发抢号 | 3 | 未修 |
-| 18 | 三 | 租约切片级独占，发布 + 实现同切片冲突 | 2 | **已修**（fe3eb32） |
+| 18 | 三 | 租约切片级独占，发布 + 实现同切片冲突 | 2 | **部分修**（fe3eb32） |
 | 19 | 四 | ai-finish 不调用 merge-pr.mjs，交付链无强制串联 | 长期 | 未修 |
 | 20 | 四 | 工具只证明「有证据」，不证明「证据充分」 | 长期 | 未修（不可完全机械化） |
 | 21 | 四 | EV 回写滞后一个 PR | 长期 | 未修 |
-| 22 | 四 | sessions.failure_detail 截断在 500 字符 | 1+ | **已修**（fe3eb32） |
-| 23 | 四 | frozen 文档单向终态，无法追加版本 | 长期 | **已修**（fe3eb32） |
+| 22 | 四 | sessions.failure_detail 截断在 500 字符 | 1+ | **部分修**（fe3eb32） |
+| 23 | 四 | frozen 文档单向终态，无法追加版本 | 长期 | **部分修**（fe3eb32） |
 | 24 | 四 | checker 不比对两处 data_owned | 长期 | 部分修 |
 | 25 | 四 | merge-pr.mjs 不校验 check-run 名字/档位 | 长期 | 未修（已登记） |
 | 26 | 四 | 本地 main 落后导致「旧版工具」假故障 | 3 | 未修（流程可绕） |
@@ -54,7 +54,7 @@
   - baseline 拍在会话启动时，而会话期间 main 可能前进了几个提交；
   - 于是整次合并带入的文件全被算成「本会话改动」。
 - 后果次数：约 15 次。每个做合并的发布会话必然失败一次，重试无用（rejectFinish 已经结束会话），成果只能靠「PM 知悉 + 以远端为准」处置。
-- 是否已修：未修。
+- 是否已修：已修（fe3eb32）。diffWorkspaceSnapshots 按 HEAD 差异剔除上游文件；plugin-fixes.test.mjs:74 为直接回归测试。残留：同路径本地改动也可能被剔除。
 - 实测证据链（agent-243 复刻）：
   ```
   baseline.allTree=72a330f -> 收工时 allTree=fb8db8f
@@ -68,7 +68,7 @@
 - 表现：切片从未声明过写作用域时，收工校验报 changed=40, inScope=0, outOfScope=12, crossScope=28。
 - 根因：scope_declared=0 -> verifiable=false -> 「片内」永远是空集，所以无论写什么都会落到「别人声明过 -> crossScope」分支。
 - 后果次数：约 6 个切片（B2 批 A、B2 批 B、sqlite、0007、治理、B3 返工）因此收工失败。
-- 是否已修：未修。关键缺口：PM 侧有 slice_scope 工具，但派单时不声明就永远不会有 —— 这是「派单流程」与「平台机制」之间的缺口。
+- 是否已修：已修（fe3eb32）。validateFinish 对未声明作用域仅记录、不拦截；failure.test.mjs:1285 直接覆盖该路径。关键缺口：PM 侧有 slice_scope 工具，但派单时不声明就永远不会有 —— 这是「派单流程」与「平台机制」之间的缺口。
 - 建议修法：verifiable=false 时不应参与 crossScope 比对（与 outOfScope 允许降级的处理保持一致），或派单时强制要求声明作用域。
 
 ## 3. rejectFinish 同时结束会话 + 收回工具集
@@ -76,7 +76,7 @@
 - 表现：session_finish_task 被拒后，session_task_report / doc_write / project_status 全部报 unknown tool。
 - 根因：拒绝路径先执行 session/end + 释放租约，再抛错。
 - 后果次数：11 个会话因此以 status=failed 结束（成果本身无损），无法二次提交收工。
-- 是否已修：未修。
+- 是否已修：已修（fe3eb32）。task-tools.js 的 rejectFinish 路径改为只留痕并保留会话与租约；failure.test.mjs:729 是直接测试。
 - 建议修法：拒绝时不结束会话，允许带着 acceptedOutOfScope + 理由重试。
 
 ## 4. crossScope 与 off/declare 策略的判定顺序错误
@@ -84,7 +84,7 @@
 - 表现：项目 scopePolicy 已是 declare，但 agent-249 报告「默认 strict，acceptCrossScope 无论如何都无效」。
 - 根因：它读到的是 project.json 里没有该字段的旧快照（scope_policy get 实测返回 declare）。本质是配置读取路径不一致：scope_policy 工具读一处、scope.js 读另一处，两边可能不同步。
 - 后果次数：1 次误判，导致它建议「切到 declare」—— 而它已经在 declare 上，方案无效。
-- 是否已修：未修。
+- 是否已修：部分修复（fe3eb32）。只增加 scopePolicyInfo / pm、task-tools 的 source 标记，读取路径与策略判定顺序未改；failure.test.mjs:1276 仅覆盖旁路，未直接覆盖真实读取与判定路径。
 - 建议修法：统一配置读取入口；策略字段缺失时以 scope_policy get 为准，不以旧快照为准。
 
 ---
@@ -210,7 +210,7 @@
 - 表现：写作用域被其它会话持有。
 - 根因：租约按切片独占，同一切片上同时开实现会话与发布会话会互锁。
 - 后果次数：2 次（B2 批 B、0007，约 30 分钟/次）。实现会话完成代码后无法收工，因为 PM 派的发布会话抢了租约。
-- 是否已修：未修（流程侧已识别为派单责任）—— 用户自述：同一个切片上同时开实现和发布两个会话是自己的责任。
+- 是否已修：部分修复（fe3eb32）。schema.js 的 migrateV6、leases.js 与 orchestration.js 的 spawnTaskSession 已改为按「切片×通道」独占；plugin-fixes.test.mjs:115 直接覆盖新库，48MB 存量库迁移缺原始日志、仍待回归。
 - 建议修法：派单流程避免同切片双会话；或租约改为按「发布 / 实现」分型而非切片独占。
 
 ---
@@ -246,7 +246,7 @@
 - 表现 / 实测：agent-265 确认「长度恰为 500 字符，断在『#2 队列名…』」。
 - 根因：写入 failure_detail 时做了 500 字符截断。
 - 后果次数：验收拒签的完整理由在 DB 里丢失；今晚必须靠解压 422 帧 transcript 才能还原。
-- 是否已修：未修。
+- 是否已修：部分修复（fe3eb32）。store.js 的 endSession 去掉截断，但 shared-tools.js:198 拒签与 task-tools.js:544 兜底仍截断；plugin-fixes.test.mjs:31 绕过拒签入口，未覆盖真实拒签路径。
 - 建议修法：不截断，或存到 evidence 表。
 
 ## 23. frozen 文档单向终态，无法追加版本
@@ -254,7 +254,7 @@
 - 表现：文档冻结后，任何新版本都被拒；doc/unfreeze 不存在。
 - 根因：frozen 被实现为单向终态，缺少解冻/追加路径。
 - 后果次数：长期隐患 —— 返工必须开新文档，历史链路断裂。
-- 是否已修：未修（与既有报告 v3 #17 同型）。
+- 是否已修：部分修复（fe3eb32；与既有报告 v3 #17 同型）。docs.js 增加 unfreezeDocument，但 shared-tools.js:133 的 doc_unfreeze 未传通道，仍可能被 code 锁拦截；plugin-fixes.test.mjs:50 只验直路径，属于旁路覆盖。
 - 建议修法：提供 doc/unfreeze 或「冻结版本 + 追加修订」模型。
 
 ## 24. checker 不比对 module-map.json 与 index.json 的 data_owned
@@ -336,19 +336,22 @@
 
 | 归属 | 条目 | 说明 |
 |---|---|---|
-| **本插件仓** `workbench/`（已修 7 条） | #1 #2 #3 #4 #18 #22 #23 | commit `fe3eb32`（v6.7），含回归测试与真实库迁移验证 |
+| **本插件仓** `workbench/`（7 条均有修复提交：3 条已修、4 条部分修复） | #1 #2 #3 #4 #18 #22 #23 | commit `fe3eb32`（v6.7）；验证覆盖与证据缺口见下文 |
 | **lumio 仓工具** `tools/engineering/` | #5 #6 #7(已修) #8 #9 #10 #11 #12 #13 #14 #19 #20 #21 #25 | 不在本仓；需在 lumio 仓修 |
 | **派单流程 / 操作规范**（非代码缺陷） | #15 #16 #17 #26 | PowerShell 用法、EPERM 竞态、编号并发、本地 main 落后 |
 
-## 本插件 7 条修复的验证方式
+## 本插件 7 条修复提交的既有验证记录（当前复跑状态见下）
 
 ```bash
 cd workbench
 node tests/unit/plugin-fixes.test.mjs   # 8 条回归（#1/#18/#22/#23）
-node tests/unit/db.test.mjs            # 34 通过（含 v6 迁移）
+node tests/unit/db.test.mjs            # 34 通过（新库行为已测，存量 v5 库迁移待回归）
 node tests/unit/failure.test.mjs       # 34 通过（#2/#3/#4）
 node tests/unit/tools.test.mjs         # 64 通过（#18 派单通道）
 ```
 
-#18 的迁移已在真实 48MB v5 项目库副本上验证：主键变为 `(slice_id, channel)`、
-版本升到 6、自动备份、自检通过、3881 条事件无损。
+#18 的既有验证记录称：48MB v5 项目库迁移后主键为 `(slice_id, channel)`、版本升到 6、自动备份、自检通过、3881 条事件无损；但缺少原始日志。本轮可直接确认的仅是新库用例（plugin-fixes.test.mjs:115），存量库迁移仍待回归。
+
+## 验证状态
+
+此前独立复跑单测为 175 例中 174 通过、1 失败；失败是 #1 回归测试自身的 cwd 路径缺陷，该测试已修复路径缺陷，独立复跑 175/175 通过（acceptance.test.mjs 在全量中仅占位，单独补跑 21/21 通过）。另缺 #18 的 48MB 存量库迁移原始日志及 Windows DSH 真机复验；因此不作「已通过验收」结论。

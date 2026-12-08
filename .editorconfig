@@ -1,0 +1,48 @@
+# 编辑器默认值（v6.8）。
+#
+# 与 .gitattributes 互补：那个管 git 存/取时的行尾，这个管**编辑器写文件时**的行尾与编码。
+# 两者都不管 BOM —— BOM 由 scripts/check-encoding.mjs 在门禁里拒绝。
+#
+# 本仓在 Windows 上开发，但仓库文件一律 LF + UTF-8 无 BOM（与 lumio 仓一致）。
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+# Markdown：行尾空格是硬换行，不能删
+[*.md]
+trim_trailing_whitespace = false
+
+# PowerShell：Windows 上需要 CRLF
+[*.{ps1,psm1,cmd,bat}]
+end_of_line = crlf
+
+# YAML 缩进必须是空格
+[*.{yml,yaml}]
+indent_style = space
+indent_size = 2
+
+# 产物/运行时目录不参与格式约束
+[.runtime/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+
+[.artifacts/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+
+[.tmp/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset

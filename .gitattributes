@@ -1,0 +1,54 @@
+# 行尾与编码（v6.8）。
+#
+# 为什么必须有这个文件：本仓此前两个文件都没有，于是「别人用 Windows 编辑器打开就改坏行尾」
+# 没有任何兜底。lumio 仓有同款配置，本仓缺 —— 这是两台机器/多人协作下的真实差异来源。
+#
+# 注意：git 只管**行尾**，不管 **BOM**。BOM 由 scripts/check-encoding.mjs 在门禁里拒绝
+# （见 check-syntax.mjs 的合并入口）。两者是互补的，不能互相替代：
+#   - .gitattributes 让 checkout 出来的行尾一致；
+#   - 编码守卫让「写进去的字节」一致。
+
+# 默认：文本文件统一 LF 行尾
+* text=auto eol=lf
+
+# 明确按文本处理（避免 git 把中文文档误判成二进制）
+*.md    text eol=lf
+*.json  text eol=lf
+*.jsonc text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.js    text eol=lf
+*.mjs   text eol=lf
+*.cjs   text eol=lf
+*.ts    text eol=lf
+*.css   text eol=lf
+*.html  text eol=lf
+*.sh    text eol=lf
+
+# PowerShell 脚本：git 按 LF 存，Windows 检出时用 CRLF
+*.ps1   text eol=crlf
+*.psm1  text eol=crlf
+*.cmd   text eol=crlf
+*.bat   text eol=crlf
+
+# 二进制：绝不做行尾转换
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.webp  binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.zip   binary
+*.gz    binary
+*.tgz   binary
+*.pdf   binary
+*.db    binary
+*.node  binary
+
+# 运行时/产物目录不参与 diff 统计
+.runtime/**   -diff
+.artifacts/** -diff
+.tmp/**       -diff
