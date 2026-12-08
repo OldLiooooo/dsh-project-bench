@@ -145,7 +145,9 @@ const CLAIMS = [
     contains: (a) => `${a.catchEmpty} 个空 catch 仍在（共 ${a.catchTotal} 个 catch`,
   },
   {
-    file: 'README.md',
+    // 2026-12-09 修：这条规则一直指向 README.md（中文版），而英文文案在 README.en.md —
+    // 于是它从建立起就不可能通过，属于「检查器自己有 bug」，不是文档漂移。
+    file: 'README.en.md',
     label: 'host 模块 + client 行数（英）',
     contains: (a) => `host runtime (${a.hostModules} modules)`,
   },

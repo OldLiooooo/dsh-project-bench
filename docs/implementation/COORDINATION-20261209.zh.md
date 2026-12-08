@@ -1,0 +1,41 @@
+# 并行会话协调（2026-12-09）
+
+> 两个会话同时在同一个工作树里改本仓库。这份文件声明**各自写作用域**，避免互相覆盖。
+> 如果你是「修平台缺陷」那个会话：请看 §2，确认没有踩到我的文件。
+
+## 1. 本会话（PM 轮换 / ADR-0005 + ADR-0004 收尾）改了哪些文件
+
+| 文件 | 状态 | 说明 |
+|---|---|---|
+| `workbench/host/pm-rotation.js` | **新增** | 交接文档 + 确定性事实抽取 + `archiveDshSession` |
+| `workbench/host/tools/pm-rotation-tools.js` | **新增** | `session_rotate_pm` 工具 |
+| `workbench/tests/unit/pm-rotation.test.mjs` | **新增** | 8 例 |
+| `workbench/host/project.js` | 改 | `bindPmSession`：旧 PM 让位 + 自动交接 + `session/handover` 事件 |
+| `workbench/host/session-hooks.js` | 改 | `handlePmCreated`：异步 `archiveSession` 归档上一任 + 上一轮的 `compaction/end` 重注入 |
+| `workbench/host/context.js` | 改 | `buildL2` PM 分支注入交接；`buildL0` 加 PM 轮换提示 |
+| `workbench/host/tools/register.js` | 改 | 注册轮换工具 + `capToolOutput` 8k 上限 + `tools/pre-execute` PM 守门 |
+| `workbench/host/tools/read-tools.js` | 改 | 列表工具 limit/游标/字段裁剪（ADR-0004） |
+| `workbench/host/store.js` | 改 | 仅一处注释（解释为什么 PM 轮换仍用 `ended`） |
+| `workbench/roles/pm.md`、`roles/pm.md` 兜底卡、`cordis.patch.yml`、`presets/project-office.md` | 改 | 角色措辞 + 轮换说明 |
+| `workbench/tests/unit/tools.test.mjs` | 改（**最小追加**） | `EXPECTED_TOOLS` +1、PM 可见工具数 30→31 |
+| `docs/implementation/adr-0004-*`、`adr-0005-*` | 新增 | 设计与诊断 |
+
+## 2. 给「修平台缺陷」会话的三条约束
+
+1. **`workbench/tests/unit/tools.test.mjs`**：我只改了两处（`EXPECTED_TOOLS` 追加一行、`pmVisible.length` 30→31）。你如果在这两处附近大改，请保留这两个值。
+2. **`workbench/host/tools/pm-tools.js` / `task-tools.js` / `orchestration.js` / `prompts.js` / `snapshot.js` / `http.js` / `export.js` / `leases.js` / `spec-helpers.js`**：**我没有动**，归你。
+3. 我踩到过一次你的中间态：`task-tools.js:238` 用了未导入的 `N`，当时整个工具注册层 import 失败。**如果你中途要跑别人的测试，先确认那个文件能 import**（`node --check` 不够，要真 import）。
+
+## 3. 已核对的公共事实（两边都别改错）
+
+- `SESSION_END_STATUSES` 仍是 `done/failed/interrupted/ended`。**不要**加 `'archived'`：
+  `schema.js` 的 `guard_sessions_status_insert/update` 触发器只放行这 5 个值，加新值要 DROP+重建触发器 + 迁移，
+  对用户那个 117MB 正在被 DSH 打开的项目库是不必要的风险。PM 轮换用 `ended` + `context_json.archived` + 事件 `payload.archived`。
+- 插件 Host 侧**不能**创建顶层会话（只有子会话 `startActivation`）。所以「换 PM」是
+  「交接 + 让位 + 归档」，真正建新会话由用户在面板点「进入 PM 对话」触发。
+- `workspaceRegistry.archiveSession(id, {stopActivity})` 可用；只改 DB 不改它会留下侧边栏死会话。
+
+## 4. 合并建议
+
+两边改动没有文件重叠（除 `tools.test.mjs` 的最小追加）。建议谁先跑通全量单测谁先提交，
+提交信息里注明「并行会话：另一边的范围见 docs/implementation/COORDINATION-20261209.zh.md」。

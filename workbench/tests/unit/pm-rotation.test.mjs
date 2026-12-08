@@ -275,3 +275,55 @@ test('ADR-0005 archiveDshSession：服务缺失/会话未知都降级，不抛�
   assert.equal(retried.archived, true, 'ACTIVE 错误要带 stopActivity 重试')
   assert.equal(retried.stopped, true)
 })
+
+test('ADR-0005 端到端：session/created 触发时真的去归档上一任的 DSH 会话', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  // 给 ctx 一个假的 workspaceRegistry：只在 get('workspaceRegistry') 时返回
+  const archived = []
+  env.ctx.get = (name) => (name === 'workspaceRegistry'
+    ? { async archiveSession(id, options) { archived.push({ id, options }) } }
+    : undefined)
+  const { registerSessionHooks } = await import('../../host/session-hooks.js')
+  const listeners = {}
+  env.ctx.on = (name, handler) => { (listeners[name] = listeners[name] || []).push(handler) }
+  registerSessionHooks(env.ctx, env.registry, env.bus)
+  project.initProject(env.registry, { workspaceId: 'ws-1' })
+
+  const pm1 = { id: 'dsh-pm-a', header: { cwd: env.root, agentPreset: 'project-office' } }
+  listeners['session/created'][0](pm1)
+  assert.equal(activePmRows(env.db).length, 1)
+  assert.deepEqual(archived, [], '第一个 PM 没有上一任，不该归档任何东西')
+
+  const pm2 = { id: 'dsh-pm-b', header: { cwd: env.root, agentPreset: 'project-office' } }
+  listeners['session/created'][0](pm2)
+  // 归档是异步 fire-and-forget：等两个宏任务
+  await new Promise((resolve) => setTimeout(resolve, 20))
+
+  assert.equal(activePmRows(env.db).length, 1, '任意时刻只有一个 active PM')
+  assert.equal(activePmRows(env.db)[0].dsh_session_id, 'dsh-pm-b')
+  assert.deepEqual(archived.map((item) => item.id), ['dsh-pm-a'], '必须真归档上一任的 DSH 会话')
+  assert.equal(archived[0].options, undefined, '普通归档不带 stopActivity（归档的是别人，不是自己）')
+
+  // 新 PM 的 L2 首步必须带交接
+  const compiled = compileContext(env.db, { roleKind: 'pm', includeL1: true, includeL2: true })
+  assert.match(compiled.parts.l2, /PM 交接/, '新 PM 首步要读到交接')
+})
+
+test('ADR-0005 复活曾被归档的 PM 行：必须清掉 archived 标记', (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  project.initProject(env.registry, { workspaceId: 'ws-1' })
+  const first = project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-1' })
+  project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-2' })
+  // 第一个 PM 现在带 archived 标记
+  assert.equal(JSON.parse(store.getSession(env.db, first.id).contextJson || '{}').archived === true
+    || JSON.parse(env.db.db.prepare('SELECT context_json FROM sessions WHERE id = ?').get(first.id).context_json).archived, true)
+  // 用户切回旧 PM（复活它）→ archived 必须被清掉，同时它会归档刚才那个
+  const revived = project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-1' })
+  const ctx = JSON.parse(env.db.db.prepare('SELECT context_json FROM sessions WHERE id = ?').get(revived.id).context_json)
+  assert.equal(ctx.archived, undefined, '复活的 PM 不能还标着 archived')
+  assert.equal(ctx.supersededBy, undefined)
+  assert.equal(activePmRows(env.db).length, 1)
+  assert.equal(activePmRows(env.db)[0].dsh_session_id, 'dsh-pm-1', '切回的那个是 active')
+})

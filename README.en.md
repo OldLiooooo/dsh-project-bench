@@ -108,7 +108,7 @@ Remove the bundle in the plugin manager, quit and restart. Project data stays in
 
 | Path | Contents |
 |---|---|
-| `workbench/` | **The plugin**: host runtime (33 modules), client bundle (`client.js`), `cordis.patch.yml`, 2 presets (PM and task), 10 role cards, 9 skill templates, zh/en locales, scripts and tests |
+| `workbench/` | **The plugin**: host runtime (36 modules), client bundle (`client.js`), `cordis.patch.yml`, 2 presets (PM and task), 10 role cards, 9 skill templates, zh/en locales, scripts and tests |
 | `docs/` | Design proposal, architecture, delivery and acceptance notes, plugin development guide, research |
 | `research/` | Background research |
 | `templates/` | Plugin skeletons: `host-bundle/` (host only) and `ui-decoration/` (with web UI) |

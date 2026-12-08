@@ -152,7 +152,9 @@ session_rotate_pm({ handoff, reason? })
    - L2 注入交接且总注入 ≤2000；
    - 同一 DSH 会话重复绑定幂等（不把自己归档）；
    - `session_rotate_pm`：写交接 v1→v2（只增不改）、`session/rotate` 事件、`pm.rotation` 计数、缺 handoff 报 INVALID；
-   - `archiveDshSession`：无服务/未知会话降级不抛；`ACTIVE` 错误带 `stopActivity` 重试一次。
+   - `archiveDshSession`：无服务/未知会话降级不抛；`ACTIVE` 错误带 `stopActivity` 重试一次；
+   - **端到端**：`session/created` 触发后真的调了 `archiveSession(上一任)`，且新 PM 首步 L2 含交接；
+   - **复活**：用户切回一条曾被归档的 PM 行时，`context_json.archived` / `supersededBy` 必须被清掉（否则面板会把它当已归档），同时它会把当前 PM 让位——任意时刻仍只有一个 active。
 2. **真机（未做，需重启后）**：在 lumio 调 `session_rotate_pm` → 面板点「进入 PM 对话」→ 断言
    (a) 旧会话从侧边栏消失；(b) 新 PM 首步 L2 含「PM 交接」与交接正文；
    (c) DM 里 `SELECT COUNT(*) FROM sessions WHERE kind='pm' AND status='active'` = 1。

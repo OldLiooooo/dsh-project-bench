@@ -825,6 +825,10 @@ export function bindPmSession(db, input = {}) {
     if (existing) {
       const previousContext = parseJson(existing.context_json, {})
       const context = Object.assign({}, previousContext, { source: 'project-workbench' })
+      // 复活一条曾被轮换归档的行：必须清掉归档标记，否则面板/查询会把它当成「已归档」。
+      delete context.archived
+      delete context.archivedReason
+      delete context.supersededBy
       if (handover) {
         context.handoverDocId = handover.docId
         context.handoverVersion = handover.version
