@@ -76,7 +76,10 @@ node workbench/scripts/check-role-cards.mjs                      # FAIL 2 处：
 
 1. **重启 DSH 让全部改动生效**（Host 代码只在启动时装配）。重启前先让在跑的子会话收工——重启会触发 `reconcileStaleSessions` 把 active 但无 live agent 的 task/qa 标 interrupted。
 2. **真机验证轮换**：PM 说「交接并让位」→ 面板「进入 PM 对话」→ 断言 ①旧会话从侧边栏消失 ②新 PM 首句就提到交接内容 ③`SELECT COUNT(*) FROM sessions WHERE kind='pm' AND status='active'` = 1。
-3. **ADR-0004 的 §5.2 回放**（未做）：用 lumio 会话日志把每步 `tool/result` 按 8k 规则截断后重算上下文曲线，对比中位数 44 万 → 预期值。这是「工具限流到底救回多少」的唯一硬证据。
+3. ~~ADR-0004 的 §5.2 回放~~ **已完成（2026-12-09）**：用 lumio 日志 2165 条 `tool/result` 套 8k 上限重算 ——
+   全会话只减少 12.4%（长尾不是平均值），但**用户说「你是不是把上下文丢了」那一刻**留在 surface 上的
+   13 条工具结果从 **411,654 → 104,000 字符（-74.7%）**。这是「工具限流到底救回多少」的硬证据，
+   数字写进 ADR-0004 §5.2；脚本 `.tmp/pm-diag/replay_cap.py`（只模拟确定性规则，所以是下界）。
 4. `pm_notes`（ADR-0004 的 P2）**优先级进一步下降**：跨会话连续性已由交接文档承载，不再需要「每步注入用户指令」这一层。
 
 ## 5. 参考仓库（`C:\Users\oldap\Documents\luanyujia-workbench`）里用到的东西
