@@ -365,7 +365,9 @@ test('P0-1 已收工会话：注入「别再干活」闸；进行中的会话不
     const endedText = guard.text({ agent: agentOf('dsh-ended') })
     assert.match(endedText, /本会话已结束/)
     assert.match(endedText, /不要继续执行任何指令/)
-    assert.match(endedText, /unknown tool/)
+    // 缺陷 #6 之后：只读仍可用，文案不能再谎称「全部 unknown tool」。
+    assert.match(endedText, /只读仍然可用/)
+    assert.match(endedText, /PERMISSION_DENIED/)
     // 还在跑：不注入（否则会把正常会话也劝停）
     assert.equal(guard.text({ agent: agentOf('dsh-live') }), '')
     // 非项目会话 / 拿不到 agent：不注入，也不能抛

@@ -171,6 +171,13 @@ export function overview(db, root) {
     : pendingDecisions > 0 ? 'attention'
     : (progress.total > 0 && progress.verified === progress.total) ? 'done'
     : 'on_track'
+  // N5：`sessions` 是 DB 行数（active），`sessionsLive` 是其中还有心跳的。
+  // 两者混用会让 PM 对着死会话重复派单——这正是 2026-12-05 夜 6 次误派的直接原因。
+  const livenessOf = db.db.prepare("SELECT * FROM sessions WHERE project_id = ? AND status = 'active'").all(db.projectId)
+    .map(function (row) { return sessionLiveness(mapSessionRow(row)).state })
+  const liveSessions = livenessOf.filter(function (state) { return state === 'alive' }).length
+  // active = live + stale + unobserved：三个数放在一起，PM 才能看出差额是什么而不是瞎猜。
+  const staleSessions = livenessOf.filter(function (state) { return state === 'stale' }).length
   return {
     project: {
       id: db.projectId,
@@ -187,6 +194,8 @@ export function overview(db, root) {
       slices: countRows(db, 'slices'),
       tasks: countRows(db, 'tasks'),
       sessions: countRows(db, 'sessions', "status = 'active'"),
+      sessionsLive: liveSessions,
+      sessionsStale: staleSessions,
       // 契约 §4 用 docs；面板/工具读 documents，两个键保持同值。
       docs: documents,
       documents,

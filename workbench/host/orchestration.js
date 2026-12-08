@@ -136,9 +136,14 @@ function computeActor(deps, agent) {
     }
     return unknownActor(agent, { preset, root: rootInfo.root, rootInfo, db })
   }
-  // 已结束的项目会话不再暴露/执行工具（收工/PM 切换后同一 DSH 会话仍可被打开，但只读兜底）。
+  // 已结束的项目会话：**只读**可见（平台缺陷 #6）。
+  //
+  // 旧行为是直接退成 unknownActor —— 收工后同一条 DSH 会话再被打开时，项目工具整组消失，
+  // 连「我刚交了什么、切片到哪了」都查不了。收工 ≠ 失联，读权不该跟着写权一起消失。
+  // 写工具对它整体隐藏：这不是「复活会话」，因为 register 只放行 actors 里含 'ended' 的读工具，
+  // 且这里不写任何事件、不碰租约。
   if (row.status !== 'active') {
-    return unknownActor(agent, { preset, root: rootInfo.root, rootInfo, db, session: row, reason: 'session-ended' })
+    return { kind: 'ended', dshSessionId, cwd, preset, root: rootInfo.root, rootInfo, db, session: row, sliceId: row.sliceId, role: row.role, name: row.name }
   }
   const kind = row.kind === 'pm' ? 'pm' : row.kind === 'task' ? 'task' : row.kind === 'qa' ? 'qa' : 'subagent'
   return {
@@ -175,7 +180,7 @@ export function resolveActor(deps, agent) {
       try { fresh = deps.store.getSession(cachedActor.db, cachedActor.session.id) } catch (error) { fresh = undefined }
       if (!fresh || fresh.status !== 'active') {
         actorCache.delete(key)
-        return unknownActor(agent, { preset: cachedActor.preset, root: cachedActor.root, rootInfo: cachedActor.rootInfo, db: cachedActor.db, session: fresh, reason: 'session-ended' })
+        return { kind: 'ended', dshSessionId: cachedActor.dshSessionId, cwd: cachedActor.cwd, preset: cachedActor.preset, root: cachedActor.root, rootInfo: cachedActor.rootInfo, db: cachedActor.db, session: fresh, sliceId: fresh && fresh.sliceId, role: fresh && fresh.role, name: fresh && fresh.name }
       }
       cachedActor.session = fresh
     }
@@ -187,7 +192,7 @@ export function resolveActor(deps, agent) {
   } catch (error) {
     actor = unknownActor(agent, { error: String(error && error.message ? error.message : error) })
   }
-  const positive = actor.kind === 'pm' || actor.kind === 'task' || actor.kind === 'qa'
+  const positive = actor.kind === 'pm' || actor.kind === 'task' || actor.kind === 'qa' || actor.kind === 'ended'
   actorCache.set(key, { actor, expiresAt: now + (positive ? POSITIVE_TTL_MS : NEGATIVE_TTL_MS) })
   pruneCache()
   return actor
@@ -196,6 +201,19 @@ export function resolveActor(deps, agent) {
 /** actor 是否可见项目工具。 */
 export function isProjectActor(actor) {
   return Boolean(actor) && PROJECT_ACTOR_KINDS.includes(actor.kind)
+}
+
+/**
+ * 工具层可见性：项目会话，或**已结束会话的只读**（平台缺陷 #6）。
+ *
+ * 刻意不把 'ended' 塞进 PROJECT_ACTOR_KINDS：那个常量还决定「要不要注入项目记忆」
+ * （prompts.js）与「面板卡片是否可交互」（cards.js）。收工后的会话不需要再被灌注上下文，
+ * 只需要能查。两件事分开，才不会把只读读成复活。
+ */
+export function isToolVisibleActor(actor) {
+  if (!actor) return false
+  if (isProjectActor(actor)) return true
+  return actor.kind === 'ended' && Boolean(actor.db)
 }
 
 /** 取 actor 的根目录（工具导出/导入用）。 */
@@ -341,11 +359,61 @@ export function buildTaskAssignment(input) {
  *      task.status 回到 pending、assignee_session 清空，并写一条 task/status 事件（有据可查）；
  *   3. 失败路径零测试 → tests/unit/failure.test.mjs 覆盖 spawn 失败、租约冲突、栅栏抢占三条路径。
  */
+/**
+ * provider/model 配对校验（S3 N1）。
+ *
+ * 现场：3 次 UNKNOWN_MODEL 原文 + 4 次反向错配。错配的会话能「创建成功」，
+ * 但一步都跑不起来，DB 里却是 active —— 唯一的痕迹要解 zstd 才看得到。
+ *
+ * 三档结论，与 scope 的策略同构（能判定才判定，不假装）：
+ *   {checked:false, ok:true}  —— 没指定，或插件拿不到模型目录（如实标注，不伪造通过）
+ *   {checked:true,  ok:true}  —— 目录里查到了，且 provider 与 model 属主一致
+ *   {checked:true,  ok:false} —— 缺一半 / 查不到 / provider 对不上 → 派单前拒绝
+ */
+function validateModelPairing(deps, provider, model) {
+  if (!provider && !model) return { checked: false, ok: true, reason: 'no-model-specified' }
+  if (!provider || !model) {
+    return {
+      checked: true, ok: false, provider: provider || null, model: model || null,
+      reason: 'provider 与 model 必须成对给出：只给一半时，另一半由 DSH 回落到默认值，'
+        + '而配对错误的后果是会话建得起来、跑不起来，DB 里还挂着 active。',
+    }
+  }
+  let catalog
+  try {
+    const source = deps && deps.ctx ? (deps.ctx.modelCatalog || deps.ctx.models) : undefined
+    if (source && typeof source.list === 'function') catalog = source.list()
+    else if (deps && deps.ctx && typeof deps.ctx.listModels === 'function') catalog = deps.ctx.listModels()
+  } catch (error) { catalog = undefined }
+  if (!Array.isArray(catalog) || catalog.length === 0) {
+    return { checked: false, ok: true, provider: provider, model: model, reason: 'no-catalog：插件拿不到模型目录，不假装校验' }
+  }
+  const entry = catalog.find(function (item) {
+    return item && typeof item === 'object' && (item.id === model || item.model === model)
+  })
+  if (!entry) {
+    const sample = catalog.slice(0, 8).map(function (item) { return item && (item.id || item.model) }).filter(Boolean).join(', ')
+    return { checked: true, ok: false, provider: provider, model: model, reason: '模型目录里没有这个 model：' + model + (sample ? '（可用：' + sample + '…）' : '') }
+  }
+  const owner = entry.provider || entry.providerId
+  if (owner && provider && String(owner) !== String(provider)) {
+    return { checked: true, ok: false, provider: provider, model: model, reason: '配对不成立：model ' + model + ' 属于 provider ' + owner + '，传的是 ' + provider }
+  }
+  return { checked: true, ok: true, provider: provider, model: model }
+}
+
 export async function spawnTaskSession(ctx, deps, input) {
   const { actor, role, slice, task, action, brief, acceptance, provider, model, reasoningEffort, signal, parentAgent } = input
   const db = actor.db
   const name = taskSessionName(role, slice.key, action)
   if (!name) throw fail('INVALID', '任务会话命名失败：需要 角色-切片-动作')
+  // N1：先校验配对再建会话行 —— 建了再失败就只剩一条 active 的死会话。
+  const modelCheck = validateModelPairing(deps, provider, model)
+  if (modelCheck.ok === false) {
+    throw fail('MODEL_PAIRING_INVALID', '派单被拒：' + modelCheck.reason, {
+      provider: modelCheck.provider, model: modelCheck.model, checked: modelCheck.checked,
+    })
+  }
   const dshSessionId = randomUUID()
   const agentOptions = {}
   if (provider) agentOptions.provider = provider
@@ -547,7 +615,7 @@ export async function spawnTaskSession(ctx, deps, input) {
     })
     throw wrapped
   }
-  return { session, dshSessionId, lease, assignment, activation, name, fenceEpoch, superseded: superseded ? { sessionId: superseded.id, name: superseded.name, dshSessionId: superseded.dshSessionId } : undefined }
+  return { session, dshSessionId, lease, assignment, activation, name, fenceEpoch, modelCheck, superseded: superseded ? { sessionId: superseded.id, name: superseded.name, dshSessionId: superseded.dshSessionId } : undefined }
 }
 
 /** 找当前 active PM 会话行。 */

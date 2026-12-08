@@ -2,8 +2,9 @@
 // 每个工具注册时都带 when({agent}) 过滤：非项目会话整组隐藏；PM/任务按权限分离。
 // execute 里再解析一次 actor（防御 when 与执行之间的状态变化），未知会话明确报 NOT_PROJECT_SESSION。
 import { fail } from '../db.js'
-import { resolveActor, isProjectActor } from '../orchestration.js'
+import { resolveActor, isProjectActor, isToolVisibleActor } from '../orchestration.js'
 import { OBJECT_OUTPUT } from './spec-helpers.js'
+import { describeBuild } from '../build.js'
 
 /**
  * 工具输出必须是 lossless JSON（DSH 会校验；undefined/函数/循环引用都会让调用失败）。
@@ -172,7 +173,8 @@ export function toolCatalog(ctx, deps) {
 }
 
 function actorAllowed(spec, actor) {
-  return isProjectActor(actor) && Array.isArray(spec.actors) && spec.actors.includes(actor.kind)
+  // 已结束会话（kind='ended'）只在这里与 execute 守门里被放行；spec.actors 不含 'ended' 的工具对它一律不可见。
+  return isToolVisibleActor(actor) && Array.isArray(spec.actors) && spec.actors.includes(actor.kind)
 }
 
 /**
@@ -192,6 +194,9 @@ export function registerToolDefinitions(ctx, deps, options = {}) {
   // 对账依然空转。第一次有人**真的调项目工具**时，服务必然已经可用，这时补跑最可靠。
   // 只跑一次：跑过就置位，之后每个工具调用不再付这个开销。
   let reconcilePending = typeof options.onFirstUse === 'function'
+  // P0-2：启动时把「装的是哪版」写进日志。junction 安装下改文件立刻生效，
+  // 没有这一行，事后只能靠进程启动时间去猜这份修复跑没跑。
+  try { ctx.logger?.info?.('project-workbench: ' + describeBuild()) } catch (error) { /* logger 不可用 */ }
   const specs = createToolSpecs(ctx, deps)
   const registered = []
   for (const spec of specs) {
@@ -206,7 +211,7 @@ export function registerToolDefinitions(ctx, deps, options = {}) {
           try { options.onFirstUse() } catch (error) { /* 对账失败不能拦住工具调用 */ }
         }
         const actor = resolveActor(deps, exec && exec.agent)
-        if (!isProjectActor(actor)) {
+        if (!isToolVisibleActor(actor)) {
           throw fail('NOT_PROJECT_SESSION', '当前会话不是项目会话（PM/任务会话）或项目尚未初始化；项目工具不可用。')
         }
         if (!Array.isArray(spec.actors) || !spec.actors.includes(actor.kind)) {

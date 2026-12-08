@@ -5,6 +5,7 @@ import { newId, nowIso, estimateTokens, sha256 } from '../util.js'
 import { TASK_ROLES, ROLE_HELP, isKnownRole, taskSessionName } from '../roles.js'
 import { resolveSlice, spawnTaskSession, canDeliverToSession } from '../orchestration.js'
 import { validateGateTarget } from '../project.js'
+import { checkDeliverableType } from '../project-defaults.js'
 import { runProjectCheckers, summarizeCheckRun } from '../checkers.js'
 import {
   params, S, N, B, A, STRING_ARRAY, requireProjectActor, requireText, optionalText,
@@ -1075,6 +1076,20 @@ export const importInbox = {
     if (actor.kind === 'task') {
       if (!actor.sliceId) throw fail('PERMISSION_DENIED', '任务会话没有绑定切片，不能导入')
       if (wantsSlice && wantsSlice !== actor.sliceId) throw fail('PERMISSION_DENIED', '任务会话只能导入到自己绑定的切片：' + actor.sliceId)
+    }
+    // 平台缺陷 #14：import_inbox 这条路径原先完全不看阶段可交付类型，于是「S1 只允许 prd」
+    // 在 doc_write 上成立、在导入上不成立。两条入口必须共用同一判据，否则绕过成本为零。
+    // 只拦「新建文档」：给已有文档追加版本时类型已经定了（与 doc_write 同一条边界）。
+    const targetType = optionalText(args.type)
+    if (!optionalText(args.docId) && targetType && targetType !== 'handoff') {
+      const stageRow = currentStageOf(deps, actor.db)
+      const projectJson = deps.registry && typeof deps.registry.projectJson === 'function' ? deps.registry.projectJson(actor.root) : undefined
+      const policyCheck = checkDeliverableType(projectJson, stageRow ? stageRow.key : undefined, targetType)
+      if (!policyCheck.allowed) {
+        throw fail('STAGE_DELIVERABLE_NOT_ALLOWED', policyCheck.reason, {
+          stage: policyCheck.stageKey, allowedTypes: policyCheck.allowedTypes, requestedType: targetType, via: 'import_inbox',
+        })
+      }
     }
     const result = deps.importer.importInboxFile(actor.db, {
       sourcePath: requireText(args.path, 'path'),

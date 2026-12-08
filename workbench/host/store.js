@@ -19,7 +19,10 @@ export const PM_SESSION_NAME = '项目办公室'
 // 也不会被「同切片同角色只能一个 active」挡在验收这一步之外。
 export const SESSION_KINDS = ['pm', 'task', 'qa', 'subagent']
 export const SLICE_TYPES = ['workitem', 'module']
-export const SESSION_END_STATUSES = ['done', 'failed', 'interrupted', 'ended']
+// v8（ADR-0005）：新增 'archived' —— 与 'ended' 区分开。
+// 'ended' 是「会话正常结束」，'archived' 专指「PM 轮换时被让位归档」：
+// 前者可能仍需要人回看，后者刻意要从侧边栏消失（配合 DSH workspaceRegistry.archiveSession）。
+export const SESSION_END_STATUSES = ['done', 'failed', 'interrupted', 'ended', 'archived']
 
 // ---------------------------------------------------------------------------
 // 小工具

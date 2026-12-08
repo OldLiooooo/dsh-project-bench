@@ -238,11 +238,20 @@ test('when 过滤：PM 看 30 个、任务会话看 17 个、验收会话看 10 
   assert.deepEqual(visibleToolNames(env, plain), [])
   const sub = agentFor('dsh-sub', env.root, 'project-task', { origin: 'subagent' })
   assert.deepEqual(visibleToolNames(env, sub), [])
-  // 未登记/已结束会话执行工具 → NOT_PROJECT_SESSION
+  // 未登记会话执行工具 → NOT_PROJECT_SESSION
   await assertToolError(callTool(env, 'project_status', {}, plain), 'NOT_PROJECT_SESSION')
   store.endSession(env.db, { id: task.row.id, status: 'done' })
-  // 会话结束后即使 actor 有正缓存，execute 里的读路径也会复核 DB status === 'active'
-  await assertToolError(callTool(env, 'project_status', {}, task.agent), 'NOT_PROJECT_SESSION')
+  // 缺陷 #6：收工 ≠ 失联。已结束会话拿到 kind='ended'，**只读**工具可见，写工具仍被拒。
+  // 这里同时验证两点：actor 正缓存在收款后仍会复核 DB status（不会继续当 task 用），
+  // 以及「可见集合」与「执行守门」口径一致。
+  const endedVisible = visibleToolNames(env, task.agent)
+  assert.ok(endedVisible.includes('project_status'), '已收工会话应能查状态（缺陷 #6）')
+  assert.ok(endedVisible.includes('doc_list'), '已收工会话应能列文档')
+  assert.ok(!endedVisible.includes('doc_write'), '已收工会话不能写文档')
+  assert.ok(!endedVisible.includes('session_finish_task'), '已收工会话不能再收工')
+  const endedStatus = await callTool(env, 'project_status', {}, task.agent)
+  assert.equal(endedStatus.self.actorKind, 'ended')
+  await assertToolError(callTool(env, 'doc_write', { mode: 'create', type: 'report', title: 'x', content: 'y' }, task.agent), 'PERMISSION_DENIED')
 })
 
 test('DSH 子会话头不遮蔽任务会话身份（origin=subagent 但 sessions 行 kind=task 仍可见工具）', async (t) => {

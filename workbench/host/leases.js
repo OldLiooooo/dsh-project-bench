@@ -196,6 +196,56 @@ export function acquireLease(db, input = {}) {
   })
 }
 
+/**
+ * 租约续期（S3 N3）：长活会话不能因为 30 分钟 TTL 到期就被自己锁在门外。
+ *
+ * 为什么不是「每次写都刷新 TTL」：那等于租约永不过期 —— 一个挂起/失联的会话会把通道
+ * 永久占住，正是 v4 栅栏要防的死锁形态。所以只在「剩余不足一半」时顺延，
+ * 且续期**不换 epoch**：授权主体没变，换令牌只会把在途写打成 LEASE_FENCED。
+ *
+ * 触发点：assertWriteScope 的持有者路径（每次写顺带检查，绝大多数调用只是读一次剩余时间）。
+ */
+export function renewLease(db, input = {}) {
+  const sliceId = requiredText(input.sliceId, 'sliceId')
+  const sessionId = requiredText(input.sessionId, 'sessionId')
+  const channel = channelOf(input.channel)
+  const existing = getLease(db, sliceId, channel)
+  if (!existing) throw fail('NOT_FOUND', '没有可续期的租约（通道 ' + channel + '）：请先 acquire', { sliceId: sliceId, channel: channel })
+  // TTL 必须取**这条租约自己的窗口**（expires_at - created_at），不能用 DEFAULT_LEASE_TTL_MS：
+  // 否则测试里 25ms 的短租约会在一次写之后被顺延成 30 分钟 —— 那不是续期，是换了一把锁。
+  const createdAtMs = Date.parse(existing.createdAt)
+  const ownTtl = Number.isFinite(createdAtMs) ? expiresAtMs(existing) - createdAtMs : NaN
+  const ttlValue = Number(input.ttlMs)
+  const ttlMs = Number.isFinite(ttlValue) && ttlValue > 0
+    ? Math.floor(ttlValue)
+    : (Number.isFinite(ownTtl) && ownTtl > 0 ? Math.floor(ownTtl) : DEFAULT_LEASE_TTL_MS)
+  if (existing.sessionId !== sessionId) {
+    throw fail('LEASE_HELD', '租约（通道 ' + channel + '）由其它会话持有，不能续期：' + existing.sessionId, {
+      sliceId: sliceId, channel: channel, holder: existing.sessionId,
+    })
+  }
+  const now = Date.now()
+  const remaining = expiresAtMs(existing) - now
+  if (remaining > ttlMs / 2) {
+    return { renewed: false, reason: 'remaining-enough', expiresAt: existing.expiresAt, remainingMs: remaining, epoch: existing.epoch }
+  }
+  const expiresAt = new Date(now + ttlMs).toISOString()
+  db.db.prepare('UPDATE leases SET expires_at = ? WHERE slice_id = ? AND project_id = ? AND channel = ?')
+    .run(expiresAt, sliceId, db.projectId, channel)
+  // 每 15 分钟最多一条，不算噪音；没有它，「这把锁为什么还活着」事后答不出来。
+  try {
+    db.appendEvent({
+      kind: 'lease/renew',
+      sliceId: sliceId,
+      subjectType: 'lease',
+      subjectId: sliceId,
+      actorSession: sessionId,
+      payload: { sessionId: sessionId, channel: channel, previousExpiresAt: existing.expiresAt, expiresAt: expiresAt, epoch: existing.epoch },
+    })
+  } catch (error) { /* 事件写失败不影响续期 */ }
+  return { renewed: true, expiresAt: expiresAt, remainingMs: remaining, epoch: existing.epoch }
+}
+
 export function releaseLease(db, input = {}) {
   const sliceId = requiredText(input.sliceId, 'sliceId')
   const sessionId = requiredText(input.sessionId, 'sessionId')
@@ -319,6 +369,11 @@ export function assertWriteScope(db, input = {}) {
       epoch: existing.epoch,
       presented: Number(presented),
     })
+  }
+  // N3：持有者每次写顺带续期（内部按「剩余不足一半」节流）。续期失败不能阻断本次写：
+  // 真的失效会在下一次 assertWriteScope 里以 LEASE_HELD/LEASE_FENCED 明确报出来。
+  if (existing && existing.sessionId === sessionId) {
+    try { renewLease(db, { sliceId: sliceId, sessionId: sessionId, channel: channel }) } catch (error) { /* 见上 */ }
   }
   return { ok: true, sliceId: sliceId, channel: channel, holder: existing && existing.sessionId === sessionId ? existing : undefined }
 }

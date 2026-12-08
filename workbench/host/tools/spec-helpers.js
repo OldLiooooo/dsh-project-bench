@@ -1,7 +1,7 @@
 // 工具定义公共件（T4）：JSON Schema 小工具、输出声明、actor 守卫、写后通知。
 // 所有工具都用原生 JSON Schema 定义参数与输出（不 import @deepseek-ai/*）。
 import { fail } from '../db.js'
-import { resolveActor, isProjectActor, actorRoot } from '../orchestration.js'
+import { resolveActor, isProjectActor, isToolVisibleActor, actorRoot } from '../orchestration.js'
 
 /** 工具输出声明：对象结果，渲染为 JSON 文本（模型可读）。 */
 export const OBJECT_OUTPUT = {
@@ -68,7 +68,7 @@ export function clipPmMessage(text) {
 export function requireProjectActor(deps, exec, allowed) {
   const agent = exec && exec.agent
   const actor = resolveActor(deps, agent)
-  if (!isProjectActor(actor)) {
+  if (!isToolVisibleActor(actor)) {
     throw fail('NOT_PROJECT_SESSION', '当前会话不是项目会话（只有项目办公室 PM 与任务会话能使用项目工具）。请回到 PM 会话操作。')
   }
   if (Array.isArray(allowed) && allowed.length > 0 && !allowed.includes(actor.kind)) {

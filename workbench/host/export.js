@@ -145,6 +145,26 @@ function renderTimelineMarkdown(db, input) {
   return header + body
 }
 
+/**
+ * 导出目标守卫（平台缺陷 #13）：只覆盖「本插件自己生成的」文件。
+ *
+ * 现场：exportMap 把某类文档指到一篇人工维护的正文上时，writeAtomicSync 直接 rename 覆盖，
+ * 没有任何提示。带 generated 头的导出物是**投影**，覆盖它是幂等重生成；没有 generated 头的
+ * 是**人写的正文**，覆盖它等于静默删稿。两者必须分开，而且必须是失败关闭。
+ */
+function assertExportTargetIsOurs(absolutePath, relativePath) {
+  if (!existsSync(absolutePath)) return
+  let head = ''
+  try {
+    head = readFileSync(absolutePath, 'utf8').slice(0, 200)
+  } catch (error) {
+    throw fail('EXPORT_COLLISION', '导出目标已存在但读不出来，拒绝覆盖：' + relativePath + '（' + String((error && error.message) || error) + '）', { path: relativePath })
+  }
+  if (!head.startsWith('<!-- generated: true')) {
+    throw fail('EXPORT_COLLISION', '导出目标已存在且不是生成物，拒绝覆盖：' + relativePath + '。请把 exportMap 指到别的路径，或先人工移走该文件。', { path: relativePath })
+  }
+}
+
 function writeAtomicSync(file, content) {
   mkdirSync(dirname(file), { recursive: true })
   const temp = file + '.' + process.pid + '.' + Date.now() + '.tmp'
@@ -198,6 +218,7 @@ function applyOutboxRow(db, root, row, content) {
     // 路径守卫：outbox 里的 path 是相对项目根的，绝不接受跑出 root 的路径。
     const rel = relative(root, absolutePath)
     if (rel.startsWith('..' + sep) || isAbsolute(rel)) throw fail('INVALID', '导出路径越界：' + row.path)
+    assertExportTargetIsOurs(absolutePath, row.path)
     writeAtomicSync(absolutePath, content)
     const hash = sha256(content)
     settleOutbox(db, row.id, { status: 'done', hash })

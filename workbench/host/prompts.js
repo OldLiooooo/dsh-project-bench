@@ -116,13 +116,17 @@ export function registerPrompts(ctx, registry, bus) {
       const agent = context && context.agent
       const actor = resolveActor(deps, agent)
       // 只有「确定是本项目里已结束的会话」才注入；非项目会话、无法判定的情况一律不碰。
-      if (!actor || actor.reason !== 'session-ended') return ''
+      // 平台缺陷 #6 之后，已收工会话拿到的是 kind='ended'（只读工具可见），
+      // 兼容旧路径的 reason='session-ended' 一起认，避免升级期的两种形态各说各话。
+      const isEnded = actor && (actor.kind === 'ended' || actor.reason === 'session-ended')
+      if (!isEnded) return ''
       const name = actor.session && actor.session.name ? actor.session.name : '本会话'
       const status = actor.session && actor.session.status ? actor.session.status : 'ended'
       return [
         '## 本会话已结束（' + status + '）',
-        '「' + name + '」已经收工，项目工具面已关闭（这是设计行为，不是故障）。',
-        '不要继续执行任何指令，也不要尝试调用项目工具（会全部返回 unknown tool）。',
+        '「' + name + '」已经收工，**写**工具面已关闭（这是设计行为，不是故障）。',
+        '不要继续执行任何指令，也不要尝试写：写工具会返回 PERMISSION_DENIED。',
+        '只读仍然可用（project_status / slice_list / doc_list / doc_get / task_list / project_brief / project_recall），够你回答「交了什么、到哪了」。',
         '如果你收到新的要求：只回复一句「本会话已结束（' + status + '），无法继续执行；请让 PM 用 session_spawn_task 派新会话」，然后停止。',
         '若需要补充证据/交接，必须由 PM 派新会话，不能在本会话里补。',
       ].join('\n')

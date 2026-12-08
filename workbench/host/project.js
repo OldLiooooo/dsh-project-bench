@@ -34,7 +34,8 @@ import * as storeApi from './store.js'
 import * as docsApi from './docs.js'
 import * as exportApi from './export.js'
 import { projectError } from './registry.js'
-import { newId, nowIso, jsonText } from './util.js'
+import { newId, nowIso, jsonText, parseJson } from './util.js'
+import * as pmRotation from './pm-rotation.js'
 import { defaultExportMap, checkGateDeliverables } from './project-defaults.js'
 import { runProjectCheckers, summarizeCheckRun } from './checkers.js'
 import { replayPendingExports, outboxStatus } from './export.js'
@@ -727,44 +728,126 @@ export function replayExports(db, input = {}) {
   return { ...result, revision: db.revision() }
 }
 
-/** 绑定/切换项目 PM 会话（客户端 startSession 后登记 dshSessionId）。 */
+/**
+ * 绑定/切换项目 PM 会话（客户端 startSession 后登记 dshSessionId）。
+ *
+ * ADR-0005（PM 轮换）：这个函数是「新旧 PM 交接」的唯一入口，做四件事：
+ *   ① 把仍是 active 的旧 PM 行标 `archived`（不是 `ended`）—— 归档语义，配合 session-hooks
+ *      调 DSH 的 archiveSession 让它从侧边栏消失，杜绝「用户点进死 PM 继续聊」；
+ *   ② 保证任意时刻**恰好一个** active PM（同一事务内 compare-and-set，两个新 PM 并发绑定
+ *      时后提交的赢，不存在两个都 active）；
+ *   ③ 没有交接就**自动生成**一份确定性交接（从 DB 推导在办切片/活跃会话/待决策），
+ *      避免「换人 = 失忆」；PM 自己用 session_rotate_pm 写过的交接优先（更新鲜就用它）；
+ *   ④ 把交接写成 `session/handover` 事件 + 记进新 PM 的 context_json，供 L2 首步注入。
+ *
+ * 返回额外带 `archivedPrevious`（旧 PM 的 dshSessionId 列表，调用方据此去归档 DSH 会话）
+ * 和 `handover`（{docId, version}），不需要这两个字段的调用方可以忽略。
+ */
 export function bindPmSession(db, input = {}) {
   const dshSessionId = input.dshSessionId
   if (typeof dshSessionId !== 'string' || !dshSessionId.trim()) throw projectError('INVALID', 'dshSessionId is required')
   // 契约 §3：kind='pm' 的会话名固定为「项目办公室」（与 store.createSession 的校验一致）。
   const name = PM_SESSION_NAME
+  const ledger = { store: storeApi, docs: docsApi }
   let sessionId
+  const archivedPrevious = []
+  let handover
+
   db.tx(() => {
     const existing = db.db
       .prepare('SELECT * FROM sessions WHERE project_id = ? AND dsh_session_id = ?')
       .get(db.projectId, dshSessionId)
     const actives = db.db
-      .prepare("SELECT * FROM sessions WHERE project_id = ? AND kind = 'pm' AND status = 'active'")
+      .prepare("SELECT * FROM sessions WHERE project_id = ? AND kind = 'pm' AND status = 'active' ORDER BY started_at ASC")
       .all(db.projectId)
     const at = nowIso()
     for (const row of actives) {
       if (existing && row.id === existing.id) continue
-      db.db.prepare("UPDATE sessions SET status = 'ended', ended_at = ? WHERE id = ?").run(at, row.id)
-      db.appendEvent({ kind: 'session/end', subjectType: 'session', subjectId: row.id, payload: { name: row.name, kind: 'pm', reason: 'pm switched' } })
+      // ① 归档（不是普通结束）：'archived' 让面板/侧边栏能区分「被让位」与「正常结束」。
+      db.db.prepare("UPDATE sessions SET status = 'archived', ended_at = ? WHERE id = ?").run(at, row.id)
+      db.appendEvent({
+        kind: 'session/end',
+        subjectType: 'session',
+        subjectId: row.id,
+        actorSession: row.dsh_session_id || undefined,
+        role: row.role,
+        payload: { name: row.name, kind: 'pm', status: 'archived', reason: 'pm rotated', supersededBy: dshSessionId },
+      })
+      archivedPrevious.push({ id: row.id, name: row.name, dshSessionId: row.dsh_session_id || undefined, startedAt: row.started_at })
     }
+
+    // ③ 交接：有上一任才需要。PM 自己写过且比上一任开始时间更新 → 用它的；否则自动生成。
+    if (archivedPrevious.length > 0) {
+      const rotation = pmRotation.bumpRotation(db)
+      const previousStartedAt = archivedPrevious.reduce(function (max, row) {
+        const value = Date.parse(row.startedAt || '')
+        return Number.isFinite(value) && value > max ? value : max
+      }, 0)
+      const written = pmRotation.latestHandover(db, ledger)
+      const writtenAt = written ? Date.parse(written.updatedAt || written.createdAt || '') : NaN
+      const fresh = written && Number.isFinite(writtenAt) && writtenAt >= previousStartedAt
+      if (fresh) {
+        handover = { docId: written.docId, version: written.version, created: false, source: 'pm' }
+      } else {
+        handover = Object.assign(
+          pmRotation.writeHandover(db, ledger, {
+            fromName: archivedPrevious[0].name,
+            reason: input.reason || '旧 PM 让位，未留下书面交接 → 由项目库事实自动生成',
+            rotation: rotation,
+            authorSession: archivedPrevious[0].dshSessionId,
+          }),
+          { source: 'auto' },
+        )
+      }
+      db.appendEvent({
+        kind: 'session/handover',
+        subjectType: 'session',
+        subjectId: existing ? existing.id : undefined,
+        role: 'PM',
+        payload: {
+          from: archivedPrevious.map(function (row) { return { id: row.id, name: row.name, dshSessionId: row.dshSessionId } }),
+          to: dshSessionId,
+          handoverDocId: handover.docId,
+          handoverVersion: handover.version,
+          handoverSource: handover.source,
+          rotation: rotation,
+          reason: input.reason || undefined,
+        },
+      })
+    }
+
     if (existing) {
+      const previousContext = parseJson(existing.context_json, {})
+      const context = Object.assign({}, previousContext, { source: 'project-workbench' })
+      if (handover) {
+        context.handoverDocId = handover.docId
+        context.handoverVersion = handover.version
+      }
       db.db
-        .prepare("UPDATE sessions SET status = 'active', kind = 'pm', name = ?, started_at = ?, ended_at = NULL WHERE id = ?")
-        .run(name, at, existing.id)
+        .prepare("UPDATE sessions SET status = 'active', kind = 'pm', name = ?, started_at = ?, ended_at = NULL, failure_code = NULL, failure_detail = NULL, failure_at = NULL, context_json = ? WHERE id = ?")
+        .run(name, at, jsonText(context), existing.id)
       db.appendEvent({ kind: 'session/create', subjectType: 'session', subjectId: existing.id, payload: { name, kind: 'pm', dshSessionId, reason: 'pm rebound' } })
       sessionId = existing.id
       return
     }
     sessionId = newId('sess')
+    const context = { source: 'project-workbench' }
+    if (handover) {
+      context.handoverDocId = handover.docId
+      context.handoverVersion = handover.version
+    }
     db.db
       .prepare('INSERT INTO sessions(id, project_id, name, kind, role, slice_id, dsh_session_id, parent_session_id, provider, model, reasoning_effort, status, started_at, ended_at, handoff_id, context_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
       .run(sessionId, db.projectId, name, 'pm', 'PM', null, dshSessionId, null,
         input.provider ?? null, input.model ?? null, input.reasoningEffort ?? null,
-        'active', at, null, null, jsonText({ source: 'project-workbench' }))
-    db.appendEvent({ kind: 'session/create', subjectType: 'session', subjectId: sessionId, payload: { name, kind: 'pm', dshSessionId } })
+        'active', at, null, handover ? handover.docId : null, jsonText(context))
+    db.appendEvent({ kind: 'session/create', subjectType: 'session', subjectId: sessionId, payload: { name, kind: 'pm', dshSessionId, handoverDocId: handover ? handover.docId : undefined } })
   })
   const row = db.db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId)
-  return mapSessionRow(row)
+  return Object.assign(mapSessionRow(row), {
+    archivedPrevious: archivedPrevious,
+    handover: handover,
+  })
 }
 
 export { mapSessionRow, mapDecisionRow, overview, listStages, currentStage, pmEnsure }
