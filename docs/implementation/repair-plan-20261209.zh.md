@@ -7,6 +7,18 @@
 > - 阶段 3：F12/F13/F14 未做；F15 按计划不做
 > - 验证：单元 12 个文件 215 用例全绿；真库副本迁移演练通过（v8、22 触发器、5 唯一索引、4178 条证据不动、verifyMigration ok）
 > - 移交：L1/L2（#15/#16）留给 lumio 仓，P1（N6）属 DSH 平台
+>
+> **已知风险 / 待办（下一轮先看这里）**
+> 1. **F9 未做，且复核后建议改口径**：原计划的「按 export_outbox 动态忽略导出物」与现有注释的取舍相反 ——
+>    动态方案会把「历史导出已被清理」的路径漏掉，而 docs/ 在设计上本就是投影（正文只走 doc_write）。
+>    需要 PM 拍板：保留静态忽略（现状）还是接受动态方案的漏项。另三形态（陈旧 pattern / 删除 / 上游入事件）也未做。
+> 2. **门禁新口径会立刻影响存量项目**：lumio 那 11 个 review / 37 个 open 切片下次 gate_submit 时，
+>    如果证据里没有「命令 + 退出码 0」，会被 NO_COMMAND_EVIDENCE 拒。这是刻意 fail-closed，
+>    但要在 lumio 侧补一轮证据收集脚本，否则表现为「解冻后所有门禁突然全红」。
+> 3. **probes / e2e 的 gate_submit 调用点未跟改**（不在单测范围）：governance-e2e.mjs、
+>    gate2-real-project.mjs、live-governance-http.mjs 里传的证据不带 exitCode，跑真机探针前要先补。
+> 4. **delivery 工具没有面板入口**：目前只有模型可见工具，PM 面板还看不到交付链状态。
+> 5. check-syntax.mjs 的两条 import error 是环境依赖（live-research 缺 cookie、live-governance 清理 ENOTEMPTY），不是本次改动引入。
 
 > 复核口径：插件源码 = 本仓 `workbench/`（**HEAD 7824552 / 2026-11-29，另有 20+ 个未提交文件**）；项目事实 = lumio 活库 `~/.dsh/storages/project-workbench/8aad783e7d4011f2/project.db`（只读打开）。
 > 本文只排"改什么、按什么顺序、怎么验收"，不含排期。
