@@ -327,3 +327,66 @@ test('ADR-0005 复活曾被归档的 PM 行：必须清掉 archived 标记', (t)
   assert.equal(activePmRows(env.db).length, 1)
   assert.equal(activePmRows(env.db)[0].dsh_session_id, 'dsh-pm-1', '切回的那个是 active')
 })
+
+test('ADR-0005 §2.5 上下文压力读数：ok / warn / critical 三档，无窗口时不报警', () => {
+  pmRotation.resetPressure()
+  assert.equal(pmRotation.readPressure('nope'), null)
+  // 有 usage 但还没有模型窗口 → 无法算百分比 → ok（不误报）
+  pmRotation.noteUsage('s1', { inputTokens: 5000, cacheReadTokens: 0 })
+  let p = pmRotation.readPressure('s1')
+  assert.equal(p.tokens, 5000)
+  assert.equal(p.percent, undefined)
+  assert.equal(p.level, 'ok')
+  // 补上窗口：60% → ok
+  pmRotation.noteContextWindow('s1', 100000)
+  pmRotation.noteUsage('s1', { inputTokens: 30000, cacheReadTokens: 30000 })
+  p = pmRotation.readPressure('s1')
+  assert.equal(p.tokens, 60000)
+  assert.equal(Math.round(p.percent * 100), 60)
+  assert.equal(p.level, 'ok')
+  // 70% → warn
+  pmRotation.noteUsage('s1', { inputTokens: 10000, cacheReadTokens: 60000 })
+  assert.equal(pmRotation.readPressure('s1').level, 'warn')
+  // 85% → critical
+  pmRotation.noteUsage('s1', { inputTokens: 5000, cacheReadTokens: 80000 })
+  assert.equal(pmRotation.readPressure('s1').level, 'critical')
+  // 缓存写也计入真实上下文（不能只算 inputTokens —— 那正是 ADR-0004 踩过的坑）
+  pmRotation.resetPressure()
+  pmRotation.noteContextWindow('s2', 100000)
+  pmRotation.noteUsage('s2', { inputTokens: 100, cacheReadTokens: 0, cacheWriteTokens: 90000 })
+  assert.equal(pmRotation.readPressure('s2').tokens, 90100)
+  pmRotation.resetPressure()
+})
+
+test('ADR-0005 §2.5 面板数据：/snapshot 带上 pmPressure（session/event 观测 → 快照可见）', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  pmRotation.resetPressure()
+  t.after(() => pmRotation.resetPressure())
+  const { registerSessionHooks } = await import('../../host/session-hooks.js')
+  const { buildSnapshot } = await import('../../host/snapshot.js')
+  const listeners = {}
+  env.ctx.on = (name, handler) => { (listeners[name] = listeners[name] || []).push(handler) }
+  registerSessionHooks(env.ctx, env.registry, env.bus)
+  project.initProject(env.registry, { workspaceId: 'ws-1' })
+  const pmSession = { id: 'dsh-pm-p', header: { cwd: env.root, agentPreset: 'project-office' } }
+  listeners['session/created'][0](pmSession)
+
+  // 还没有任何 usage → snapshot.pmPressure 为 null（不显示报警，也不报错）
+  let snap = buildSnapshot(env.db, { root: env.root })
+  assert.equal(snap.pmPressure, null)
+
+  // 模拟两步：先给窗口，再给 usage
+  listeners['session/event'][0](pmSession, { type: 'request/context', data: { contextWindow: 100000 } })
+  listeners['session/event'][0](pmSession, { type: 'assistant/message', data: { usage: { inputTokens: 2000, cacheReadTokens: 70000 } } })
+  snap = buildSnapshot(env.db, { root: env.root })
+  assert.ok(snap.pmPressure, '快照必须带 pmPressure')
+  assert.equal(snap.pmPressure.tokens, 72000)
+  assert.equal(Math.round(snap.pmPressure.percent * 100), 72)
+  assert.equal(snap.pmPressure.level, 'warn', '72% 应为 warn（按钮变琥珀）')
+
+  // 非 PM 会话的 usage 不影响 PM 读数
+  const other = { id: 'dsh-task-p', header: { cwd: env.root, agentPreset: 'project-task' } }
+  listeners['session/event'][0](other, { type: 'assistant/message', data: { usage: { inputTokens: 999999 } } })
+  assert.equal(buildSnapshot(env.db, { root: env.root }).pmPressure.tokens, 72000)
+})

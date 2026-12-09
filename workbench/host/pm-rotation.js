@@ -281,4 +281,60 @@ export function bumpRotation(db) {
   return next
 }
 
+// ---------------------------------------------------------------------------
+// 上下文压力（给面板的「交接换人」按钮报警用）
+// ---------------------------------------------------------------------------
+//
+// 为什么不落库：这是**每步都会变**的观测值，写 SQLite 是纯写放大；重启后第一步就会重算。
+// 为什么不由 client 读 contextPressure 投影：那个投影 `wire.summary === false`，
+// 不在会话列表快照里，只有会话作用域的按需 wire 才有 —— 面板组件拿不到。
+// 所以 Host 在 `session/event` 里顺手记（assistant/message 带 usage，request/context 带窗口），
+// 面板从已有的 /snapshot 读，零额外请求。
+const PRESSURE_LIMIT = 64
+const pressureBySession = new Map()
+
+/** 记录一步的真实上下文占用（= 输入 + 缓存读写，不含输出）。 */
+export function noteUsage(dshSessionId, usage) {
+  if (!dshSessionId || !usage) return
+  const tokens = (Number(usage.inputTokens) || 0) + (Number(usage.cacheReadTokens) || 0) + (Number(usage.cacheWriteTokens) || 0)
+  if (tokens <= 0) return
+  const prev = pressureBySession.get(dshSessionId) || {}
+  if (prev.tokens === tokens) return
+  if (pressureBySession.size >= PRESSURE_LIMIT && !pressureBySession.has(dshSessionId)) {
+    const oldest = pressureBySession.keys().next().value
+    if (oldest !== undefined) pressureBySession.delete(oldest)
+  }
+  pressureBySession.set(dshSessionId, Object.assign({}, prev, { tokens: tokens, at: Date.now() }))
+}
+
+/** 记录模型窗口（来自 request/context 事件）。 */
+export function noteContextWindow(dshSessionId, contextWindow) {
+  const window = Number(contextWindow)
+  if (!dshSessionId || !Number.isFinite(window) || window <= 0) return
+  const prev = pressureBySession.get(dshSessionId) || {}
+  if (prev.window === window) return
+  pressureBySession.set(dshSessionId, Object.assign({}, prev, { window: window }))
+}
+
+/**
+ * 读某会话的压力读数。
+ * @returns {{tokens:number, window?:number, percent?:number, level:'ok'|'warn'|'critical', at?:number}|null}
+ */
+export function readPressure(dshSessionId, thresholds = {}) {
+  if (!dshSessionId) return null
+  const raw = pressureBySession.get(dshSessionId)
+  if (!raw || !raw.tokens) return null
+  const warn = Number.isFinite(thresholds.warn) ? thresholds.warn : 0.7
+  const critical = Number.isFinite(thresholds.critical) ? thresholds.critical : 0.85
+  const window = raw.window
+  const percent = Number.isFinite(window) && window > 0 ? raw.tokens / window : undefined
+  const level = percent === undefined ? 'ok' : percent >= critical ? 'critical' : percent >= warn ? 'warn' : 'ok'
+  return { tokens: raw.tokens, window: window, percent: percent, level: level, at: raw.at }
+}
+
+/** 测试/dispose 用。 */
+export function resetPressure() {
+  pressureBySession.clear()
+}
+
 export { newId as _newId }

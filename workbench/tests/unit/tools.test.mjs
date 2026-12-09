@@ -21,16 +21,13 @@ import { registerSessionHooks } from '../../host/session-hooks.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const EXPECTED_TOOLS = [
-  'artifact_add', 'decision_create', 'doc_export', 'doc_freeze', 'doc_unfreeze', 'doc_get', 'doc_list', 'doc_write',
-  'delivery_mark_merged', 'delivery_open',
-  'evidence_add', 'export_project', 'file_index', 'gate_submit', 'import_inbox', 'process_health', 'project_brief', 'project_reconcile',
-  'project_init', 'project_status', 'project_recall', 'scope_policy', 'session_finish_qa', 'stage_config',
-  'session_finish_task', 'session_send_task',
-  'period_roll', 'session_spawn_qa', 'session_spawn_task', 'session_task_report', 'slice_create',
-  'slice_list', 'slice_scope', 'slice_update', 'slice_verify', 'task_create', 'task_list', 'task_update',
-  // ADR-0005：PM 轮换（写交接并让位）。与两边会话协调后的最小追加。
-  'session_rotate_pm',
-  'weekly_report',
+  'artifact_add', 'criteria_list', 'criteria_run', 'criteria_wait', 'decision_create', 'delivery_mark_merged',
+  'delivery_open', 'doc_export', 'doc_freeze', 'doc_get', 'doc_list', 'doc_unfreeze', 'doc_write', 'evidence_add',
+  'export_project', 'file_index', 'gate_submit', 'import_inbox', 'period_roll', 'process_health', 'project_brief',
+  'project_init', 'project_recall', 'project_reconcile', 'project_status', 'scope_policy', 'session_finish_qa',
+  'session_finish_task', 'session_rotate_pm', 'session_send_task', 'session_spawn_qa', 'session_spawn_task',
+  'session_task_report', 'slice_create', 'slice_list', 'slice_scope', 'slice_update', 'slice_verify', 'stage_config',
+  'task_create', 'task_list', 'task_update', 'weekly_report'
 ]
 
 /**
@@ -191,7 +188,7 @@ function assertToolError(promise, code) {
   })
 }
 
-test('工具清单与契约一致（34 个：v4 的 slice_scope、v5 的 slice_verify/session_spawn_qa/period_roll/weekly_report、v6.3 的 scope_policy/session_finish_qa、v6.6 的 stage_config），且都带 JSON Schema 参数与输出声明', (t) => {
+test('工具清单与契约一致（数量以 EXPECTED_TOOLS 为准；新增工具必须同步本表与 when 过滤的可见数），且都带 JSON Schema 参数与输出声明', (t) => {
   const env = createEnv()
   t.after(() => env.dispose())
   const catalog = toolCatalog(env.ctx, env.deps)
@@ -210,7 +207,7 @@ test('工具清单与契约一致（34 个：v4 的 slice_scope、v5 的 slice_v
   }
 })
 
-test('when 过滤：PM 看 31 个、任务会话看 17 个、验收会话看 10 个、普通/子 agent 看 0 个', async (t) => {
+test('when 过滤：PM 看 37 个、任务会话看 22 个、验收会话看 13 个、普通/子 agent 看 0 个', async (t) => {
   const env = createEnv()
   t.after(() => env.dispose())
   const pm = createPm(env)
@@ -219,7 +216,7 @@ test('when 过滤：PM 看 31 个、任务会话看 17 个、验收会话看 10 
   const pmVisible = visibleToolNames(env, pm.agent)
   // ADR-0005：+session_rotate_pm → 31；v8：+delivery_open/+delivery_mark_merged → 33；
   // F12/F13：+project_reconcile/+process_health → 35
-  assert.equal(pmVisible.length, 35)
+  assert.equal(pmVisible.length, 37)
   assert.ok(pmVisible.includes('session_rotate_pm'), 'PM 应能看到 session_rotate_pm（交接并让位）')
   assert.ok(pmVisible.includes('session_spawn_task'))
   assert.ok(pmVisible.includes('project_status'))
@@ -232,7 +229,7 @@ test('when 过滤：PM 看 31 个、任务会话看 17 个、验收会话看 10 
   }
   const taskVisible = visibleToolNames(env, task.agent)
   // v8：任务会话也能登记交付链 → 17 → 19
-  assert.equal(taskVisible.length, 19)
+  assert.equal(taskVisible.length, 22)
   // v6.4（lumio P2-2）：任务会话也能导入外部产物 —— 否则 imports 表恒空，外部材料无从溯源。
   assert.ok(taskVisible.includes('import_inbox'), '任务会话应能 import_inbox（限本切片）')
   assert.ok(taskVisible.includes('doc_write'))
@@ -244,6 +241,8 @@ test('when 过滤：PM 看 31 个、任务会话看 17 个、验收会话看 10 
   const qa = createQaSession(env, slice)
   const qaVisible = visibleToolNames(env, qa.agent)
   assert.deepEqual(qaVisible.slice().sort(), [
+    // criteria_* 是判据采信（ADR-0006）给验收会话的：能跑判据、能等判据，不能改判据。
+    'criteria_list', 'criteria_run', 'criteria_wait',
     'doc_get', 'doc_list', 'evidence_add', 'project_brief', 'project_recall',
     'project_status', 'session_finish_qa', 'slice_list', 'slice_verify', 'task_list',
   ])

@@ -526,6 +526,55 @@ test('门禁驳回写 gate/reject 事件且阶段不变', async () => {
   }
 })
 
+test('ADR-0005 面板「交接换人」：POST /rotate-pm 写交接+事件，不归档（归档留给绑定）', async () => {
+  const project = newProject()
+  try {
+    project.ensure()
+    const route = registerAuthorized(project)
+    // 没有 PM 时不能交接
+    const noPm = await callApi(route, {
+      method: 'POST', url: API + '/rotate-pm', body: { root: project.root },
+    })
+    assert.equal(noPm.statusCode, 409)
+    assert.equal(noPm.json().error.code, 'NOT_FOUND')
+
+    await callApi(route, { method: 'POST', url: API + '/pm', body: { root: project.root, dshSessionId: 'dsh-pm-1' } })
+    const res = await callApi(route, {
+      method: 'POST', url: API + '/rotate-pm', body: { root: project.root, note: '下一步：过 S4 门禁。卡点：等凭据。' },
+    })
+    assert.equal(res.statusCode, 200)
+    const body = res.json()
+    assert.equal(body.ok, true)
+    assert.ok(body.handover.docId)
+    assert.equal(body.handover.version, 1)
+    assert.equal(body.pm.dshSessionId, 'dsh-pm-1')
+
+    // 交接文档已写，且含用户 note
+    const doc = project.db.db.prepare("SELECT * FROM documents WHERE logical_key = 'handoff/pm-handover'").get()
+    assert.ok(doc, '交接文档必须存在')
+    const ver = project.db.db.prepare('SELECT * FROM doc_versions WHERE document_id = ? ORDER BY version DESC LIMIT 1').get(doc.id)
+    assert.match(ver.content, /等凭据/)
+    assert.match(ver.content, /接手须知/)
+
+    // 事件留痕，来源是面板按钮
+    const ev = project.db.db.prepare("SELECT * FROM events WHERE kind = 'session/rotate'").get()
+    assert.ok(ev)
+    const payload = JSON.parse(ev.payload_json)
+    assert.equal(payload.source, 'panel-button')
+
+    // 关键：这一步**不归档**当前 PM（归档发生在 bindPmSession）
+    const actives = project.db.db.prepare("SELECT * FROM sessions WHERE kind = 'pm' AND status = 'active'").all()
+    assert.equal(actives.length, 1, '写交接阶段不能把当前 PM 拿掉，否则 wakePm 会找不到人')
+
+    // 再点一次 → 交接进 v2（只增不改）
+    const again = await callApi(route, { method: 'POST', url: API + '/rotate-pm', body: { root: project.root } })
+    assert.equal(again.statusCode, 200)
+    assert.equal(again.json().handover.version, 2)
+  } finally {
+    project.cleanup()
+  }
+})
+
 test('PM 会话绑定/切换：旧 PM 结束、新 PM 激活，重复绑定幂等', async () => {
   const project = newProject()
   try {

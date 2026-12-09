@@ -312,6 +312,15 @@ window.__ModuleLoader__.load({
 .wb-dock-summary:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
 .wb-dock-summary:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
 .wb-dock-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* ADR-0005：PM 轮换按钮。默认低调，压力到 70% 变琥珀、85% 变红 —— 用户不需要自己盯 token 数。 */
+.wb-dock-row{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+.wb-dock-rotate{display:inline-flex;align-items:center;gap:4px;flex:none;padding:2px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxs-12);cursor:pointer}
+.wb-dock-rotate:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
+.wb-dock-rotate:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
+.wb-dock-rotate:disabled{opacity:.6;cursor:progress}
+.wb-dock-rotate.is-warn{border-color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-border-l2));color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-label-secondary))}
+.wb-dock-rotate.is-critical{border-color:var(--dsw-alias-state-error-primary,var(--dsw-alias-border-l2));color:var(--dsw-alias-state-error-primary,var(--dsw-alias-label-secondary));font-weight:600}
+.wb-dock-error{font:var(--dsw-font-xxs-12);color:var(--dsw-alias-state-error-primary,inherit);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:240px}
 .wb-role-chip{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:var(--dsw-radius-xs);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxxs-strong-11);line-height:1;flex:none}
 .wb-role-chip[data-tone=pm]{border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-state-business-primary)}
 .wb-hover-project{display:flex;flex-direction:column;gap:2px;margin:2px 0}
@@ -594,6 +603,13 @@ window.__ModuleLoader__.load({
       'composer.summaryShort': '项目：{name} · 阶段 {stage} · 待决策 {decisions}',
       'composer.noEvent': '暂无事件',
       'composer.aria': '项目摘要：{text}',
+      // ADR-0005：交接换人按钮
+      'composer.rotate': '交接换人',
+      'composer.rotatePct': '上下文 {pct}% · 交接换人',
+      'composer.rotateTitle': '把当前 PM 的工作写成交接，然后归档它并开一个新 PM。新 PM 首步会读到这份交接，不会失忆；随时可以点，上下文吃紧时更该点。',
+      'composer.rotating': '交接中…',
+      'composer.rotateReason': '用户从面板点「交接换人」',
+      'composer.rotateNote': '（由用户在面板点「交接换人」触发：上一任没来得及写下一步/卡点，请以上面的自动状态为准，先用 project_status 复核再开工。）',
       'badge.aria': '项目阶段与待决策',
       'badge.stage': '阶段 {stage}',
       'badge.slice': '切片 {slice}',
@@ -942,6 +958,13 @@ window.__ModuleLoader__.load({
       'composer.summaryShort': 'Project: {name} · stage {stage} · pending {decisions}',
       'composer.noEvent': 'no events yet',
       'composer.aria': 'Project summary: {text}',
+      // ADR-0005：hand over and rotate
+      'composer.rotate': 'Hand over',
+      'composer.rotatePct': 'Context {pct}% · hand over',
+      'composer.rotateTitle': 'Write the current PM handover, archive it, and open a fresh PM. The new PM reads the handover on its first step, so nothing is lost. Safe to click anytime; do it earlier when context is tight.',
+      'composer.rotating': 'Handing over…',
+      'composer.rotateReason': 'user clicked "hand over" in the panel',
+      'composer.rotateNote': '(Triggered by the user clicking "hand over": the previous PM did not write next steps or blockers. Trust the auto-generated state above and re-check with project_status before continuing.)',
       'badge.aria': 'Project stage and pending decisions',
       'badge.stage': 'Stage {stage}',
       'badge.slice': 'Slice {slice}',
@@ -1185,6 +1208,9 @@ window.__ModuleLoader__.load({
         timeline: Array.isArray(value.timeline) ? value.timeline : [],
         sessions: Array.isArray(value.sessions) ? value.sessions : [],
         pm: value.pm && typeof value.pm === 'object' ? value.pm : null,
+        // ADR-0005：PM 上下文压力（Host 侧内存观测，重启后第一步重算）。归一化时必须显式透传，
+        // 否则「交接换人」按钮永远拿不到报警态（同 v5 progress 那次「后端算好前端看不见」的坑）。
+        pmPressure: value.pmPressure && typeof value.pmPressure === 'object' ? value.pmPressure : null,
         root: typeof value.root === 'string' ? value.root : null,
         workspaceId: typeof value.workspaceId === 'string' ? value.workspaceId : null,
         pendingDecisions: Array.isArray(value.pendingDecisions) ? value.pendingDecisions : [],
@@ -2127,6 +2153,8 @@ window.__ModuleLoader__.load({
         decision: (payload) => requestJson('/decision', { method: 'POST', body: payload }),
         replayExports: (payload) => requestJson('/exports/replay', { method: 'POST', body: payload }),
         pm: (root, dshSessionId) => requestJson('/pm', { method: 'POST', body: { root, dshSessionId } }),
+        // ADR-0005 §2.5：面板「交接换人」按钮 —— 只写交接，归档发生在新 PM 绑定时。
+        rotatePm: (payload) => requestJson('/rotate-pm', { method: 'POST', body: payload }),
       }
     }
 
@@ -2826,6 +2854,14 @@ window.__ModuleLoader__.load({
     function BackIcon() {
       return h('svg', { viewBox: '0 0 16 16', width: 13, height: 13, 'aria-hidden': 'true' },
         h('path', { d: 'M10 3 5 8l5 5', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }),
+      )
+    }
+
+    /** ADR-0005：交接换人（两个相反箭头，表示「换人接手」）。 */
+    function SwapIcon(props) {
+      const size = props && props.size ? props.size : 12
+      return h('svg', { viewBox: '0 0 16 16', width: size, height: size, 'aria-hidden': 'true' },
+        h('path', { d: 'M3 5.5h8M8.5 3 11 5.5 8.5 8M13 10.5H5M7.5 8 5 10.5 7.5 13', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' }),
       )
     }
 
@@ -4384,8 +4420,10 @@ window.__ModuleLoader__.load({
     /** PM composer dock: one-line project summary (active slices, pending decisions, latest event). */
     function PMComposerSummary(props) {
       const t = pickT(props)
-      const { hub, runtime, sessionId } = props
+      const { hub, runtime, actions, sessionId } = props
       const context = useSessionProjectContext(hub, runtime, sessionId)
+      const [busy, setBusy] = React.useState(false)
+      const [error, setError] = React.useState(null)
       if (!context.isPM) return null
       const snapshot = context.snapshot
       if (!snapshot) return null
@@ -4406,13 +4444,52 @@ window.__ModuleLoader__.load({
             stage: stageLabel(stage) || '—',
             decisions: counts.pendingDecisions,
           })
-      return h('button', {
-        type: 'button',
-        className: 'wb-dock-summary',
-        title: text,
-        'aria-label': t('composer.aria', { text }),
-        onClick: () => runtime.openPanel(),
-      }, h(ProjectIcon, { size: 13 }), h('span', { className: 'wb-dock-text' }, text))
+      // ADR-0005 §2.5：上下文压力报警。
+      // Host 每步把「真实上下文 = 输入 + 缓存读写」记在内存里，随 /snapshot 回传；
+      // 面板只负责把它变成颜色 —— 用户不用记 prompt，也不用自己盯 token 数。
+      const pressure = snapshot.pmPressure
+      const pct = pressure && Number.isFinite(pressure.percent) ? Math.round(pressure.percent * 100) : null
+      const level = pressure && typeof pressure.level === 'string' ? pressure.level : 'ok'
+      const rotateLabel = busy
+        ? t('composer.rotating')
+        : pct === null
+          ? t('composer.rotate')
+          : t('composer.rotatePct', { pct })
+      const onRotate = async function () {
+        if (busy || !actions || typeof actions.rotatePm !== 'function') return
+        setBusy(true)
+        setError(null)
+        try {
+          await actions.rotatePm({
+            root: snapshot.root,
+            workspaceId: snapshot.workspaceId,
+            note: t('composer.rotateNote'),
+            reason: t('composer.rotateReason'),
+          })
+        } catch (err) {
+          setError(String(err && err.message ? err.message : err))
+        } finally {
+          setBusy(false)
+        }
+      }
+      return h('div', { className: 'wb-dock-row' },
+        h('button', {
+          type: 'button',
+          className: 'wb-dock-summary',
+          title: text,
+          'aria-label': t('composer.aria', { text }),
+          onClick: () => runtime.openPanel(),
+        }, h(ProjectIcon, { size: 13 }), h('span', { className: 'wb-dock-text' }, text)),
+        h('button', {
+          type: 'button',
+          className: 'wb-dock-rotate' + (level === 'critical' ? ' is-critical' : level === 'warn' ? ' is-warn' : ''),
+          disabled: busy,
+          title: t('composer.rotateTitle'),
+          'aria-label': rotateLabel,
+          onClick: onRotate,
+        }, h(SwapIcon, { size: 12 }), h('span', null, rotateLabel)),
+        error ? h('span', { className: 'wb-dock-error', title: error }, error) : null,
+      )
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -4658,6 +4735,38 @@ window.__ModuleLoader__.load({
           return result
         },
         enterPM: (options) => enterProjectPM(ctx, api, hub, runtime, options),
+        /**
+         * ADR-0005：一键「交接换人」（面板按钮与 PM 会话都走这里）。
+         *
+         * 顺序是有讲究的：
+         *   ① 先写交接（服务端 /rotate-pm）—— 失败就整个中止，旧 PM 原封不动；
+         *   ② 再建新 PM 会话 —— session/created 钩子会在这一步绑定并**归档旧 PM**；
+         *   ③ POST /pm 幂等补齐（钩子可能没跑，或跑得比这里晚）；
+         *   ④ 刷新快照并打开新会话。
+         * ②③ 之后再归档，所以「写交接失败」不会留下没有 PM 的空窗。
+         */
+        rotatePm: async (options) => {
+          const settings = options || {}
+          const root = settings.root
+          const workspaceId = settings.workspaceId
+          if (typeof root !== 'string' || root === '') throw new Error('rotatePm: 缺少项目 root')
+          if (typeof workspaceId !== 'string' || workspaceId === '') throw new Error('rotatePm: 缺少 workspaceId')
+          const handover = await api.rotatePm({
+            root,
+            note: settings.note,
+            reason: settings.reason,
+          })
+          const sessionId = await runtime.createPMSession(workspaceId)
+          let bindError = null
+          try {
+            await api.pm(root, sessionId)
+          } catch (error) {
+            bindError = error
+          }
+          hub.refreshSnapshot(root, true)
+          runtime.openSession(sessionId)
+          return { handover, sessionId, bindError }
+        },
         submitDecision: async (payload) => {
           const result = await api.decision(payload)
           if (payload && payload.root) hub.refreshSnapshot(payload.root, true)

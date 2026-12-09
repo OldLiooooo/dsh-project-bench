@@ -165,6 +165,8 @@ export function mapEvidence(row) {
     command: row.command ?? undefined,
     exitCode: row.exit_code === null || row.exit_code === undefined ? undefined : Number(row.exit_code),
     mergeSha: row.merge_sha ?? undefined,
+    source: row.source || undefined,
+    headSha: row.head_sha || undefined,
     createdAt: row.created_at,
     resultSummary: row.result_summary,
     createdBy: row.created_by ?? undefined,
@@ -939,6 +941,10 @@ export function addEvidence(db, input = {}) {
       .run(id, projectId, sliceId, input.taskId ?? null, kind, input.uri ?? null, input.contentHash ?? null,
         input.command ?? null, exitCode, input.mergeSha ?? null,
         input.resultSummary === undefined ? '' : String(input.resultSummary), input.createdBy ?? null, at)
+    if (input.source || input.headSha) {
+      db.db.prepare('UPDATE evidence SET source = ?, head_sha = ? WHERE id = ?').run(input.source || null, input.headSha || null, id)
+    }
+    // v9：source=executor 表示退出码来自 Host 真实执行（ADR-0006）；其余一律是 claims。
     db.appendEvent({
       kind: 'evidence/add',
       sliceId: sliceId || undefined,

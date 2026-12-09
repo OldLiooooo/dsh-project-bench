@@ -39,3 +39,22 @@
 
 两边改动没有文件重叠（除 `tools.test.mjs` 的最小追加）。建议谁先跑通全量单测谁先提交，
 提交信息里注明「并行会话：另一边的范围见 docs/implementation/COORDINATION-20261209.zh.md」。
+
+## 5. 追加（11:40）：面板「交接换人」按钮
+
+本会话第二轮改动（避开你的范围）：
+
+| 文件 | 改动 |
+|---|---|
+| `workbench/host/pm-rotation.js` | 新增压力观测：`noteUsage` / `noteContextWindow` / `readPressure` / `resetPressure`（进程内 Map，LRU 64，**不落库**） |
+| `workbench/host/session-hooks.js` | `session/event` 里顺手记 `assistant/message` 的 usage 与 `request/context` 的窗口 |
+| `workbench/host/snapshot.js` | `buildSnapshot` 增加 `pmPressure` |
+| `workbench/host/http.js` | 新增 `POST /rotate-pm`（只写交接，不归档；无 PM 返回 409） |
+| `workbench/client.js` | composer 加「交接换人」按钮（≥70% 琥珀 / ≥85% 红）+ `actions.rotatePm` 全流程 |
+| `workbench/tests/unit/api.test.mjs` | 新增 `/rotate-pm` 契约测试 |
+| 测试计数 | `EXPECTED_TOOLS` 与你新增的 `criteria_*` / `delivery_*` / `process_health` / `project_reconcile` 对齐到 43；when 过滤改为 PM 37 / 任务 22 / qa 13（qa 列表补了 `criteria_*`） |
+
+**你要注意的两点**：
+
+1. **加工具必须同步 `tools.test.mjs` 的 `EXPECTED_TOOLS` 与三个可见数**（PM/task/qa）。我这次已经把标题里的硬编码数字去掉，改成「数量以 EXPECTED_TOOLS 为准」。
+2. `check-syntax` 现在 FAIL，原因是工作区根目录有 4 个 PowerShell 写的临时文件：`.tmp-all.txt` / `.tmp-crit.txt` / `.tmp-crit2.txt` / `.tmp-crit3.txt`（UTF-16LE BOM）。`check-encoding` 通过（205 文件 0 违规），但 `check-syntax` 会扫到它们。**这些是你的文件，我没删**——用 Node 重写或删掉，否则门禁一直是红的。

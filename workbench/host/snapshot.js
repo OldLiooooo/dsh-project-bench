@@ -16,6 +16,7 @@ import {
   getDocVersion,
   listDocVersions,
 } from './docs.js'
+import { readPressure } from './pm-rotation.js'
 
 const TREE_NODE_LIMIT = 200
 const TREE_TIMELINE_LIMIT = 8
@@ -373,6 +374,12 @@ export function buildSnapshot(db, options = {}) {
     sliceTitle: decision.sliceId ? (slices.get(decision.sliceId)?.title ?? null) : null,
   }))
   const ov = overview(db, root)
+  // ADR-0005 §2.5：PM 的上下文压力（内存观测值，重启后第一步重算）。
+  // 面板用它在 composer 上把「交接换人」按钮点亮成警告色 —— 用户不需要自己盯 token 数。
+  const pmRow = pmEnsure(db) ?? null
+  const pmPressure = pmRow && pmRow.dshSessionId ? (() => {
+    try { return readPressure(pmRow.dshSessionId) } catch (error) { return null }
+  })() : null
   return {
     initialized: true,
     revision: db.revision(),
@@ -382,7 +389,8 @@ export function buildSnapshot(db, options = {}) {
     tree: treeResult.groups,
     truncated: treeResult.truncated,
     sessions,
-    pm: pmEnsure(db) ?? null,
+    pm: pmRow,
+    pmPressure: pmPressure,
     pendingDecisions,
     recentTimeline: db.listEvents({ limit: timelineLimit }),
   }

@@ -2,16 +2,19 @@
 // 安全：每个 handler 第一行先过 ctx.connection.requestRejection(req)（Host/Origin 围栏 + 登录 cookie），
 // 未认证一律 401/403；POST 只接受人的面板操作（初始化/决策拍板/PM 绑定），agent 没有写入口。
 import { projectError } from './registry.js'
-import { initProject, resolveDecisionAction, bindPmSession, replayExports } from './project.js'
+import { initProject, resolveDecisionAction, bindPmSession, replayExports, pmEnsure } from './project.js'
 import { resolveIdentity, listIdentities } from './identity.js'
 import { buildSnapshot, sliceDetail, docPreview, timelinePage } from './snapshot.js'
+import { writeHandover, rotationCounter } from './pm-rotation.js'
+import * as storeApi from './store.js'
+import * as docsApi from './docs.js'
 
 export const API_PREFIX = '/project-workbench/api'
 export const HEARTBEAT_MS = 25000
 const MAX_BODY_BYTES = 64 * 1024
 
 const GET_ROUTES = new Set(['/', '/projects', '/snapshot', '/slice', '/doc', '/timeline', '/events', '/identities'])
-const POST_ROUTES = new Set(['/init', '/decision', '/pm', '/exports/replay'])
+const POST_ROUTES = new Set(['/init', '/decision', '/pm', '/rotate-pm', '/exports/replay'])
 
 const STATUS_BY_CODE = {
   INVALID: 400,
@@ -550,6 +553,54 @@ export function createApi(ctx, registry, bus) {
         const revision = db.revision()
         emitChange(workspace.root, revision)
         sendJson(res, 200, { ok: true, root: workspace.root, workspaceId: workspace.workspaceId, session, revision })
+        return
+      }
+      case '/rotate-pm': {
+        // ADR-0005 §2.5：面板「交接换人」按钮的服务端一半。
+        //
+        // 只做一件事：**把交接写好**（当前状态由项目库确定性推导，note 是用户可选的一句话）。
+        // 故意**不**在这里归档当前 PM —— 归档发生在新 PM 绑定时（bindPmSession），
+        // 这样「写交接」和「换人」之间失败也不会留下「没有 PM」的空窗（wakePm 会找不到人）。
+        // 客户端的顺序是：POST /rotate-pm → 建新会话 → POST /pm（此时才归档）→ 打开新会话。
+        const db = registry.open(workspace.root)
+        if (!db) throw projectError('NOT_INITIALIZED', 'project is not initialized: ' + workspace.root, 409)
+        const pm = pmEnsure(db)
+        if (!pm) throw projectError('NOT_FOUND', '这个项目还没有 PM 会话，无法交接', 409)
+        let result
+        db.tx(() => {
+          result = writeHandover(db, { store: storeApi, docs: docsApi }, {
+            text: typeof body.note === 'string' ? body.note : '',
+            reason: typeof body.reason === 'string' && body.reason.trim()
+              ? body.reason.trim()
+              : '用户从面板点「交接换人」',
+            fromName: pm.name,
+            rotation: rotationCounter(db) + 1,
+            authorSession: pm.dshSessionId,
+          })
+          db.appendEvent({
+            kind: 'session/rotate',
+            subjectType: 'session',
+            subjectId: pm.id,
+            actorSession: pm.dshSessionId,
+            role: 'PM',
+            payload: {
+              handoverDocId: result.docId,
+              handoverVersion: result.version,
+              source: 'panel-button',
+              noteChars: typeof body.note === 'string' ? body.note.length : 0,
+            },
+          })
+        })
+        const revision = db.revision()
+        emitChange(workspace.root, revision)
+        sendJson(res, 200, {
+          ok: true,
+          root: workspace.root,
+          workspaceId: workspace.workspaceId,
+          handover: { docId: result.docId, version: result.version, created: result.created },
+          pm: { id: pm.id, dshSessionId: pm.dshSessionId },
+          revision,
+        })
         return
       }
       default:

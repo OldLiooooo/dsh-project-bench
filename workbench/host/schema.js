@@ -10,7 +10,7 @@
 //   v7  会话存活心跳（平台缺陷 P0-2 / P2-10）：sessions.last_seen_at
 //   v8  判据采信与交付唯一性（#12 / A1 / A4 / A6）：evidence.exit_code + merge_sha、
 //       slice_signatures（verified 后仍可追加签字）、deliveries（每切片一条 open 交付链）
-export const SCHEMA_VERSION = 8
+export const SCHEMA_VERSION = 9
 
 const STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
@@ -67,7 +67,12 @@ const STATEMENTS = [
   "CREATE INDEX IF NOT EXISTS ix_signatures_slice ON slice_signatures(project_id, slice_id, signed_at)",
   // v8：交付尝试。一个��切片同时只能有一条 open 链（A4）。插件只存引用，不接管 git（R2）。
   "CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slice_id TEXT NOT NULL, branch TEXT, pr_ref TEXT, head_sha TEXT, merge_sha TEXT, state TEXT NOT NULL DEFAULT 'open', opened_by TEXT, opened_at TEXT NOT NULL, merged_at TEXT, last_error TEXT)",
-  "CREATE INDEX IF NOT EXISTS ix_deliveries_slice ON deliveries(project_id, slice_id, state)"
+  "CREATE INDEX IF NOT EXISTS ix_deliveries_slice ON deliveries(project_id, slice_id, state)",
+  // v9：判据执行（ADR-0006 D1）。一条 run 一行：argv / head / 退出码 / 耗时 / 输出 hash 都在这里，
+  // evidence 是它的读数投影（uri = criteria/<runId>）；run 有生命周期（running -> ok/failed/timeout/error），
+  // evidence 是一次性事实；混在一张表里会让「跑到一半」没有载体。
+  "CREATE TABLE IF NOT EXISTS criteria_runs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, criteria_name TEXT NOT NULL, argv_json TEXT NOT NULL, cwd TEXT, head_sha TEXT, exit_code INTEGER, duration_ms INTEGER, output_hash TEXT, output_tail TEXT, state TEXT NOT NULL DEFAULT 'running', evidence_id TEXT, session_id TEXT, slice_id TEXT, task_id TEXT, started_at TEXT NOT NULL, ended_at TEXT)",
+  "CREATE INDEX IF NOT EXISTS ix_criteria_runs_project ON criteria_runs(project_id, started_at DESC)"
 ]
 
 export const DDL = STATEMENTS.join(';\n') + ';'
@@ -122,6 +127,11 @@ export function migrate(db, at = new Date().toISOString()) {
     // v7 -> v8：判据采信（A1）与交付唯一性（A4/A6）。
     migrateV8(db)
     db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(8, at)
+  }
+  if (current < 9) {
+    // v8 -> v9：判据执行（ADR-0006 D1）：evidence.source / head_sha + criteria_runs。
+    migrateV9(db)
+    db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(9, at)
   }
   if (current < SCHEMA_VERSION) {
     db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(SCHEMA_VERSION, at)
@@ -382,6 +392,15 @@ export function migrateV8(db) {
   } else {
     summary.commandEvidenceSince = String(existing.value)
   }
+  return summary
+}
+
+export function migrateV9(db) {
+  const summary = { addedColumns: [] }
+  const columns = db.prepare('PRAGMA table_info(evidence)').all().map((row) => String(row.name))
+  const add = (name, ddl) => { if (columns.includes(name)) return; db.exec('ALTER TABLE evidence ADD COLUMN ' + ddl); summary.addedColumns.push('evidence.' + name) }
+  add('source', 'source TEXT')
+  add('head_sha', 'head_sha TEXT')
   return summary
 }
 

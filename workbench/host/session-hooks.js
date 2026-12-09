@@ -14,7 +14,7 @@ import {
 import {
   markSessionStartInjection, noteStep, pendingFullInjection, consumeFullInjection, forgetSessionInjection,
 } from './context.js'
-import { archiveDshSession } from './pm-rotation.js'
+import { archiveDshSession, noteUsage, noteContextWindow } from './pm-rotation.js'
 
 const PROJECT_PRESETS = ['project-office', 'project-task', 'project-qa']
 
@@ -272,6 +272,17 @@ export function registerSessionHooks(ctx, registry, bus) {
     try {
       if (!isProjectPreset(ctx, session)) return
       if (!event || typeof event.type !== 'string') return
+      // 上下文压力观测（ADR-0005 §2.5）：只记内存，不写库。
+      // assistant/message 带 usage（真实上下文 = 输入 + 缓存读写）；request/context 带模型窗口。
+      // 面板的「交接换人」按钮就靠这两个数报警，见 snapshot.buildSnapshot 的 pmPressure。
+      if (event.type === 'assistant/message') {
+        noteUsage(session.id, event.data && event.data.usage)
+        return
+      }
+      if (event.type === 'request/context') {
+        noteContextWindow(session.id, event.data && event.data.contextWindow)
+        return
+      }
       // ADR-0004 §2.3：压缩后把 L1/L2 的注入标记置回「首步」。
       //
       // 为什么必须有这条：pendingFullInjection 是进程内状态，首步消费一次后就一直是 false，

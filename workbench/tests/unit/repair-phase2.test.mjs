@@ -46,7 +46,7 @@ function toolOf(fx, name) {
 test('v8 迁移：新列/新表/新守卫到位，且幂等', function () {
   const fx = env()
   try {
-    assert.equal(SCHEMA_VERSION, 8)
+    assert.equal(SCHEMA_VERSION, 9)
     const evidenceCols = fx.db.db.prepare('PRAGMA table_info(evidence)').all().map((row) => String(row.name))
     assert.ok(evidenceCols.includes('exit_code'), 'evidence.exit_code 必须存在')
     assert.ok(evidenceCols.includes('merge_sha'), 'evidence.merge_sha 必须存在')

@@ -98,16 +98,43 @@ session_rotate_pm({ handoff, reason? })
 
 **不创建新会话**（Host 做不到，见 §1.2），语义是「交接并让位」。
 
-### 2.5 可发现性：三处提示
+### 2.5 可发现性：三处提示 + 一个按钮
 
 | 位置 | 内容 | 预算 |
 |---|---|---|
 | L0（每步，PM 专属） | 「轮换：上下文吃紧或要换模型时，用 session_rotate_pm(handoff) 交接让位——旧 PM 自动归档，新 PM 首步读交接。」 | ~60 token（L0 实测 188/400，有余量） |
 | persona（system 头） | 【轮换】段：不要硬撑到压缩后失忆；交接必须写下一步/卡点/用户指令 | 不进 2k 预算 |
 | L2（新 PM 首步） | 交接正文置顶，出现交接时**让出「最近事件」预算** | ≤700 字符（`HANDOVER_PREVIEW_MAX`） |
+| **PM 会话输入框下方按钮** | 「交接换人」；上下文 ≥70% 变琥珀、≥85% 变红并显示百分比 | — |
 
 **为什么必须进 L0**：lumio 实测里 PM 在上下文快满时的反应是「赶工派活」
 （推理里连续 8 次 *"My context is nearly exhausted"*），而不是交接。它不会主动想起「我可以换人」。
+
+#### 2.5.1 面板按钮（用户不需要记 prompt）
+
+用户的原话是「我记不住 prompt」。所以把轮换做成**一键**：
+
+```
+点击「交接换人」
+  → ① POST /rotate-pm           写交接（当前状态由项目库推导 + 一句说明），**不归档**
+  → ② runtime.createPMSession   建新 PM 会话 —— session/created 钩子在这一步绑定并归档旧 PM
+  → ③ POST /pm                  幂等补齐绑定（钩子可能晚于这里）
+  → ④ openSession(新会话)        界面直接切过去
+```
+
+**为什么 ① 不归档**：如果「写交接」和「建新会话」之间失败，当前 PM 必须还在——
+否则 `wakePm` 找不到人，任务会话的回执全部投递失败。归档只发生在 ②（`bindPmSession`）。
+
+**压力怎么来的**（`pm-rotation.js` 的内存观测 + `snapshot.buildSnapshot` 回传）：
+
+| 事实 | 来源 | 为什么这样拿 |
+|---|---|---|
+| 真实上下文 tokens | `session/event` 的 `assistant/message.data.usage`：`inputTokens + cacheReadTokens + cacheWriteTokens` | 只算 `inputTokens` 会小两个数量级（ADR-0004 踩过：中位数从 600 变成 44 万） |
+| 模型窗口 | `session/event` 的 `request/context.data.contextWindow` | 每个 provider 不同，不能写死 |
+| 不落库 | 进程内 `Map`，LRU 64 | 每步都变的值写 SQLite 是纯写放大；重启后第一步就重算 |
+| 不走 client 投影 | `contextPressure` 投影是 `wire.summary === false`，不在会话列表快照里 | 面板组件拿不到，只能由 Host 算好随 `/snapshot` 给 |
+
+没有窗口时**不报警**（`percent` 为 undefined → level `ok`）：宁可少报，不要拿一个猜的百分比吓人。
 
 ## 3. 备选与取舍
 
@@ -155,6 +182,7 @@ session_rotate_pm({ handoff, reason? })
    - `archiveDshSession`：无服务/未知会话降级不抛；`ACTIVE` 错误带 `stopActivity` 重试一次；
    - **端到端**：`session/created` 触发后真的调了 `archiveSession(上一任)`，且新 PM 首步 L2 含交接；
    - **复活**：用户切回一条曾被归档的 PM 行时，`context_json.archived` / `supersededBy` 必须被清掉（否则面板会把它当已归档），同时它会把当前 PM 让位——任意时刻仍只有一个 active。
+1b. **面板按钮（已完成）**：`POST /rotate-pm` 写交接 + `session/rotate` 事件（`source: panel-button`）、**不归档**；无 PM 时 409；同一交接文档再点一次进 v2（只增不改）。压力读数：`ok/warn/critical` 三档、无窗口不报警、缓存写计入真实上下文；`/snapshot` 带 `pmPressure`，且非 PM 会话的 usage 不污染 PM 读数。
 2. **真机（未做，需重启后）**：在 lumio 调 `session_rotate_pm` → 面板点「进入 PM 对话」→ 断言
    (a) 旧会话从侧边栏消失；(b) 新 PM 首步 L2 含「PM 交接」与交接正文；
    (c) DM 里 `SELECT COUNT(*) FROM sessions WHERE kind='pm' AND status='active'` = 1。
