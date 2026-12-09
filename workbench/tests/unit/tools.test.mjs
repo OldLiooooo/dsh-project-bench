@@ -13,7 +13,7 @@ import * as store from '../../host/store.js'
 import * as leases from '../../host/leases.js'
 import { registerTools, createToolDeps, toolCatalog } from '../../host/tools/index.js'
 import {
-  scanDestructiveGit, decideDestructiveCommand, resetOwnedWorktreesForTests, GUARD_EVENT_KIND,
+  scanDestructiveGit, decideDestructiveCommand, isQaLikeActor, resetOwnedWorktreesForTests, GUARD_EVENT_KIND,
 } from '../../host/tools/command-guard.js'
 import {
   compileContext, markSessionStartInjection, pendingFullInjection, noteStep,
@@ -2128,9 +2128,9 @@ test('ADR-0004 §2.2 PM 越界工具在执行前被拒（tools/pre-execute deny�
 
 // ---------------------------------------------------------------------------
 // 平台缺陷：QA 只读会话过宽 git worktree remove（2026-12-09）
-// 验收：G1 所有项目会话留痕；G2 QA/调研只拦「目标不唯一」与「非本会话归属」的清理。
+// 验收：G1 所有项目会话留痕；G2 QA/调研/测试只拦「目标不唯一」与「非本会话归属」的清理。
 // ---------------------------------------------------------------------------
-test('平台缺陷：破坏性 git 命令 —— G1 全量审计留痕、G2 QA/调研拦住过宽/非归属清理', async (t) => {
+test('平台缺陷：破坏性 git 命令 —— G1 全量审计留痕、G2 QA/调研/测试拦住过宽/非归属清理', async (t) => {
   const env = createEnv()
   t.after(() => env.dispose())
   resetOwnedWorktreesForTests()
@@ -2233,6 +2233,46 @@ test('平台缺陷：破坏性 git 命令 —— G1 全量审计留痕、G2 QA/�
   assert.equal(auditRows()[0].payload.decision, 'allow')
   assert.equal(auditRows()[0].payload.roleKind, 'task')
 
+  // 6b) 角色矩阵（G2 口径回归）：kind='task' + role='测试' 的验收会话此前只落 G1、不被拦
+  //     （2026-12-09 事故复查时库里有 14 个这种会话，全在护栏外）。新口径下它与
+  //     kind='qa' / role='调研' 一样受保护，实现角色（码农/发布）仍只留痕、不拦。
+  const roleMatrix = [
+    { label: 'kind=qa/role=测试', kind: 'qa', role: '测试', preset: 'project-qa', dshSessionId: 'dsh-matrix-qa', name: '验收-matrix-role-回归', deny: true },
+    { label: 'kind=task/role=调研', kind: 'task', role: '调研', preset: 'project-task', dshSessionId: 'dsh-matrix-research', name: '调研-matrix-role-取证', deny: true },
+    { label: 'kind=task/role=测试', kind: 'task', role: '测试', preset: 'project-task', dshSessionId: 'dsh-matrix-task-qa', name: '测试-matrix-role-回归', deny: true },
+    { label: 'kind=task/role=码农', kind: 'task', role: '码农', preset: 'project-task', dshSessionId: 'dsh-matrix-coder', name: '码农-matrix-role-实现', deny: false },
+    { label: 'kind=task/role=发布', kind: 'task', role: '发布', preset: 'project-task', dshSessionId: 'dsh-matrix-release', name: '发布-matrix-role-发布', deny: false },
+  ]
+  const matrixSlice = createSlice(env, 'matrix-role')
+  for (const item of roleMatrix) {
+    store.createSession(env.db, {
+      name: item.name, kind: item.kind, role: item.role, sliceId: matrixSlice.id, dshSessionId: item.dshSessionId,
+    })
+    const matrixBefore = auditRows().length
+    const matrixAgent = agentFor(item.dshSessionId, env.root, item.preset)
+    const matrixDecision = await commandGuard({ name: 'pwsh', agent: matrixAgent, arguments: { command: incident } }, next)
+    assert.equal(matrixDecision.kind, item.deny ? 'deny' : 'allow', item.label + '：过宽清理的裁决')
+    const matrixRows = auditRows()
+    assert.equal(matrixRows.length, matrixBefore + 1, item.label + '：G1 必须留痕')
+    assert.equal(matrixRows[0].payload.decision, item.deny ? 'deny' : 'allow', item.label + '：审计裁决与返回值一致')
+    assert.equal(matrixRows[0].payload.roleKind, item.kind, item.label + '：审计要能分辨会话种类')
+    assert.equal(matrixRows[0].payload.role, item.role, item.label + '：审计要能分辨角色')
+  }
+
+  // 6c) 同一个 task/测试 会话：他人的字面单路径仍拒，自己 add 过的字面单路径放行
+  //     （新口径只扩角色范围，不改「单路径可自清、批量必拒」的既有语义）。
+  const taskQaAgent = agentFor('dsh-matrix-task-qa', env.root, 'project-task')
+  const foreignLiteral = "git worktree remove --force '.tmp/qa-scenario-164046'"
+  const taskQaDenied = await commandGuard({ name: 'pwsh', agent: taskQaAgent, arguments: { command: foreignLiteral } }, next)
+  assert.equal(taskQaDenied.kind, 'deny', 'task/测试 清理他人的字面单路径必须被拒')
+  assert.match(taskQaDenied.reason, /只能清理本会话自己的工作树/)
+  await commandGuard({
+    name: 'pwsh', agent: taskQaAgent, arguments: { command: "git worktree add '.tmp/matrix-task-qa-self' HEAD" },
+  }, next)
+  assert.equal(await commandGuard({
+    name: 'pwsh', agent: taskQaAgent, arguments: { command: "git worktree remove --force '.tmp/matrix-task-qa-self'" },
+  }, next), nextResult, 'task/测试 必须能清自己的字面单路径树')
+
   // 7) 正常验收命令不得误杀、也不产生审计噪音。
   const before = auditRows().length
   for (const command of [
@@ -2265,4 +2305,34 @@ test('平台缺陷：破坏性 git 命令 —— G1 全量审计留痕、G2 QA/�
   assert.deepEqual(decideDestructiveCommand({ kind: 'task', role: '码农' }, multiple, env.root), { deny: false })
   assert.equal(decideDestructiveCommand({ kind: 'qa', role: '测试' }, multiple, env.root).deny, true)
   assert.equal(decideDestructiveCommand({ kind: 'task', role: '调研' }, multiple, env.root).deny, true)
+  assert.equal(decideDestructiveCommand({ kind: 'task', role: '测试' }, multiple, env.root).deny, true)
+
+  // 9b) 角色矩阵钉在纯函数上：G2 的唯一开关是 isQaLikeActor，只测 deny 路径容易漏掉
+  //     「谁被当成 QA」被改坏而没人发现（本次缺陷就是漏了 role='测试' 这一格）。
+  for (const item of [
+    { label: 'kind=qa/role=测试', actor: { kind: 'qa', role: '测试' }, deny: true },
+    { label: 'kind=task/role=调研', actor: { kind: 'task', role: '调研' }, deny: true },
+    { label: 'kind=task/role=测试', actor: { kind: 'task', role: '测试' }, deny: true },
+    { label: 'kind=task/role=码农', actor: { kind: 'task', role: '码农' }, deny: false },
+    { label: 'kind=task/role=发布', actor: { kind: 'task', role: '发布' }, deny: false },
+    { label: 'kind=pm/role=PM', actor: { kind: 'pm', role: 'PM' }, deny: false },
+    { label: '空 actor', actor: undefined, deny: false },
+  ]) {
+    assert.equal(isQaLikeActor(item.actor), item.deny, item.label + '：isQaLikeActor 口径')
+    assert.equal(decideDestructiveCommand(item.actor, multiple, env.root).deny, item.deny, item.label + '：过宽清理裁决')
+  }
+
+  // 9c) 负向：字面单路径 vs 变量/通配 的差异必须保持原样（新口径只扩角色，不改 G2 语义）。
+  assert.equal(decideDestructiveCommand({ kind: 'task', role: '测试' }, single, env.root).deny, true, '他人的字面单路径仍拒')
+  const selfTree = resolve(env.root, '.tmp', 'qa-self')
+  const selfLiteral = scanDestructiveGit('git worktree remove --force "' + selfTree + '"')
+  assert.equal(selfLiteral[0].dynamic, false, '自己的字面单路径不是「目标不唯一」')
+  assert.equal(decideDestructiveCommand({ kind: 'task', role: '测试', cwd: selfTree }, selfLiteral, env.root).deny, false, '自己的字面单路径可清')
+  const wildcard = scanDestructiveGit('git worktree remove --force ".tmp/qa-*"')
+  assert.equal(wildcard[0].dynamic, true, '通配目标必须判为不唯一')
+  assert.equal(decideDestructiveCommand({ kind: 'task', role: '测试' }, wildcard, env.root).deny, true)
+  const variable = scanDestructiveGit('git worktree remove --force "$dir"')
+  assert.equal(variable[0].dynamic, true, '变量目标必须判为不唯一')
+  assert.equal(decideDestructiveCommand({ kind: 'task', role: '测试' }, variable, env.root).deny, true)
+  assert.equal(decideDestructiveCommand({ kind: 'task', role: '码农' }, wildcard, env.root).deny, false, '码农不受 G2 约束')
 })

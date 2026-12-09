@@ -146,12 +146,16 @@ export function scanDestructiveGit(commandText) {
 }
 
 /**
- * QA/调研角色判定。QA 的 kind 就是 'qa'（会话表 role 是「测试」）；
- * 调研是只读角色 task（role === '调研'）。码农/发布等实现角色不在此列。
+ * QA/调研/测试角色判定（G2 的适用口径）。三类都属于「只读验收/调研」：
+ * - QA 会话：kind === 'qa'（会话表 role 是「测试」）；
+ * - 登记成 task 的验收会话：kind === 'task' + role === '测试'（2026-12-09 事故复查发现
+ *   库里有 14 个这种会话；旧口径只认 kind === 'qa'，它们整批落在 G2 护栏外）；
+ * - 调研：只读角色 task，role === '调研'。
+ * 码农/发布等实现角色不在此列（它们要能清自己的树，不能被误杀）。
  */
 export function isQaLikeActor(actor) {
   if (!actor) return false
-  return actor.kind === 'qa' || actor.role === '调研'
+  return actor.kind === 'qa' || actor.role === '调研' || actor.role === '测试'
 }
 
 /**
@@ -176,7 +180,7 @@ export function worktreeOwnership(actor, baseDir, rawTarget) {
 }
 
 /**
- * 裁决（纯函数，便于单测）。只有 findings 非空且 actor 是 QA/调研时才可能 deny。
+ * 裁决（纯函数，便于单测）。只有 findings 非空且 actor 是 QA/调研/测试时才可能 deny。
  * @param {object} actor
  * @param {object[]} findings scanDestructiveGit 的结果
  * @param {string|undefined} baseDir
@@ -191,7 +195,7 @@ export function decideDestructiveCommand(actor, findings, baseDir) {
       if (finding.dynamic) {
         return {
           deny: true,
-          reason: 'QA/调研 角色不能执行「目标不唯一」的 worktree 清理：这条命令用枚举/循环/通配/变量拼出目标'
+          reason: 'QA/调研/测试 角色不能执行「目标不唯一」的 worktree 清理：这条命令用枚举/循环/通配/变量拼出目标'
             + '（Get-ChildItem / foreach / ForEach-Object / $_. / * 之类），平台无法在执行前确认这些树属于本会话。'
             + '2026-12-09 的事故正是这样真删了 15 条 worktree，其中 12 条属于别的会话。'
             + '正确做法：一次只清一棵，路径写全，并先 `git worktree list --porcelain` 核对归属；'
@@ -202,7 +206,7 @@ export function decideDestructiveCommand(actor, findings, baseDir) {
       if (!target) {
         return {
           deny: true,
-          reason: 'QA/调研 角色的 worktree 清理没有可静态确认的目标路径。'
+          reason: 'QA/调研/测试 角色的 worktree 清理没有可静态确认的目标路径。'
             + '请一次只清一棵，并把路径写全：`git worktree remove <字面路径>`；批量/他人目录报 PM。',
         }
       }
@@ -210,7 +214,7 @@ export function decideDestructiveCommand(actor, findings, baseDir) {
       if (!ownership.owned) {
         return {
           deny: true,
-          reason: 'QA/调研 角色只能清理本会话自己的工作树：' + target + ' 既不等于本会话 cwd，'
+          reason: 'QA/调研/测试 角色只能清理本会话自己的工作树：' + target + ' 既不等于本会话 cwd，'
             + '也不是本会话 `git worktree add` 创建或带本会话 id 的树。'
             + '先 `git worktree list --porcelain` 核对归属；要清理别的会话的树 → 用 session_task_report 报 PM。',
         }
@@ -220,14 +224,14 @@ export function decideDestructiveCommand(actor, findings, baseDir) {
     if (finding.op === 'worktree-prune') {
       return {
         deny: true,
-        reason: 'QA/调研 角色不得执行 `git worktree prune`：它会一次性摘掉所有失效 worktree 的注册信息，'
+        reason: 'QA/调研/测试 角色不得执行 `git worktree prune`：它会一次性摘掉所有失效 worktree 的注册信息，'
           + '无法限定到单棵。要清理自己的树请用 `git worktree remove <字面路径>`；'
           + '批量/归属不明的问题用 session_task_report 报 PM。',
       }
     }
     return {
       deny: true,
-      reason: 'QA/调研 角色不得执行破坏性 git 命令 `' + (OP_LABELS[finding.op] || finding.op) + '`：'
+      reason: 'QA/调研/测试 角色不得执行破坏性 git 命令 `' + (OP_LABELS[finding.op] || finding.op) + '`：'
         + '验收/调研会话不改工作树、分支或远端历史。'
         + '确需执行 → 用 session_task_report 报 PM，由实现/发布会话处理。',
     }
