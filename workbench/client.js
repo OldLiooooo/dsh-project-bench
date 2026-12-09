@@ -3633,8 +3633,11 @@ window.__ModuleLoader__.load({
     }
 
     function OverviewTab(props) {
+      // actions 是必须的：概览页底部的 NotesCard（项目指令卡片）要它写 saveNote。
+      // 2026-12-09 白屏事故：这里漏了 actions，而下面 h(NotesCard, { …, actions }) 用了裸变量 ——
+      // 概览是默认 tab，于是面板一打开就 ReferenceError，整个 main 槽位被吞成白屏。
       const {
-        t, runtime, norm, treeData, maps, selected, setSelected, setTab, project, root, lang,
+        t, runtime, norm, treeData, maps, selected, setSelected, setTab, project, root, lang, actions,
         onEnterPM, enterBusy, enterError, onOpenDocument, onSelectRow, pendingCount,
       } = props
       const counts = projectCounts(norm)

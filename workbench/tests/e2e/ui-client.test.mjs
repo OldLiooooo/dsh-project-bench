@@ -705,6 +705,101 @@ export async function makeSuite() {
     H.expectEqual(pure.livenessOfSession({ status: 'active' }, t, now).state, 'unobserved')
   })
 
+  add('client: 每个 tab 组件拿到完整 props 都能渲染（白屏事故回归：OverviewTab 漏 actions）', async () => {
+    const { exports } = await loadClientBundle()
+    const C = exports.__components
+    const { zh } = exports.__dictionaries
+    const t = (key, params) => {
+      const template = zh[key] !== undefined ? zh[key] : key
+      return String(template).replace(/\{(\w+)\}/g, (match, name) => (params && params[name] !== undefined ? String(params[name]) : match))
+    }
+    // 真实形状的最小快照：有切片、有待决策、有指令，让每个 tab 都走到「有内容」的分支。
+    const norm = {
+      initialized: true, revision: 1,
+      project: { name: '测试项目', stage: 'S1', health: 'on_track' },
+      stages: [{ id: 's1', key: 'S1', name: '产品', status: 'active', gate: 'G1' }],
+      tree: [{
+        stage: { id: 's1', key: 'S1', name: '产品', status: 'active', gate: 'G1' },
+        slices: [{
+          slice: { id: 'sl-1', key: 'k1', title: '切片一', status: 'review', type: 'workitem' },
+          counts: { tasks: 1, sessions: 2, documents: 1, decisions: 1, evidence: 3 },
+          tasks: [{ id: 't1', sliceId: 'sl-1', title: '任务一', status: 'pending' }],
+          sessions: [{ id: 'se1', sliceId: 'sl-1', name: '码农-k1-实现', status: 'active', liveness: 'alive' }],
+          documents: [{ id: 'd1', sliceId: 'sl-1', title: 'PRD', type: 'prd', status: 'review', currentVersion: 1 }],
+          decisions: [{ id: 'q1', sliceId: 'sl-1', title: '决策一', status: 'pending', options: ['A', 'B'], recommended: 'A' }],
+          evidence: [{ id: 'e1', sliceId: 'sl-1', kind: 'command', resultSummary: 'green' }],
+        }],
+        timeline: [],
+      }],
+      timeline: [], sessions: [], pm: { id: 'pm1', dshSessionId: 'dsh-pm', status: 'active' },
+      pmPressure: { percent: 0.42, level: 'warn' },
+      notes: [{ id: 'n1', text: '优先 workbuddy', kind: 'directive', status: 'active' }],
+      handover: null, pendingDecisions: [], recentTimeline: [],
+      counts: { slices: 1, tasks: 1, sessions: 1, documents: 1, decisions: 1, evidence: 1, pendingDecisions: 1 },
+      progress: { total: 1, verified: 0, percent: 0, doneUnverified: 1, inFlight: 1, blocked: 0, notStarted: 0, abandoned: 0, basis: 'verified-only' },
+      truncated: false, degraded: false, root: '/p/a', workspaceId: 'ws1',
+    }
+    const treeData = exports.__pure.collectTreeData(norm.tree)
+    const maps = {
+      stageBySlice: exports.__pure.stageBySliceMap(norm.tree),
+      sliceTitles: exports.__pure.sliceTitleMap(norm.tree),
+      sessionTitles: new Map([['dsh-pm', '项目办公室']]),
+    }
+    // actions 必须是完整对象：任何 tab 用到其中一个方法都不该炸。
+    const actions = {
+      loadSlice: async () => ({ tasks: [], sessions: [], documents: [], decisions: [], evidence: [] }),
+      loadDoc: async () => ({ doc: {}, versions: [], content: '' }),
+      loadTimeline: async () => ({ events: [] }),
+      submitDecision: async () => ({}),
+      replayExports: async () => ({}),
+      saveNote: async () => ({}),
+      enterPM: async () => ({}),
+      initProject: async () => ({}),
+      completePmRotation: async () => ({}),
+      requestPmRotation: async () => ({}),
+    }
+    const runtime = {
+      currentSessionCwd: () => '/p/a', subscribeSessions: () => () => {}, openSession() {},
+      openPanel() {}, openSlice() {}, uiLang: () => 'zh', notify() {}, getSessions: () => undefined,
+      sessionExists: () => false, sessionSummary: () => ({ name: '测试项目' }),
+    }
+    const base = {
+      t, norm, treeData, maps, actions, hub: exports.__pure ? {} : {}, runtime, root: '/p/a',
+      project: { root: '/p/a', title: '测试项目', exists: true, initialized: true },
+      selected: { kind: 'slice', slice: { id: 'sl-1', key: 'k1', title: '切片一' }, stage: { key: 'S1' } },
+      setSelected() {}, setTab() {}, lang: 'zh', pendingCount: 1, onOpenDocument() {},
+      onSelectRow() {}, onEnterPM() {}, enterBusy: false, enterError: null, enterPM: () => {},
+      sessionId: 'dsh-pm', session: { id: 'dsh-pm' }, rows: [],
+    }
+    // 每个 tab 都必须能渲染；崩一个 = 用户看到白屏。
+    for (const name of ['OverviewTab', 'BoardTab', 'SessionsTab', 'DocumentsTab', 'DecisionsTab', 'TimelineTab']) {
+      H.expect(typeof C[name] === 'function', name + ' 必须导出')
+      let error
+      try { C[name](Object.assign({}, base)) } catch (e) { error = e }
+      H.expect(error === undefined, name + ' 渲染抛错（会变成整片白屏）：' + String(error && error.message))
+    }
+    // 再往下走一层：把子元素里的函数组件用它们自己的 props 也调一遍。
+    // 这是必须的 —— React 只在渲染时才执行子组件，只调 tab 本身会漏掉「子组件少接一个 prop」这类崩。
+    const walk = (node, depth) => {
+      if (depth > 4 || !node || typeof node !== 'object') return
+      const type = node.type
+      if (typeof type === 'function') {
+        let error
+        try { walk(type(node.props || {}), depth + 1) } catch (e) { error = e }
+        H.expect(error === undefined, '子组件 ' + String(type.name || 'anonymous') + ' 渲染抛错：' + String(error && error.message))
+        return
+      }
+      const kids = Array.isArray(node.children) ? node.children : []
+      for (const kid of kids) {
+        if (Array.isArray(kid)) for (const inner of kid) walk(inner, depth + 1)
+        else walk(kid, depth + 1)
+      }
+    }
+    for (const name of ['OverviewTab', 'BoardTab', 'SessionsTab', 'DocumentsTab', 'DecisionsTab', 'TimelineTab']) {
+      walk(C[name](Object.assign({}, base)), 0)
+    }
+  })
+
   return cases
 }
 
