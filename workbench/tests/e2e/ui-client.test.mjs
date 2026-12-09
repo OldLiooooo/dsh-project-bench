@@ -680,6 +680,31 @@ export async function makeSuite() {
     H.expectEqual(pure.countsSummary(merged[0].slices[0].counts, t), '3 会话 · 1 文档 · 16 证据', '合并后摘要口径不变')
   })
 
+  add('client: 会话存活标签把 liveness 翻成人话（面板终于看得见谁快僵了）', async () => {
+    const { exports } = await loadClientBundle()
+    const pure = exports.__pure
+    const { zh } = exports.__dictionaries
+    const t = (key, params) => {
+      const template = zh[key] !== undefined ? zh[key] : key
+      return String(template).replace(/\{(\w+)\}/g, (match, name) => (params && params[name] !== undefined ? String(params[name]) : match))
+    }
+    const now = Date.parse('2026-12-09T12:00:00.000Z')
+    const alive = pure.livenessOfSession({ status: 'active', liveness: 'alive', lastSeenAt: new Date(now - 60 * 1000).toISOString() }, t, now)
+    H.expectEqual(alive.tone, 'success')
+    H.expectEqual(alive.minutes, 1)
+    const stale = pure.livenessOfSession({ status: 'active', liveness: 'stale', lastSeenAt: new Date(now - 45 * 60 * 1000).toISOString() }, t, now)
+    H.expectEqual(stale.tone, 'error')
+    H.expectEqual(stale.minutes, 45)
+    H.expect(String(stale.label).indexOf('45') >= 0, '失联标签必须带分钟数：' + stale.label)
+    const unseen = pure.livenessOfSession({ status: 'active', liveness: 'unobserved' }, t, now)
+    H.expectEqual(unseen.tone, 'warn', 'unobserved 是「不知道」，不能报成正常')
+    H.expectEqual(unseen.minutes, null)
+    const ended = pure.livenessOfSession({ status: 'interrupted', liveness: null, failureCode: 'HOST_RESTART' }, t, now)
+    H.expectEqual(ended.state, 'ended')
+    // 缺 liveness 字段的旧快照：active 按 unobserved 处理（不谎报 alive）
+    H.expectEqual(pure.livenessOfSession({ status: 'active' }, t, now).state, 'unobserved')
+  })
+
   return cases
 }
 

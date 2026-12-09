@@ -528,6 +528,14 @@ window.__ModuleLoader__.load({
       'sessions.started': '开始 {time}',
       'sessions.ended': '结束 {time}',
       'sessions.emptyHint': '会话由 PM 在项目内拉起，用户不直接新建任务会话。',
+      // 2026-12-09：队友「是不是快僵了」必须看得见。数据后端一直有（snapshot 的 liveness/lastSeenAt），
+      // 只是面板从来没渲染过。
+      'sessions.liveness.alive': '心跳正常',
+      'sessions.liveness.stale': '失联 · {minutes} 分钟无心跳',
+      'sessions.liveness.unobserved': '无心跳记录',
+      'sessions.liveness.ended': '已结束',
+      'sessions.failure': '失败 {code}',
+      'sessions.silentFor': '沉默 {minutes} 分钟',
       'documents.title': '文档',
       'documents.empty': '还没有文档。任务会话写入文档后在这里预览。',
       'documents.emptySlice': '该切片还没有文档。',
@@ -904,6 +912,12 @@ window.__ModuleLoader__.load({
       'sessions.started': 'Started {time}',
       'sessions.ended': 'Ended {time}',
       'sessions.emptyHint': 'The PM creates sessions inside the project; users never create task sessions directly.',
+      'sessions.liveness.alive': 'Heartbeat OK',
+      'sessions.liveness.stale': 'Unresponsive · no heartbeat for {minutes} min',
+      'sessions.liveness.unobserved': 'No heartbeat yet',
+      'sessions.liveness.ended': 'Ended',
+      'sessions.failure': 'Failed {code}',
+      'sessions.silentFor': 'silent for {minutes} min',
       'documents.title': 'Documents',
       'documents.empty': 'No documents yet. Documents written by task sessions appear here.',
       'documents.emptySlice': 'This slice has no documents yet.',
@@ -2169,7 +2183,7 @@ window.__ModuleLoader__.load({
       roleInitial, roleTone, indexableRoots, snapshotOf, pendingDecisionsOf, buildSessionIndex, stageText,
       withKeys, sliceSelection, focusTargetOf,
       // 仪表盘树的计数口径（2026-12-09 修复：分组行走 counts 而不是空数组长度）
-      countsSummary, countsSummaryTitle, mergeSliceDetails,
+      countsSummary, countsSummaryTitle, mergeSliceDetails, livenessOfSession,
       isRecommendedOption, defaultAnswerOf, decisionOptions,
     }
 
@@ -3329,6 +3343,29 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 会话存活标签（2026-12-09）。
+     *
+     * 后端 /snapshot 早就给了 liveness 与 lastSeenAt，但面板一次都没渲染过 ——
+     * 于是「哪个队友快僵了」只有 PM 在工具里看得到，人盯着界面看不出来。
+     *
+     * 四档与 host/store.sessionLiveness 完全一致（alive / stale / unobserved / ended），
+     * 这里不重算阈值，只把 state 翻成人话。
+     * @returns {{state:string, tone:string, label:string, minutes:number|null}}
+     */
+    function livenessOfSession(session, t, now) {
+      const source = session || {}
+      const state = typeof source.liveness === 'string' && source.liveness !== ''
+        ? source.liveness
+        : (source.status === 'active' ? 'unobserved' : 'ended')
+      const stamp = source.lastSeenAt ? Date.parse(source.lastSeenAt) : NaN
+      const minutes = Number.isFinite(stamp) ? Math.max(0, Math.round(((Number.isFinite(now) ? now : Date.now()) - stamp) / 60000)) : null
+      if (state === 'alive') return { state, tone: 'success', label: t('sessions.liveness.alive'), minutes }
+      if (state === 'stale') return { state, tone: 'error', label: t('sessions.liveness.stale', { minutes: String(minutes === null ? '?' : minutes) }), minutes }
+      if (state === 'unobserved') return { state, tone: 'warn', label: t('sessions.liveness.unobserved'), minutes }
+      return { state: 'ended', tone: 'neutral', label: t('sessions.liveness.ended'), minutes }
+    }
+
+    /**
      * 切片行的关联对象计数摘要。
      *
      * 旧实现是 "T3 · S1 · D2" 这种单字母前缀，界面上没有任何图例 —— 用户看到的
@@ -3982,14 +4019,33 @@ window.__ModuleLoader__.load({
                     h(Badge, { tone: isPm ? 'busy' : 'neutral' }, t(sessionKindKey(row.kind))),
                     row.role ? h(Badge, null, row.role) : null,
                   ),
-                  h('span', { className: 'wb-list-sub' },
-                    [
-                      row.sliceId ? (sliceTitles.get(row.sliceId) || row.sliceId) : '',
-                      row.provider || row.model ? [row.provider, row.model].filter(Boolean).join('/') : '',
-                      statusLabel(row.status, t),
-                      started ? t('sessions.started', { time: started }) : '',
-                    ].filter(Boolean).join(' · '),
-                  ),
+                  (() => {
+                    // 2026-12-09：把「心跳」和「为什么结束」放到人眼前。
+                    // 以前只显示 status —— active 与「还活着」被混为一谈，interrupted 与「失败」也看不出区别。
+                    const live = livenessOfSession(row, t)
+                    const ended = row.status !== 'active'
+                    const failure = ended && row.failureCode ? t('sessions.failure', { code: String(row.failureCode) }) : ''
+                    return h('span', { className: 'wb-list-sub' },
+                      [
+                        row.sliceId ? (sliceTitles.get(row.sliceId) || row.sliceId) : '',
+                        row.provider || row.model ? [row.provider, row.model].filter(Boolean).join('/') : '',
+                        statusLabel(row.status, t),
+                        failure,
+                        started ? t('sessions.started', { time: started }) : '',
+                      ].filter(Boolean).join(' · '),
+                    )
+                  })(),
+                  (() => {
+                    // 存活徽标：只对 active 有意义。stale 直接喊「失联 N 分钟无心跳」。
+                    if (row.status !== 'active') return null
+                    const live = livenessOfSession(row, t)
+                    return h('span', { className: 'wb-list-sub' },
+                      h(Badge, { tone: live.tone }, live.label),
+                    )
+                  })(),
+                  row.failureDetail
+                    ? h('span', { className: 'wb-list-sub wb-muted', title: String(row.failureDetail) }, truncate(String(row.failureDetail), 120))
+                    : null,
                   h('span', { className: 'wb-list-sub' },
                     row.dshSessionId ? h('span', { className: 'wb-mono' }, row.dshSessionId) : t('sessions.noDshSession'),
                   ),

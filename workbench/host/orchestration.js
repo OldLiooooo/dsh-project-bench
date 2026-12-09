@@ -711,6 +711,9 @@ export function reconcileStaleSessions(ctx, registry, deps) {
   const result = {
     projects: 0, checked: 0, interrupted: 0, leasesReleased: 0,
     orphanLeases: 0, phantomTasks: 0, errors: [],
+    // 2026-12-09：把「谁被中断了」也带回去 —— 只给计数的话，PM 只能知道「有 3 个没了」，
+    // 不知道是哪个、为什么。调用方（reconcileOnReady）用它组一条失联通知。
+    interruptedSessions: [],
   }
   let projects = []
   try { projects = registry.listProjects() } catch (error) { return result }
@@ -742,6 +745,7 @@ export function reconcileStaleSessions(ctx, registry, deps) {
           failureDetail: '重启对账：DB 中 active 但进程内无 live agent（dshSessionId=' + String(row.dshSessionId || '-') + '，attempt=' + String(row.attempt || 1) + '）',
         })
         result.interrupted += 1
+        result.interruptedSessions.push({ sessionId: row.id, name: row.name, sliceId: row.sliceId || null, kind: row.kind, failureCode: 'HOST_RESTART' })
       } catch (error) {
         result.errors.push({ sessionId: row.id, step: 'endSession', message: String((error && error.message) || error) })
       }

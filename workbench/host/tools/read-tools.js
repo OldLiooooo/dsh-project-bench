@@ -4,7 +4,7 @@ import { fail } from '../db.js'
 import { estimateTokens, truncateToTokens } from '../util.js'
 import { compileContext } from '../context.js'
 import { resolveSlice } from '../orchestration.js'
-import { params, S, N, requireProjectActor } from './spec-helpers.js'
+import { params, S, N, optionalText, requireProjectActor } from './spec-helpers.js'
 import { readBuildInfo } from '../build.js'
 
 const RECALL_BUDGET_DEFAULT = 500
@@ -146,6 +146,69 @@ export const projectStatus = {
       pendingDecisions: decisions,
       activeSessions: sessions,
       self: { actorKind: actor.kind, role: actor.role, name: actor.name, sliceId: actor.sliceId, root: actor.root },
+    }
+  },
+}
+
+/**
+ * session_list：列出会话（含已结束/失败的），回答「它是怎么没的」。
+ *
+ * 为什么必须有：project_status 只列 active —— 队友一挂就从列表里消失，
+ * PM 只能看到「它不见了」，看不到 failureCode / 最后一次心跳。
+ * 这里把 ended 会话也列出来，并按 (kind, status, sliceId) 过滤。
+ */
+export const sessionList = {
+  name: 'session_list',
+  description: '列出项目会话（含已结束/失败/中断的）：状态、是否有心跳、最后一次心跳、失败码与失败原因、绑定切片。默认 20 条、最多 50 条。用来回答「谁挂了、为什么、多久没动静」。',
+  parameters: params({
+    kind: S('会话种类：pm|task|qa（可选）'),
+    status: S('状态：active|done|failed|interrupted|ended（可选；不传=全部）'),
+    sliceId: S('只看某个切片的会话（可选）'),
+    limit: N('返回条数，默认 20、最多 50'),
+  }, []),
+  actors: ['pm', 'task', 'qa', 'ended'],
+  execute: async function (args, _exec, actor, deps) {
+    const limit = Math.max(1, Math.min(Number(args.limit) || 20, 50))
+    const kind = optionalText(args.kind)
+    const status = optionalText(args.status)
+    const sliceId = optionalText(args.sliceId)
+    const all = deps.store.listSessions(actor.db, {
+      kind: kind || undefined,
+      status: status || undefined,
+      sliceId: sliceId || undefined,
+    })
+    const total = all.length
+    const sessions = all.slice(0, limit).map(function (session) {
+      const liveness = deps.store.sessionLiveness(session)
+      return {
+        id: session.id,
+        name: session.name,
+        kind: session.kind,
+        role: session.role,
+        sliceId: session.sliceId,
+        status: session.status,
+        // active 才有意义的两个字段：null 比编一个 0 更诚实。
+        liveness: session.status === 'active' ? liveness.state : null,
+        lastSeenAt: session.lastSeenAt ?? null,
+        silentForMs: session.status === 'active' ? (liveness.ageMs ?? null) : null,
+        // 为什么结束的：这三个字段是「挂了要能查」的全部依据。
+        failureCode: session.failureCode ?? null,
+        failureDetail: session.failureDetail ?? null,
+        failureAt: session.failureAt ?? null,
+        attempt: session.attempt ?? null,
+        startedAt: session.startedAt ?? null,
+        endedAt: session.endedAt ?? null,
+        dshSessionId: session.dshSessionId ?? null,
+      }
+    })
+    return {
+      sessions: sessions,
+      total: total,
+      truncated: total > sessions.length,
+      // 直接把「下一步」写进回执：PM 看到一堆 interrupted 时不用再去猜怎么办。
+      nextStep: sessions.some(function (row) { return row.status === 'interrupted' || row.status === 'failed' })
+        ? '有失败/中断的会话：看 failureCode + failureDetail；要重来就重新 session_spawn_task（同切片同角色会自动接替）。'
+        : undefined,
     }
   },
 }
@@ -357,5 +420,5 @@ export const sliceList = {
 }
 
 export function createReadTools(_ctx, _deps) {
-  return [projectStatus, projectBrief, projectRecall, docList, docGet, taskList, sliceList]
+  return [projectStatus, projectBrief, projectRecall, docList, docGet, taskList, sliceList, sessionList]
 }

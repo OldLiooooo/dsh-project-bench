@@ -15,6 +15,8 @@ import {
   markSessionStartInjection, noteStep, pendingFullInjection, consumeFullInjection, forgetSessionInjection,
 } from './context.js'
 import { archiveDshSession, noteUsage, noteContextWindow } from './pm-rotation.js'
+import { createDeathNotifier, formatDeathNotice } from './session-notice.js'
+import { notifyPm } from './orchestration.js'
 
 const PROJECT_PRESETS = ['project-office', 'project-task', 'project-qa']
 
@@ -160,7 +162,7 @@ function handleModelSelection(ctx, registry, bus, sessionIndex, session, event) 
 }
 
 /** 会话释放：active 任务会话 → interrupted + 释放租约；PM 行保留 active。 */
-function handleDisposed(ctx, registry, bus, sessionIndex, session) {
+function handleDisposed(ctx, registry, bus, sessionIndex, session, notifier) {
   const known = indexOf(sessionIndex, session.id)
   if (!known) {
     const header = session.header || {}
@@ -185,6 +187,11 @@ function handleDisposed(ctx, registry, bus, sessionIndex, session) {
     if (row && (row.kind === 'task' || row.kind === 'qa') && row.status === 'active') {
       try {
         store.endSession(db, { id: row.id, status: 'interrupted' })
+        // 2026-12-09：平台释放一个仍在 active 的会话 = 它没走收工就没了。
+        // 这里排队通知 PM（窗口内合并），否则 PM 只能等下次自己去查才发现少了一个人。
+        try {
+          if (notifier) notifier.queue(db, { sessionId: row.id, name: row.name, failureCode: 'INTERRUPTED', detail: '会话被平台释放，未正常收工（看 session_list 的 failureDetail）' })
+        } catch (error) { /* 通知失败不影响会话清理 */ }
         if (row.sliceId) {
           try {
             // 缺陷 #18：释放该会话持有的全部通道租约（不只 code）。
@@ -247,6 +254,24 @@ export function reconcileOnReady(ctx, registry, deps, bus, options = {}) {
         if (db) emitChange(bus, db, item.root)
       } catch (error) { /* 单个项目失败忽略 */ }
     }
+    // 2026-12-09：对账把会话标成 interrupted 之后必须让 PM 知道，否则「重启后队友悄悄没了」
+    // 仍然只能靠 PM 下次自己数人头。这里按项目聚合发一条，避免逐条唤醒。
+    try {
+      const byProject = new Map()
+      for (const row of result.interruptedSessions || []) {
+        const key = row.sliceId || row.sessionId
+        byProject.set(key, row)
+      }
+      const items = Array.from(byProject.values()).map(function (row) {
+        return { sessionId: row.sessionId, name: row.name, failureCode: row.failureCode, detail: '重启对账：DB 里 active 但进程内已无该会话' }
+      })
+      const text = formatDeathNotice(items)
+      if (text) {
+        let db = null
+        try { db = projects.length > 0 ? registry.open(projects[0].workspaceId !== undefined ? projects[0].workspaceId : projects[0].root) : null } catch (error) { db = null }
+        if (db) void notifyPm(ctx, deps, db, { text: text })
+      }
+    } catch (error) { /* 通知失败不影响对账结果 */ }
   }
   return result
 }
@@ -257,6 +282,8 @@ export function reconcileOnReady(ctx, registry, deps, bus, options = {}) {
 export function registerSessionHooks(ctx, registry, bus) {
   const deps = { ctx: ctx, registry: registry, bus: bus, store: store, leases: leases, project: project }
   const sessionIndex = new Map()
+  // 失联通知器：窗口内合并，一次中断多个会话时只唤醒 PM 一次。
+  const notifier = createDeathNotifier(ctx, deps)
 
   ctx.on('session/created', function (session) {
     try {
@@ -348,7 +375,7 @@ export function registerSessionHooks(ctx, registry, bus) {
   ctx.on('session/disposed', function (session) {
     try {
       if (!isProjectPreset(ctx, session)) return
-      handleDisposed(ctx, registry, bus, sessionIndex, session)
+      handleDisposed(ctx, registry, bus, sessionIndex, session, notifier)
     } catch (error) {
       warn(ctx, 'session/disposed 处理失败：' + String(error && error.message ? error.message : error))
     }
