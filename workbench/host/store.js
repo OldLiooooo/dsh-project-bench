@@ -652,38 +652,154 @@ export function touchSession(db, sessionId, at) {
 }
 
 /**
- * 默认「多久没心跳就算失联」。30 分钟是刻意选的大值：
- *   - 太小 → 会话在跑一个长测试/长构建（实测 pre-push verify 136–526 秒）时被误判成死了，
- *     于是 PM 会把它接替掉，成果全丢；
- *   - 太大 → 又要白等。
- * 30 分钟能覆盖已知最长单步，同时比一个「真的卡住」的会话短得多。
- * 调用方可以传自己的阈值（测试、或未来按角色区分）。
+ * 默认「多久没心跳就算失联」。
+ *
+ * 为什么从 30 分钟改成 90 分钟（2026-12-09 平台缺陷 task-e80713d9）：
+ *   30 分钟这个值当初是按「已知最长**单步**（pre-push verify 136–526 秒）」选的，但真实 code
+ *   档不是「一个 500 秒的步」，而是**一次工具调用里跑完的整条 gate** —— 实测 28–55 分钟，
+ *   期间唯一的心跳写入点 agent/pre-step（session-hooks.js）一次都不触发。于是
+ *   阈值 30min < gate 上限 55min：正在跑 gate 的会话被判 stale，session_spawn_task 的接替分支
+ *   （orchestration.js:443-470）把它标 HEARTBEAT_TIMEOUT 并 releaseLeasesOfSession，
+ *   唯一索引随之放行 —— 第二个会话被放进来抢同一棵树。
+ *
+ * 取值 90 分钟 = code 档实测上限 55min + 余量（调度/磁盘抖动/冷启动/时钟粒度），
+ * 既覆盖已知最长 gate，又明显短于「真的卡死」的等待成本。
+ * 但「把超时调大」只是兜底，不是主修法：主修法是下面的「在飞豁免」——
+ * 判「有没有工具在跑」而不是「有多久没说话」。
+ *
+ * 可配置：环境变量 DSH_WORKBENCH_STALE_SESSION_MS（毫秒）覆盖默认值；
+ * 调用方也可传 options.staleMs（测试与按角色区分用）。不读仓库内文件、不含机器路径。
  */
-export const DEFAULT_STALE_SESSION_MS = 30 * 60 * 1000
+export const DEFAULT_STALE_SESSION_MS = 90 * 60 * 1000
+
+/**
+ * 「在飞豁免」的上限：会话有一个工具调用还没返回时，即使已超过 stale 阈值也不判 stale ——
+ * 但最多到这么久。
+ *
+ * 为什么必须有上限（不能用「有在飞工具就永不 stale」）：
+ *   一个在工具里真死掉的会话，在飞标记永远不会被清除；没有上限就等于永不回收，
+ *   它会一直占着 (切片, 角色) 与租约，把真正需要重派的人挡在门外 —— 那等于用
+ *   「不再误判」换「不再回收」，是另一种坏。
+ * 120 分钟 > 90 分钟基线，且 >= 已知最长单次工具（code 档实测 55min）的两倍：
+ * 正常的长 gate 有充足余量，真死会话最迟 2 小时被回收（旧行为是 30 分钟，仍远低于此）。
+ */
+export const DEFAULT_STALE_IN_FLIGHT_MS = 120 * 60 * 1000
+
+/** sessions.context_json 里记录「当前有一个工具调用还没返回」的键。 */
+export const IN_FLIGHT_TOOL_KEY = 'inFlightTool'
+
+/** 阈值解析：显式入参 → 环境变量 → 默认值。 */
+export function resolveStaleSessionMs(options = {}) {
+  // 显式入参原样生效（测试用 -1/0 模拟「很久没动」，不能被 clamp 掉）。
+  const explicit = options.staleMs === undefined || options.staleMs === null ? NaN : Number(options.staleMs)
+  if (Number.isFinite(explicit)) return explicit
+  const fromEnv = Number(process.env.DSH_WORKBENCH_STALE_SESSION_MS)
+  // 环境变量只接受正数：配成 0/负数等于「全部立刻判死」，那种误配置必须被忽略而不是生效。
+  if (Number.isFinite(fromEnv) && fromEnv > 0) return fromEnv
+  return DEFAULT_STALE_SESSION_MS
+}
+
+/** 在飞上限解析：显式入参 → 环境变量 → 默认值（口径同上）。 */
+export function resolveStaleInFlightMs(options = {}) {
+  const explicit = options.staleInFlightMs === undefined || options.staleInFlightMs === null
+    ? NaN
+    : Number(options.staleInFlightMs)
+  if (Number.isFinite(explicit)) return explicit
+  const fromEnv = Number(process.env.DSH_WORKBENCH_STALE_IN_FLIGHT_MS)
+  if (Number.isFinite(fromEnv) && fromEnv > 0) return fromEnv
+  return DEFAULT_STALE_IN_FLIGHT_MS
+}
+
+/**
+ * 标记「有一个工具调用还没返回」（写侧：tools/pre-execute，见 session-hooks.js）。
+ *
+ * 为什么落在 sessions.context_json：这是每会话一行的 JSON 列，不需要 schema 迁移，
+ * 且 mapSession 已经把它读出来（getSession/listSessions/sessionLiveness 的入参都带 context）。
+ * 用 json_set 原子改写，不做「读出→改→整列写回」：PM 轮换等路径也会写这一列，
+ * 读改写会互相覆盖（丢掉对方的 handover 等字段）。
+ * 写不进去不抛：这是观测，不能因为写不进去让会话的每一个工具调用都报错。
+ * @returns {string|undefined} 写入的时间戳（失败返回 undefined）
+ */
+export function markToolInFlight(db, sessionId, toolName, at) {
+  if (!sessionId) return undefined
+  const stamp = at || nowIso()
+  try {
+    const payload = jsonText({ tool: toolName ? String(toolName) : undefined, startedAt: stamp })
+    const result = db.db.prepare(
+      "UPDATE sessions SET context_json = json_set(COALESCE(NULLIF(context_json,''),'{}'), '$." + IN_FLIGHT_TOOL_KEY + "', json(?))"
+        + ' WHERE id = ? AND project_id = ?',
+    ).run(payload, String(sessionId), requireProjectId(db))
+    // 会话行不存在（或已不在本项目）时 UPDATE 命中 0 行：不能返回时间戳假装记上了。
+    return result && result.changes > 0 ? stamp : undefined
+  } catch (error) {
+    return undefined
+  }
+}
+
+/**
+ * 清除「在飞」标记（写侧：agent/pre-step —— 能走到下一步就说明上一步的工具都返回了）。
+ * @returns {boolean} 是否执行了清除（失败返回 false）
+ */
+export function clearToolInFlight(db, sessionId) {
+  if (!sessionId) return false
+  try {
+    const result = db.db.prepare(
+      "UPDATE sessions SET context_json = json_remove(context_json, '$." + IN_FLIGHT_TOOL_KEY + "')"
+        + ' WHERE id = ? AND project_id = ?',
+    ).run(String(sessionId), requireProjectId(db))
+    return Boolean(result && result.changes > 0)
+  } catch (error) {
+    return false
+  }
+}
+
+/** 取出会话的在飞标记（没有/格式不对一律当「没有在飞」）。 */
+export function inFlightOf(session) {
+  const marker = session && session.context ? session.context[IN_FLIGHT_TOOL_KEY] : undefined
+  if (!marker || typeof marker !== 'object') return undefined
+  return marker
+}
 
 /**
  * 会话存活判据：把「DB 行是 active」升级成「active 且最近有观测」。
  *
- * 三种状态：
+ * 四种状态：
  *   'ended'     —— 已经不是 active（终态）；
- *   'alive'     —— active 且有心跳且在阈值内；
+ *   'alive'     —— active 且有心跳且在阈值内（**或在飞豁免命中**）；
  *   'unobserved'—— active 但从未有过心跳（v7 之前的存量行 / 刚建还没跑过一步）。
  *                  这不是「死了」，是「不知道」，调用方不得据此接替；
  *   'stale'     —— active 但心跳已超阈值（疑似失联）。
  *
- * @returns {{state:'ended'|'alive'|'unobserved'|'stale', lastSeenAt?:string, ageMs?:number, staleMs:number}}
+ * 在飞豁免（2026-12-09，task-e80713d9）：心跳只在 agent/pre-step 写，所以「跑了很久的长工具」
+ * 与「死了」在 lastSeenAt 上长得一模一样 —— 只看时间差必然二选一地误判。这里补一条更硬的信号：
+ * 会话有一个工具调用还没返回（context.inFlightTool）→ 它不是失联，是在干活，不判 stale。
+ * 豁免有时限（staleInFlightMs，默认 120min）：真死在工具里的会话到点照样进 stale 被回收，
+ * 「不误判」不换「不回收」。
+ *
+ * @returns {{state:'ended'|'alive'|'unobserved'|'stale', lastSeenAt?:string, ageMs?:number,
+ *   staleMs:number, inFlightMs:number, inFlight?:object, reason?:string}}
  */
 export function sessionLiveness(session, options = {}) {
-  const staleMs = Number.isFinite(options.staleMs) ? Number(options.staleMs) : DEFAULT_STALE_SESSION_MS
-  if (!session) return { state: 'ended', staleMs }
-  if (session.status !== 'active') return { state: 'ended', lastSeenAt: session.lastSeenAt, staleMs }
+  const staleMs = resolveStaleSessionMs(options)
+  const inFlightMs = resolveStaleInFlightMs(options)
+  if (!session) return { state: 'ended', staleMs, inFlightMs }
+  if (session.status !== 'active') return { state: 'ended', lastSeenAt: session.lastSeenAt, staleMs, inFlightMs }
   const lastSeenAt = session.lastSeenAt
-  if (!lastSeenAt) return { state: 'unobserved', staleMs }
+  const inFlight = inFlightOf(session)
+  if (!lastSeenAt) return { state: 'unobserved', staleMs, inFlightMs, inFlight }
   const seen = Date.parse(lastSeenAt)
-  if (!Number.isFinite(seen)) return { state: 'unobserved', lastSeenAt, staleMs }
+  if (!Number.isFinite(seen)) return { state: 'unobserved', lastSeenAt, staleMs, inFlightMs, inFlight }
   const ageMs = Date.now() - seen
-  if (ageMs > staleMs) return { state: 'stale', lastSeenAt, ageMs, staleMs }
-  return { state: 'alive', lastSeenAt, ageMs, staleMs }
+  if (ageMs <= staleMs) return { state: 'alive', lastSeenAt, ageMs, staleMs, inFlightMs, inFlight }
+  // 超阈值了，但先别下结论：看有没有在飞工具。
+  const startedAt = inFlight ? Date.parse(String(inFlight.startedAt)) : NaN
+  if (Number.isFinite(startedAt) && Date.now() - startedAt <= inFlightMs) {
+    // 在飞且在豁免窗口内：它在干活（典型是 code 档 gate 28–55min），不是失联。
+    return {
+      state: 'alive', lastSeenAt, ageMs, staleMs, inFlightMs, inFlight, reason: 'tool-in-flight',
+    }
+  }
+  return { state: 'stale', lastSeenAt, ageMs, staleMs, inFlightMs, inFlight }
 }
 
 export function listSessions(db, options = {}) {

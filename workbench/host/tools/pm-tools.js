@@ -5,6 +5,7 @@ import { newId, nowIso, estimateTokens, sha256 } from '../util.js'
 import { TASK_ROLES, ROLE_HELP, isKnownRole, taskSessionName } from '../roles.js'
 import { resolveSlice, spawnTaskSession, canDeliverToSession } from '../orchestration.js'
 import { validateGateTarget } from '../project.js'
+import * as store from '../store.js'
 import { checkDeliverableType } from '../project-defaults.js'
 import { runProjectCheckers, summarizeCheckRun } from '../checkers.js'
 import { reconcile } from '../reconcile.js'
@@ -25,18 +26,22 @@ function normalizeDeadline(value) {
 }
 
 /**
- * 会话存活口径（P0-2）。minimalSession 是**纯函数**（没有 deps），所以这里直接按
- * store.sessionLiveness 的同一套阈值算，而不是 import 一个需要 db 的版本 ——
- * 阈值只有一处定义（store.DEFAULT_STALE_SESSION_MS），口径不会漂。
+ * 会话存活口径（P0-2）。直接复用 store.sessionLiveness —— 它只吃**纯 session 对象**、
+ * 不需要 db，所以这里没有理由再抄一份阈值。
+ *
+ * 2026-12-09（task-e80713d9）：这里以前写死 `const STALE_MS = 30 * 60 * 1000`，注释却声称
+ * 「阈值只有一处定义（store.DEFAULT_STALE_SESSION_MS），口径不会漂」—— 实际就是漂了：
+ * store 侧改成可配置 + 在飞豁免之后，这份拷贝仍按 30 分钟硬判，于是 PM 侧（派单/发消息/
+ * 派验收的回执与接替判断）会把正在跑 gate 的会话报成 stale 并去接替它。
+ * 现在只留一处口径（store.resolveStaleSessionMs），这个函数退化成一行转发。
  */
-const STALE_MS = 30 * 60 * 1000
 function livenessOf(session) {
-  if (!session) return 'ended'
-  if (session.status !== 'active') return 'ended'
-  if (!session.lastSeenAt) return 'unobserved'
-  const seen = Date.parse(session.lastSeenAt)
-  if (!Number.isFinite(seen)) return 'unobserved'
-  return Date.now() - seen > STALE_MS ? 'stale' : 'alive'
+  return store.sessionLiveness(session).state
+}
+
+/** 失联阈值的「分钟」文案：不写死数字，避免口径改了而提示还在说 30 分钟。 */
+function staleThresholdText() {
+  return String(Math.round(store.resolveStaleSessionMs() / 60000)) + ' 分钟'
 }
 
 function minimalSession(session) {
@@ -508,7 +513,7 @@ export const sessionSpawnTask = {
           '同一（切片,角色）已有 **可用的** active 任务会话：' + existing[0].name
           + '（心跳 ' + String(blocker && blocker.liveness) + '，lastSeenAt=' + String(blocker && blocker.lastSeenAt || '从未观测到')
           + '；先收工、换切片/角色，或用 session_send_task 补充要求）。'
-          + '若你确认它已经死了，等它心跳超阈值（30 分钟）后重新派单会自动接替，或直接对这条会话调 session_send_task 触发失联判定。',
+          + '若你确认它已经死了，等它心跳超阈值（' + staleThresholdText() + '）后重新派单会自动接替，或直接对这条会话调 session_send_task 触发失联判定。',
           { sessionId: existing[0].id, sessions: livenessDetail })
       }
     }
@@ -603,7 +608,7 @@ export const sessionSendTask = {
       // 收工本身会结束会话（status 变终态），这里守的是 active 但实际已死的那些。
       targetLiveness: targetLiveness,
       ...(targetLiveness === 'stale'
-        ? { warning: '这条会话的最近心跳已超过 30 分钟（lastSeenAt=' + String(target.lastSeenAt) + '）。'
+        ? { warning: '这条会话的最近心跳已超过 ' + staleThresholdText() + '（lastSeenAt=' + String(target.lastSeenAt) + '）。'
             + '消息可能投给了一个已经停止执行的会话；若迟迟没有回音，请重新 session_spawn_task 接替它，不要反复 send。' }
         : {}),
     }
@@ -646,7 +651,7 @@ export const sessionSpawnQa = {
       try {
         deps.store.endSession(actor.db, {
           id: stale.id, status: 'interrupted', failureCode: 'HEARTBEAT_TIMEOUT',
-          failureDetail: '派新验收会话时判定失联：lastSeenAt=' + String(stale.lastSeenAt) + '，超过 30 分钟无心跳',
+          failureDetail: '派新验收会话时判定失联：lastSeenAt=' + String(stale.lastSeenAt) + '，超过 ' + staleThresholdText() + ' 无心跳',
         })
       } catch (error) { /* 标失败不影响本次派单，唯一性判断已经放行 */ }
     }

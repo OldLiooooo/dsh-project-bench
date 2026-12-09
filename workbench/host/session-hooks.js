@@ -532,6 +532,9 @@ export function registerSessionHooks(ctx, registry, bus) {
           // 这一行是 PM 判断「它还活着吗」的唯一依据 —— 平台的 list_agents 只给回合级
           // running/inactive，不暴露 pid/心跳，2026-12-05 夜就因此重复派单 6 次。
           try { store.touchSession(actor.db, actor.session.id) } catch (error) { /* 心跳是观测，失败不阻断 */ }
+          // 走到下一步 = 上一步发出的工具调用**全部返回了**（DSH 不会在一半工具还没回来时开下一步），
+          // 所以「在飞」标记到这里就该失效。见下面 tools/pre-execute 的说明（task-e80713d9）。
+          try { store.clearToolInFlight(actor.db, actor.session.id) } catch (error) { /* 观测，失败不阻断 */ }
           const wasPending = pendingFullInjection(session.id)
           noteStep(session.id, { step: payload.step, sliceId: actor.sliceId })
           // 本步的 L1/L2 已在 prompt 组装时注入（pendingFull=true）；落账后为下一步收紧。
@@ -540,6 +543,32 @@ export function registerSessionHooks(ctx, registry, bus) {
       }
     } catch (error) {
       warn(ctx, 'agent/pre-step 处理失败：' + String(error && error.message ? error.message : error))
+    }
+    return next()
+  })
+
+  // 平台缺陷 task-e80713d9：给「正在干活的长工具」留一个可判定的在飞信号。
+  //
+  // 现场：code 档 gate 是**一次** pwsh/bash 调用跑完 28–55 分钟，期间没有任何 step，
+  // 于是唯一的心跳写入点 agent/pre-step 一次都不写；30 分钟阈值（< gate 上限 55min）
+  // 直接把正在干活的会话判成 stale，session_spawn_task 的接替分支接着把它标
+  // HEARTBEAT_TIMEOUT 并 releaseLeasesOfSession，唯一索引放行 —— 第二个会话被放进来
+  // 抢同一棵工作树。
+  //
+  // 修法：工具开始前落一个在飞标记（本钩子），走到下一步时清掉（上面的 agent/pre-step）。
+  // sessionLiveness 对「有在飞标记且未超豁免上限」的会话不判 stale —— 判的是「有没有活干」，
+  // 而不是「多久没说话」。豁免有上限（DEFAULT_STALE_IN_FLIGHT_MS），真死在工具里的会话
+  // 到点照样进 stale 被回收，所以不会出现「永不回收」。
+  //
+  // 这个钩子是纯观测：不返回决策、不阻断工具执行、写库失败也不报错（与心跳同一口径）。
+  ctx.on('tools/pre-execute', function (exec, next) {
+    try {
+      const actor = resolveActor(deps, exec && exec.agent)
+      if (isProjectActor(actor)) {
+        store.markToolInFlight(actor.db, actor.session.id, exec && exec.name)
+      }
+    } catch (error) {
+      // 观测失败不影响工具执行：宁可漏记一次在飞，也不让每个工具调用都因为记账失败而报错。
     }
     return next()
   })
