@@ -321,6 +321,18 @@ window.__ModuleLoader__.load({
 .wb-dock-rotate.is-warn{border-color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-border-l2));color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-label-secondary))}
 .wb-dock-rotate.is-critical{border-color:var(--dsw-alias-state-error-primary,var(--dsw-alias-border-l2));color:var(--dsw-alias-state-error-primary,var(--dsw-alias-label-secondary));font-weight:600}
 .wb-dock-error{font:var(--dsw-font-xxs-12);color:var(--dsw-alias-state-error-primary,inherit);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:240px}
+/* ADR-0007：项目指令卡片 */
+.wb-note-form{display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.wb-note-kind{flex:none;padding:3px 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxs-12)}
+.wb-note-input{flex:1 1 220px;min-width:140px;padding:3px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:var(--dsw-font-xxs-12)}
+.wb-note-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.wb-note-row{display:flex;gap:8px;align-items:center;min-width:0;padding:3px 0}
+.wb-note-badge{flex:none;padding:1px 6px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);font:var(--dsw-font-xxxs-strong-11);color:var(--dsw-alias-label-secondary)}
+.wb-note-badge[data-kind=veto]{border-color:var(--dsw-alias-state-error-primary,var(--dsw-alias-border-l2));color:var(--dsw-alias-state-error-primary,var(--dsw-alias-label-secondary))}
+.wb-note-badge[data-kind=directive]{border-color:var(--dsw-alias-state-business-primary,var(--dsw-alias-border-l2));color:var(--dsw-alias-state-business-primary,var(--dsw-alias-label-secondary))}
+.wb-note-text{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:var(--dsw-font-xxs-12);color:var(--dsw-alias-label-primary)}
+.wb-note-error{margin:4px 0;font:var(--dsw-font-xxs-12);color:var(--dsw-alias-state-error-primary,inherit)}
+.wb-note-foot{margin:8px 0 0}
 .wb-role-chip{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:var(--dsw-radius-xs);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxxs-strong-11);line-height:1;flex:none}
 .wb-role-chip[data-tone=pm]{border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-state-business-primary)}
 .wb-hover-project{display:flex;flex-direction:column;gap:2px;margin:2px 0}
@@ -413,6 +425,10 @@ window.__ModuleLoader__.load({
       'tree.section.decisions': '决策',
       'tree.section.evidence': '证据',
       'tree.stageGate': '门禁 {gate}',
+      // 树上的数字必须自带含义：旧实现只给「S3 · D1 · E16」，没人看得懂是什么。
+      'tree.count.slices': '{count} 切片',
+      'tree.count.detail': '关联对象明细加载中…',
+      'tree.count.summary.all': '任务 {tasks} · 会话 {sessions} · 文档 {documents} · 决策 {decisions} · 证据 {evidence}',
       'tree.expand': '展开',
       'tree.collapse': '收起',
       'tree.truncated': '节点过多，仅显示部分对象（可进入 PM 查询）。',
@@ -610,6 +626,24 @@ window.__ModuleLoader__.load({
       'composer.rotating': '交接中…',
       'composer.rotateReason': '用户从面板点「交接换人」',
       'composer.rotateNote': '（由用户在面板点「交接换人」触发：上一任没来得及写下一步/卡点，请以上面的自动状态为准，先用 project_status 复核再开工。）',
+      // ADR-0007：项目指令
+      'notes.title': '项目指令',
+      'notes.subtitle': '{count} 条生效中 · 每步都会重述给 AI',
+      'notes.subtitleEmpty': '把「你口头说的约定」记在这里，AI 每步都会看到',
+      'notes.kindLabel': '指令分类',
+      'notes.kind.veto': '禁止',
+      'notes.kind.directive': '要做',
+      'notes.kind.preference': '偏好',
+      'notes.kind.todo': '待办',
+      'notes.placeholder': '一句一义，例如：派队友优先用 workbuddy 渠道',
+      'notes.add': '添加',
+      'notes.saving': '保存中…',
+      'notes.empty': '还没有指令。AI 只能靠对话里那点上下文，压缩后就忘了。',
+      'notes.close': '完成',
+      'notes.closeTitle': '标记为已完成（不删除，可查历史）',
+      'notes.archivedHint': '另有 {count} 条已关闭（保留历史，不再注入）',
+      'notes.foot': '这些是「你对 AI 的工作约定」，不是需求也不是文档：不进导出、不进门禁判据。禁止类优先展示。',
+
       'badge.aria': '项目阶段与待决策',
       'badge.stage': '阶段 {stage}',
       'badge.slice': '切片 {slice}',
@@ -768,6 +802,9 @@ window.__ModuleLoader__.load({
       'tree.section.decisions': 'Decisions',
       'tree.section.evidence': 'Evidence',
       'tree.stageGate': 'Gate {gate}',
+      'tree.count.slices': '{count} slices',
+      'tree.count.detail': 'Loading related objects…',
+      'tree.count.summary.all': 'Tasks {tasks} · Sessions {sessions} · Documents {documents} · Decisions {decisions} · Evidence {evidence}',
       'tree.expand': 'Expand',
       'tree.collapse': 'Collapse',
       'tree.truncated': 'Too many nodes; only some objects are shown (ask the PM to query).',
@@ -965,6 +1002,24 @@ window.__ModuleLoader__.load({
       'composer.rotating': 'Handing over…',
       'composer.rotateReason': 'user clicked "hand over" in the panel',
       'composer.rotateNote': '(Triggered by the user clicking "hand over": the previous PM did not write next steps or blockers. Trust the auto-generated state above and re-check with project_status before continuing.)',
+      // ADR-0007: project directives
+      'notes.title': 'Directives',
+      'notes.subtitle': '{count} active · restated every step',
+      'notes.subtitleEmpty': 'Record the rules you said out loud; the AI sees them every step',
+      'notes.kindLabel': 'directive kind',
+      'notes.kind.veto': 'Never',
+      'notes.kind.directive': 'Always',
+      'notes.kind.preference': 'Prefer',
+      'notes.kind.todo': 'Todo',
+      'notes.placeholder': 'One rule per line, e.g. prefer the workbuddy channel for teammates',
+      'notes.add': 'Add',
+      'notes.saving': 'Saving…',
+      'notes.empty': 'No directives yet. The AI only has whatever survives in the conversation.',
+      'notes.close': 'Done',
+      'notes.closeTitle': 'Mark as done (kept for history, no longer injected)',
+      'notes.archivedHint': '{count} more closed (kept for history, not injected)',
+      'notes.foot': 'These are working agreements with the AI, not requirements or documents: not exported, not part of gate criteria. Vetoes are shown first.',
+
       'badge.aria': 'Project stage and pending decisions',
       'badge.stage': 'Stage {stage}',
       'badge.slice': 'Slice {slice}',
@@ -1211,6 +1266,8 @@ window.__ModuleLoader__.load({
         // ADR-0005：PM 上下文压力（Host 侧内存观测，重启后第一步重算）。归一化时必须显式透传，
         // 否则「交接换人」按钮永远拿不到报警态（同 v5 progress 那次「后端算好前端看不见」的坑）。
         pmPressure: value.pmPressure && typeof value.pmPressure === 'object' ? value.pmPressure : null,
+        // ADR-0007：项目指令。归一化必须显式透传，否则面板看不到（同 progress/pmPressure 的坑）。
+        notes: Array.isArray(value.notes) ? value.notes : [],
         root: typeof value.root === 'string' ? value.root : null,
         workspaceId: typeof value.workspaceId === 'string' ? value.workspaceId : null,
         pendingDecisions: Array.isArray(value.pendingDecisions) ? value.pendingDecisions : [],
@@ -1414,12 +1471,21 @@ window.__ModuleLoader__.load({
             expandable: true, expanded: isOpen(sliceKey), counts,
           })
           if (!isOpen(sliceKey)) continue
+          // 快照里的 tree 只带 counts，不带子对象明细（全量走 /slice 详情）。
+          // 旧实现直接拿 items.length 当数量又当可展开判据 —— 于是分组行恒为 0、
+          // 永远展不开，而同一行的摘要徽标（读 counts）却是对的，界面自相矛盾。
+          // 现在：数量取 counts[group]（与徽标同源），可展开取决于是否已有明细；
+          // 还没取到明细时标 pendingDetail，让行上能看到「加载中」而不是一个假的 0。
           for (const group of TREE_GROUPS) {
             const items = Array.isArray(entry[group.key]) ? entry[group.key] : []
+            const declaredRaw = Number(counts[group.key])
+            const declared = Number.isFinite(declaredRaw) ? declaredRaw : 0
+            const total = Math.max(declared, items.length)
             const groupKey = sliceKey + ':' + group.key
             rows.push({
               key: groupKey, kind: 'group', group: group.key, depth: 2, stage, slice, node: null,
-              expandable: items.length > 0, expanded: isOpen(groupKey), count: items.length,
+              expandable: items.length > 0, expanded: isOpen(groupKey), count: total,
+              pendingDetail: total > 0 && items.length === 0,
             })
             if (!isOpen(groupKey)) continue
             for (const item of items) {
@@ -1433,6 +1499,41 @@ window.__ModuleLoader__.load({
         }
       }
       return rows
+    }
+
+    /**
+     * 把按需取回的切片明细合并进树投影。
+     *
+     * 为什么需要：tree 只带 counts（为了快照体积），子对象明细由 /slice 返回。
+     * 把两处数据并到同一条树上，树的分组行与右侧「关联对象」才和摘要徽标说的是同一件事。
+     */
+    function mergeSliceDetails(tree, details) {
+      if (!Array.isArray(tree)) return tree
+      if (!details || typeof details.get !== 'function' || details.size === 0) return tree
+      let changedAny = false
+      const merged = tree.map((branch) => {
+        const slices = branch && Array.isArray(branch.slices) ? branch.slices : []
+        let branchChanged = false
+        const nextSlices = slices.map((entry) => {
+          const id = entry && entry.slice ? entry.slice.id : undefined
+          const detail = id ? details.get(id) : undefined
+          if (!detail) return entry
+          branchChanged = true
+          const pick = (key) => (Array.isArray(detail[key]) ? detail[key] : (Array.isArray(entry[key]) ? entry[key] : []))
+          return {
+            ...entry,
+            tasks: pick('tasks'),
+            sessions: pick('sessions'),
+            documents: pick('documents'),
+            decisions: pick('decisions'),
+            evidence: pick('evidence'),
+          }
+        })
+        if (!branchChanged) return branch
+        changedAny = true
+        return { ...branch, slices: nextSlices }
+      })
+      return changedAny ? merged : tree
     }
 
     /** Default expansion: the current stage. */
@@ -2067,6 +2168,8 @@ window.__ModuleLoader__.load({
       stageProgress, statusKey, eventKindKey, docTypeKey, hasCopy,
       roleInitial, roleTone, indexableRoots, snapshotOf, pendingDecisionsOf, buildSessionIndex, stageText,
       withKeys, sliceSelection, focusTargetOf,
+      // 仪表盘树的计数口径（2026-12-09 修复：分组行走 counts 而不是空数组长度）
+      countsSummary, countsSummaryTitle, mergeSliceDetails,
       isRecommendedOption, defaultAnswerOf, decisionOptions,
     }
 
@@ -2155,6 +2258,8 @@ window.__ModuleLoader__.load({
         pm: (root, dshSessionId) => requestJson('/pm', { method: 'POST', body: { root, dshSessionId } }),
         // ADR-0005 §2.5：面板「交接换人」按钮 —— 只写交接，归档发生在新 PM 绑定时。
         rotatePm: (payload) => requestJson('/rotate-pm', { method: 'POST', body: payload }),
+        // ADR-0007：项目指令（用户在面板直接维护，不依赖模型记得）。
+        notes: (payload) => requestJson('/notes', { method: 'POST', body: payload }),
       }
     }
 
@@ -2916,13 +3021,57 @@ window.__ModuleLoader__.load({
       const entry = root ? state.snapshots[root] : undefined
       const snapshotData = entry ? entry.data : null
       const norm = React.useMemo(() => normalizeSnapshot(snapshotData), [snapshotData])
-      const treeData = React.useMemo(() => collectTreeData(norm.tree), [norm])
+      // 快照里的 tree 只有 counts（体积考虑）；展开某个切片时按需取 /slice 明细再合并，
+      // 否则「摘要说有 16 条证据、展开却是 0」这种自相矛盾会一直存在。
+      const [sliceDetails, setSliceDetails] = React.useState(() => new Map())
+      const pendingDetails = React.useRef(new Set())
+      React.useEffect(() => {
+        setSliceDetails(new Map())
+        pendingDetails.current = new Set()
+      }, [root])
+      const tree = React.useMemo(() => mergeSliceDetails(norm.tree, sliceDetails), [norm.tree, sliceDetails])
+      const treeData = React.useMemo(() => collectTreeData(tree), [tree])
       const maps = React.useMemo(() => ({
-        stageBySlice: stageBySliceMap(norm.tree),
-        sliceTitles: sliceTitleMap(norm.tree),
+        stageBySlice: stageBySliceMap(tree),
+        sliceTitles: sliceTitleMap(tree),
         sessionTitles: sessionTitleMap(norm.sessions.length > 0 ? norm.sessions : treeData.sessions),
-      }), [norm, treeData])
-      const rows = React.useMemo(() => flattenTree(norm.tree, expanded), [norm.tree, expanded])
+      }), [tree, treeData, norm.sessions])
+      const rows = React.useMemo(() => flattenTree(tree, expanded), [tree, expanded])
+
+      // 需要明细的切片 = 已展开的切片 + 当前选中的切片。
+      const detailWanted = React.useMemo(() => {
+        const ids = []
+        if (selected && selected.kind === 'slice' && selected.slice && selected.slice.id) ids.push(selected.slice.id)
+        for (const key of expanded) {
+          if (typeof key === 'string' && key.indexOf('slice:') === 0) ids.push(key.slice('slice:'.length))
+        }
+        return Array.from(new Set(ids))
+      }, [expanded, selected])
+
+      React.useEffect(() => {
+        if (!root || !live) return undefined
+        const loadSlice = actions && typeof actions.loadSlice === 'function' ? actions.loadSlice : null
+        if (!loadSlice) return undefined
+        let cancelled = false
+        for (const sliceId of detailWanted) {
+          if (!sliceId || sliceDetails.has(sliceId) || pendingDetails.current.has(sliceId)) continue
+          pendingDetails.current.add(sliceId)
+          Promise.resolve()
+            .then(() => loadSlice(root, sliceId))
+            .then((detail) => {
+              if (cancelled || !detail) return
+              setSliceDetails((previous) => {
+                if (previous.has(sliceId)) return previous
+                const next = new Map(previous)
+                next.set(sliceId, detail)
+                return next
+              })
+            })
+            .catch(() => { /* 详情取不到就保持计数显示，不把树弄挂 */ })
+            .then(() => { pendingDetails.current.delete(sliceId) })
+        }
+        return () => { cancelled = true }
+      }, [root, live, detailWanted, sliceDetails, actions])
 
       React.useEffect(() => {
         if (!snapshotData || norm.tree.length === 0) return
@@ -3131,7 +3280,7 @@ window.__ModuleLoader__.load({
             return h(TimelineTab, { t, actions, hub, norm, treeData, maps, root, selected, lang })
           }
           return h(OverviewTab, {
-            t, hub, runtime, norm, treeData, maps, rows, selected, setSelected, setTab, project, root, lang,
+            t, actions, hub, runtime, norm, treeData, maps, rows, selected, setSelected, setTab, project, root, lang,
             onEnterPM, enterBusy: enterAction.busy, enterError: enterAction.error,
             onOpenDocument: openDocument, onSelectRow: selectRow, pendingCount,
           })
@@ -3179,16 +3328,35 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'wb-root' }, header, body)
     }
 
-    /** Compact "T3 · S1 · D2" count summary for a slice row. */
-    function countsSummary(counts) {
+    /**
+     * 切片行的关联对象计数摘要。
+     *
+     * 旧实现是 "T3 · S1 · D2" 这种单字母前缀，界面上没有任何图例 —— 用户看到的
+     * "S3 · D1 · E16" 无法解读（S 是会话还是切片？E 是证据还是事件？）。
+     * 改成带词条的 "3 任务 · 1 文档 · 16 证据"：不为零的才显示，全零返回空串；
+     * 完整口径（含 0 项）走 title，鼠标悬停能看到。
+     */
+    function countsSummary(counts, t) {
       const source = counts || {}
+      const label = (key) => (typeof t === 'function' ? t(key) : key)
       const parts = []
-      if (source.tasks) parts.push('T' + source.tasks)
-      if (source.sessions) parts.push('S' + source.sessions)
-      if (source.documents) parts.push('D' + source.documents)
-      if (source.decisions) parts.push('Q' + source.decisions)
-      if (source.evidence) parts.push('E' + source.evidence)
+      if (source.tasks) parts.push(String(source.tasks) + ' ' + label('tree.section.tasks'))
+      if (source.sessions) parts.push(String(source.sessions) + ' ' + label('tree.section.sessions'))
+      if (source.documents) parts.push(String(source.documents) + ' ' + label('tree.section.documents'))
+      if (source.decisions) parts.push(String(source.decisions) + ' ' + label('tree.section.decisions'))
+      if (source.evidence) parts.push(String(source.evidence) + ' ' + label('tree.section.evidence'))
       return parts.join(' · ')
+    }
+
+    function countsSummaryTitle(counts, t) {
+      const source = counts || {}
+      return t('tree.count.summary.all', {
+        tasks: String(source.tasks || 0),
+        sessions: String(source.sessions || 0),
+        documents: String(source.documents || 0),
+        decisions: String(source.decisions || 0),
+        evidence: String(source.evidence || 0),
+      })
     }
 
     function TreeRow(props) {
@@ -3218,19 +3386,24 @@ window.__ModuleLoader__.load({
         meta = h('span', { className: 'wb-tree-meta' },
           row.stage.gate ? h(Badge, null, t('tree.stageGate', { gate: row.stage.gate })) : null,
           h(StatusBadge, { t, status: row.stage.status }),
-          h('span', { className: 'wb-tree-count' }, String(row.count)),
+          // 阶段行上的裸数字（如 172）同样没人看得懂：明确写成「172 切片」。
+          h('span', { className: 'wb-tree-count' }, t('tree.count.slices', { count: String(row.count) })),
         )
       } else if (row.kind === 'slice') {
         label = row.slice.title || row.slice.key || row.slice.id
         meta = h('span', { className: 'wb-tree-meta' },
           row.slice.ownerRole ? h(Badge, null, row.slice.ownerRole) : null,
           h(StatusBadge, { t, status: row.slice.status }),
-          countsSummary(row.counts) ? h('span', { className: 'wb-tree-count' }, countsSummary(row.counts)) : null,
+          countsSummary(row.counts, t) ? h('span', { className: 'wb-tree-count', title: countsSummaryTitle(row.counts, t) }, countsSummary(row.counts, t)) : null,
         )
       } else if (row.kind === 'group') {
         const group = TREE_GROUPS.find((item) => item.key === row.group)
         label = t(group ? group.label : row.group)
-        meta = h('span', { className: 'wb-tree-count' }, String(row.count))
+        meta = h('span', { className: 'wb-tree-meta' },
+          h('span', { className: 'wb-tree-count' }, String(row.count)),
+          // 有数量但明细还没到：如实说「加载中」，不要让人以为真的是空的。
+          row.pendingDetail ? h('span', { className: 'wb-tree-count wb-muted', title: t('tree.count.detail') }, t('tree.count.detail')) : null,
+        )
       } else if (row.kind === 'task') {
         label = row.node.title || row.node.id
         meta = h('span', { className: 'wb-tree-meta' },
@@ -3332,6 +3505,85 @@ window.__ModuleLoader__.load({
     }
 
     /** Project overview + selected-node detail. */
+    /**
+     * ADR-0007：项目指令卡片（面板里由**用户**直接维护）。
+     *
+     * 为什么面板必须有：用户的原话是「那我口头的东西怎么维护」——
+     * 他在对话里顺口说一句，PM 不一定记得记；而「无人值守有限」「优先 workbuddy」
+     * 这类约定丢了就得重说一遍。所以给一条不依赖模型的路。
+     */
+    function NotesCard(props) {
+      const { t, norm, root, actions } = props
+      const notes = Array.isArray(norm.notes) ? norm.notes : []
+      const active = notes.filter((note) => note && note.status === 'active')
+      const archived = notes.filter((note) => note && note.status !== 'active')
+      const [draft, setDraft] = React.useState('')
+      const [kind, setKind] = React.useState('directive')
+      const [busy, setBusy] = React.useState(false)
+      const [error, setError] = React.useState(null)
+      const save = async function (payload) {
+        if (busy || !actions || typeof actions.saveNote !== 'function') return
+        setBusy(true)
+        setError(null)
+        try {
+          await actions.saveNote(Object.assign({ root: root }, payload))
+        } catch (err) {
+          setError(String(err && err.message ? err.message : err))
+        } finally {
+          setBusy(false)
+        }
+      }
+      const submit = function () {
+        const text = String(draft || '').trim()
+        if (!text) return
+        save({ action: 'add', text: text, kind: kind }).then(function () { setDraft('') }).catch(function () {})
+      }
+      const kinds = [
+        { id: 'veto', label: t('notes.kind.veto') },
+        { id: 'directive', label: t('notes.kind.directive') },
+        { id: 'preference', label: t('notes.kind.preference') },
+        { id: 'todo', label: t('notes.kind.todo') },
+      ]
+      return h(SectionCard, {
+        title: t('notes.title'),
+        subtitle: active.length > 0 ? t('notes.subtitle', { count: String(active.length) }) : t('notes.subtitleEmpty'),
+      },
+        h('div', { className: 'wb-note-form' },
+          h('select', {
+            className: 'wb-note-kind', value: kind, disabled: busy,
+            onChange: (event) => setKind(event.target.value), 'aria-label': t('notes.kindLabel'),
+          }, kinds.map((item) => h('option', { key: item.id, value: item.id }, item.label))),
+          h('input', {
+            className: 'wb-note-input', type: 'text', value: draft, disabled: busy,
+            maxLength: 240,
+            placeholder: t('notes.placeholder'),
+            onChange: (event) => setDraft(event.target.value),
+            onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); submit() } },
+          }),
+          h('button', {
+            type: 'button', className: 'wb-btn', 'data-size': 'sm', 'data-variant': 'primary',
+            disabled: busy || String(draft || '').trim() === '', onClick: submit,
+          }, busy ? t('notes.saving') : t('notes.add')),
+        ),
+        error ? h('p', { className: 'wb-note-error' }, error) : null,
+        active.length === 0
+          ? h('p', { className: 'wb-muted' }, t('notes.empty'))
+          : h('ul', { className: 'wb-note-list' }, active.map((note) => h('li', { key: note.id, className: 'wb-note-row' },
+              h('span', { className: 'wb-note-badge', 'data-kind': note.kind }, t('notes.kind.' + note.kind)),
+              h('span', { className: 'wb-note-text', title: note.text }, note.text),
+              h('button', {
+                type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: busy,
+                title: t('notes.closeTitle'),
+                onClick: () => save({ action: 'close', id: note.id, status: 'done' }),
+              }, t('notes.close')),
+            ))),
+        archived.length > 0
+          ? h('p', { className: 'wb-muted' }, t('notes.archivedHint', { count: String(archived.length) }))
+          : null,
+        h('p', { className: 'wb-muted wb-note-foot' }, t('notes.foot')),
+      )
+    }
+
     function OverviewTab(props) {
       const {
         t, runtime, norm, treeData, maps, selected, setSelected, setTab, project, root, lang,
@@ -3388,6 +3640,7 @@ window.__ModuleLoader__.load({
           h('h4', { className: 'wb-section-title' }, t('overview.stages')),
           h(StageList, { t, norm, treeData, onSelectRow }),
         ),
+        h(NotesCard, { t, norm, root, actions }),
         h(SectionCard, {
           title: t('overview.pm'),
           actions: pm && pm.dshSessionId
@@ -4778,6 +5031,12 @@ window.__ModuleLoader__.load({
         },
         // 导出补偿：阶段推进是人签的字，文件是可再生的派生物，两者解耦。
         replayExports: (payload) => api.replayExports(payload),
+        // ADR-0007：项目指令增 / 改 / 关。写成功后刷新快照，L0 下一步就带新的。
+        saveNote: async (payload) => {
+          const result = await api.notes(payload)
+          if (payload && payload.root) hub.refreshSnapshot(payload.root, true)
+          return result
+        },
         loadDoc: (root, id, version) => api.doc(root, id, version),
         loadSlice: (root, id) => api.slice(root, id),
         loadTimeline: (root, options) => api.timeline(root, options),

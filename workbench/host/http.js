@@ -6,6 +6,7 @@ import { initProject, resolveDecisionAction, bindPmSession, replayExports, pmEns
 import { resolveIdentity, listIdentities } from './identity.js'
 import { buildSnapshot, sliceDetail, docPreview, timelinePage } from './snapshot.js'
 import { writeHandover, rotationCounter } from './pm-rotation.js'
+import { addNote, updateNote, closeNote } from './pm-notes.js'
 import * as storeApi from './store.js'
 import * as docsApi from './docs.js'
 
@@ -14,7 +15,7 @@ export const HEARTBEAT_MS = 25000
 const MAX_BODY_BYTES = 64 * 1024
 
 const GET_ROUTES = new Set(['/', '/projects', '/snapshot', '/slice', '/doc', '/timeline', '/events', '/identities'])
-const POST_ROUTES = new Set(['/init', '/decision', '/pm', '/rotate-pm', '/exports/replay'])
+const POST_ROUTES = new Set(['/init', '/decision', '/pm', '/rotate-pm', '/notes', '/exports/replay'])
 
 const STATUS_BY_CODE = {
   INVALID: 400,
@@ -525,6 +526,34 @@ export function createApi(ctx, registry, bus) {
           decision: result.decision, actions: result.actions, exportResult: result.exportResult,
           separation: result.separation, wake: result.wake, revision: result.revision,
         })
+        return
+      }
+      case '/notes': {
+        // ADR-0007：项目指令的**人**入口（面板）。与 PM 的 project_notes 工具读写同一份数据。
+        //
+        // 为什么面板也要有：用户在 PM 会话里顺口说一句，PM 不一定记得记；
+        // 而「无人值守有限」「优先 workbuddy」这类约定丢了要重说一遍。所以给一条不依赖模型的路。
+        const db = registry.open(workspace.root)
+        if (!db) throw projectError('NOT_INITIALIZED', 'project is not initialized: ' + workspace.root, 409)
+        const action = typeof body.action === 'string' ? body.action : 'add'
+        let result
+        if (action === 'add') {
+          result = { note: addNote(db, {
+            text: body.text,
+            kind: body.kind,
+            createdBy: 'user',
+            authorSession: typeof body.dshSessionId === 'string' ? body.dshSessionId : undefined,
+          }) }
+        } else if (action === 'update') {
+          result = { note: updateNote(db, { id: body.id, text: body.text, kind: body.kind }) }
+        } else if (action === 'close') {
+          result = { note: closeNote(db, { id: body.id, status: body.status, reason: body.reason, closedBy: 'user' }) }
+        } else {
+          throw projectError('INVALID', 'unknown action: ' + action + '（add | update | close）', 400)
+        }
+        const notesRevision = db.revision()
+        emitChange(workspace.root, notesRevision)
+        sendJson(res, 200, { ok: true, root: workspace.root, workspaceId: workspace.workspaceId, note: result.note, revision: notesRevision })
         return
       }
       case '/exports/replay': {

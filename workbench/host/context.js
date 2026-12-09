@@ -12,6 +12,7 @@ import { defaultBudget } from './project-defaults.js'
 import { PM_ROLE, roleCardText } from './roles.js'
 import * as docsApi from './docs.js'
 import { latestHandover, handoverPreview } from './pm-rotation.js'
+import { renderNotesForL0 } from './pm-notes.js'
 
 const EVENTS_LIMIT = 3
 const DOC_LIMIT = 4
@@ -297,8 +298,23 @@ export function buildL0(db, options = {}) {
   // 的反应是「赶工派活」（推理里连续 8 次 "context nearly exhausted"），而不是交接。
   // 这条提示就是给它一个明确的替代动作，成本约 60 token。
   if (options.roleKind === 'pm') {
-    lines.push('轮换：上下文吃紧或要换模型时，用 session_rotate_pm(handoff) 交接让位——旧 PM 自动归档，新 PM 首步读交接。')
+    lines.push('轮换：上下文吃紧时用 session_rotate_pm(handoff) 交接让位；旧 PM 自动归档，新 PM 读交接。')
   }
+  // ADR-0007：用户指令段。**每步重述**，因为这是唯一不该被压缩掉的东西 ——
+  // 「无人值守有限」「派活优先 workbuddy」这类约定一旦丢，用户就得重说一遍（他已经说过很多遍）。
+  // 放在轮换提示之后、固定红线之前：既有上下文相关性，又保证固定红线不被挤掉。
+  //
+  // PM 拿全部四类（禁止/要做/偏好/待办）；任务会话只拿「禁止/要做」——
+  // 偏好与待办是 PM 层面的调度决策，给码农看只是白烧预算。
+  const notes = safeQuery(
+    function () {
+      return options.roleKind === 'pm'
+        ? renderNotesForL0(db)
+        : renderNotesForL0(db, { kinds: ['veto', 'directive'], maxItems: 3, maxChars: 90 })
+    },
+    { text: '', shown: 0, total: 0, truncated: false },
+  )
+  if (notes && notes.text) lines.push(notes.text)
   // v6.8：临时目录。放在 L0 而不是派单 brief 里，是因为它对**每个**会话都成立，
   // 而 brief 只覆盖被派单的任务会话（PM 自己跑脚本时同样需要）。
   lines.push(TEMP_DIR_HINT)

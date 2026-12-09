@@ -1068,7 +1068,8 @@ test('P0 迁移自检：结构缺失时 verifyMigration 必须报出来（防静
     const good = verifyMigration(db.db)
     assert.equal(good.ok, true, '正常库自检应通过：' + JSON.stringify(good.issues))
     assert.equal(good.triggers, 22, '应看到 22 个触发器，实际 ' + good.triggers)
-    assert.equal(good.version, 8)
+    // 不要写死版本号：每次升 schema 都要改测试，正是「改一处忘一处」的老毛病。
+    assert.equal(good.version, schema.SCHEMA_VERSION)
 
     // 人为删掉一个不变量触发器 → 自检必须失败并点名
     db.db.exec('DROP TRIGGER guard_verified_requires_signer')

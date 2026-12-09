@@ -24,7 +24,7 @@ const EXPECTED_TOOLS = [
   'artifact_add', 'criteria_list', 'criteria_run', 'criteria_wait', 'decision_create', 'delivery_mark_merged',
   'delivery_open', 'doc_export', 'doc_freeze', 'doc_get', 'doc_list', 'doc_unfreeze', 'doc_write', 'evidence_add',
   'export_project', 'file_index', 'gate_submit', 'import_inbox', 'period_roll', 'process_health', 'project_brief',
-  'project_init', 'project_recall', 'project_reconcile', 'project_status', 'scope_policy', 'session_finish_qa',
+  'project_init', 'project_notes', 'project_recall', 'project_reconcile', 'project_status', 'scope_policy', 'session_finish_qa',
   'session_finish_task', 'session_rotate_pm', 'session_send_task', 'session_spawn_qa', 'session_spawn_task',
   'session_task_report', 'slice_create', 'slice_list', 'slice_scope', 'slice_update', 'slice_verify', 'stage_config',
   'task_create', 'task_list', 'task_update', 'weekly_report'
@@ -207,7 +207,7 @@ test('工具清单与契约一致（数量以 EXPECTED_TOOLS 为准；新增工�
   }
 })
 
-test('when 过滤：PM 看 37 个、任务会话看 22 个、验收会话看 13 个、普通/子 agent 看 0 个', async (t) => {
+test('when 过滤：PM 看 38 个、任务会话看 22 个、验收会话看 13 个、普通/子 agent 看 0 个', async (t) => {
   const env = createEnv()
   t.after(() => env.dispose())
   const pm = createPm(env)
@@ -216,8 +216,9 @@ test('when 过滤：PM 看 37 个、任务会话看 22 个、验收会话看 13 
   const pmVisible = visibleToolNames(env, pm.agent)
   // ADR-0005：+session_rotate_pm → 31；v8：+delivery_open/+delivery_mark_merged → 33；
   // F12/F13：+project_reconcile/+process_health → 35
-  assert.equal(pmVisible.length, 37)
+  assert.equal(pmVisible.length, 38)
   assert.ok(pmVisible.includes('session_rotate_pm'), 'PM 应能看到 session_rotate_pm（交接并让位）')
+  assert.ok(pmVisible.includes('project_notes'), 'PM 应能看到 project_notes（记录用户口头约定）')
   assert.ok(pmVisible.includes('session_spawn_task'))
   assert.ok(pmVisible.includes('project_status'))
   assert.ok(pmVisible.includes('gate_submit'))

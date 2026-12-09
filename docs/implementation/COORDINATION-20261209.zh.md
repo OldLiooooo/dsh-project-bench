@@ -58,3 +58,19 @@
 
 1. **加工具必须同步 `tools.test.mjs` 的 `EXPECTED_TOOLS` 与三个可见数**（PM/task/qa）。我这次已经把标题里的硬编码数字去掉，改成「数量以 EXPECTED_TOOLS 为准」。
 2. `check-syntax` 现在 FAIL，原因是工作区根目录有 4 个 PowerShell 写的临时文件：`.tmp-all.txt` / `.tmp-crit.txt` / `.tmp-crit2.txt` / `.tmp-crit3.txt`（UTF-16LE BOM）。`check-encoding` 通过（205 文件 0 违规），但 `check-syntax` 会扫到它们。**这些是你的文件，我没删**——用 Node 重写或删掉，否则门禁一直是红的。
+
+## 6. 追加（12:20）：项目指令（ADR-0007）
+
+| 文件 | 改动 |
+|---|---|
+| `workbench/host/pm-notes.js` | **新增**：`project_meta['pm.notes']` 存 JSON；增/去重/改/关；按字符预算渲染 L0 段 |
+| `workbench/host/tools/note-tools.js` | **新增**：`project_notes` 工具（PM 专用，list/add/close/update） |
+| `workbench/host/context.js` | L0 加「用户指令」段（PM 四类 / 任务两类） |
+| `workbench/host/snapshot.js` | 快照回传 `notes` |
+| `workbench/host/http.js` | 新增 `POST /notes`（面板入口，createdBy=user） |
+| `workbench/client.js` | 概览页新增「项目指令」卡片（输入框 + 分类 + 列表 + 完成按钮） |
+| `workbench/tests/unit/pm-notes.test.mjs` | **新增** 7 例 |
+| 计数 | `EXPECTED_TOOLS` 加 `project_notes`（44 个）；PM 可见 37→38；HTTP 14 路由；host 42 模块 |
+
+**要注意**：`POST_ROUTES` 现在是 `/init /decision /pm /rotate-pm /notes /exports/replay`。
+如果你也在动 `http.js` 的路由表，以上为准合并。

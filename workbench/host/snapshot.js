@@ -17,6 +17,7 @@ import {
   listDocVersions,
 } from './docs.js'
 import { readPressure } from './pm-rotation.js'
+import { listNotes } from './pm-notes.js'
 
 const TREE_NODE_LIMIT = 200
 const TREE_TIMELINE_LIMIT = 8
@@ -374,6 +375,10 @@ export function buildSnapshot(db, options = {}) {
     sliceTitle: decision.sliceId ? (slices.get(decision.sliceId)?.title ?? null) : null,
   }))
   const ov = overview(db, root)
+  // ADR-0007：项目指令（用户口头约定的持久化）。随快照回传，面板直接增删改；
+  // 与 L0 注入读的是同一份数据，不会出现「面板改了但 PM 没变」。
+  let notes = []
+  try { notes = listNotes(db) } catch (error) { notes = [] }
   // ADR-0005 §2.5：PM 的上下文压力（内存观测值，重启后第一步重算）。
   // 面板用它在 composer 上把「交接换人」按钮点亮成警告色 —— 用户不需要自己盯 token 数。
   const pmRow = pmEnsure(db) ?? null
@@ -391,6 +396,7 @@ export function buildSnapshot(db, options = {}) {
     sessions,
     pm: pmRow,
     pmPressure: pmPressure,
+    notes: notes,
     pendingDecisions,
     recentTimeline: db.listEvents({ limit: timelineLimit }),
   }

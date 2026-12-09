@@ -623,6 +623,63 @@ export async function makeSuite() {
     H.expectEqual(pure.focusTargetOf({ root: '/p/a', sliceId: 'sl-2' }).sliceId, 'sl-2', '定位目标与请求一致')
   })
 
+  add('client: 树上的计数来自 counts（不是空数组长度），且标签可读', async () => {
+    const { exports } = await loadClientBundle()
+    const pure = exports.__pure
+    const { zh } = exports.__dictionaries
+    const t = (key, params) => {
+      const template = zh[key] !== undefined ? zh[key] : key
+      return String(template).replace(/\{(\w+)\}/g, (match, name) => (params && params[name] !== undefined ? String(params[name]) : match))
+    }
+
+    // ① 摘要徽标：不再输出 "S3 · D1 · E16" 这种没有图例的单字母。
+    const summary = pure.countsSummary({ tasks: 0, sessions: 3, documents: 1, decisions: 0, evidence: 16 }, t)
+    H.expectEqual(summary, '3 会话 · 1 文档 · 16 证据', '摘要必须是「数量 + 词条」，且跳过 0：' + summary)
+    H.expect(!/[A-Z]\d/.test(summary), '不得再出现 T3/S3/D1 这类单字母前缀')
+    H.expectEqual(pure.countsSummary({}, t), '', '全零时摘要为空（不显示一堆 0）')
+    const title = pure.countsSummaryTitle({ tasks: 0, sessions: 3, documents: 1, decisions: 0, evidence: 16 }, t)
+    H.expect(title.indexOf('任务 0') === 0 && title.indexOf('证据 16') > 0, '悬停要给出含 0 的完整口径：' + title)
+
+    // ② 分组行：快照只带 counts、不带明细时，数量必须取 counts。
+    //    旧实现拿 items.length 同时当数量和可展开判据，于是分组恒为 0（线上实测的 bug）。
+    const tree = [{
+      stage: { id: 's4', key: 'S4', name: '实现', status: 'active', gate: 'G4' },
+      slices: [{
+        slice: { id: 'sl-1', key: 'k1', title: '平台缺陷报告补第 13/14 条', status: 'verified' },
+        counts: { tasks: 0, sessions: 3, documents: 1, decisions: 0, evidence: 16 },
+        tasks: [], sessions: [], documents: [], decisions: [], evidence: [],
+      }],
+    }]
+    const closed = pure.flattenTree(tree, new Set(['stage:s4', 'slice:sl-1']))
+    const groups = closed.filter((row) => row.kind === 'group')
+    H.expectEqual(groups.length, 5, '展开切片后应出现 5 个分组行')
+    const evidenceRow = groups.find((row) => row.group === 'evidence')
+    H.expectEqual(evidenceRow.count, 16, '证据分组数量应取 counts.evidence=16，而不是空数组长度 0')
+    H.expectEqual(evidenceRow.pendingDetail, true, '有数量但明细未取回时应标 pendingDetail（界面显示「加载中」）')
+    const tasksRow = groups.find((row) => row.group === 'tasks')
+    H.expectEqual(tasksRow.count, 0, 'tasks 本来就是 0')
+    H.expectEqual(tasksRow.pendingDetail, false, '0 条不该显示「加载中」')
+    H.expectEqual(tasksRow.expandable, false, '没有明细就不可展开')
+
+    // ③ 明细合并后：分组里真的能看到条目，且摘要口径不变。
+    const detail = {
+      tasks: [], sessions: [{ id: 'se-1', sliceId: 'sl-1', name: '码农-k1-实现', status: 'done' }],
+      documents: [{ id: 'doc-1', sliceId: 'sl-1', title: '交接' }],
+      decisions: [],
+      evidence: Array.from({ length: 16 }, (_, i) => ({ id: 'ev-' + String(i), sliceId: 'sl-1', kind: 'command' })),
+    }
+    const merged = pure.mergeSliceDetails(tree, new Map([['sl-1', detail]]))
+    const mergedRows = pure.flattenTree(merged, new Set(['stage:s4', 'slice:sl-1', 'slice:sl-1:sessions']))
+    const sessionGroup = mergedRows.find((row) => row.kind === 'group' && row.group === 'sessions')
+    H.expectEqual(sessionGroup.expandable, true, '合并明细后会话分组应可展开')
+    H.expectEqual(sessionGroup.pendingDetail, false, '已取回明细就不再是 pending')
+    const sessionItems = mergedRows.filter((row) => row.kind === 'session')
+    H.expectEqual(sessionItems.length, 1, '展开后应看到那 1 条会话')
+    // 合并不得改动原树（React 侧靠引用判断是否重算）
+    H.expectEqual(tree[0].slices[0].sessions.length, 0, 'mergeSliceDetails 不得就地修改入参')
+    H.expectEqual(pure.countsSummary(merged[0].slices[0].counts, t), '3 会话 · 1 文档 · 16 证据', '合并后摘要口径不变')
+  })
+
   return cases
 }
 
