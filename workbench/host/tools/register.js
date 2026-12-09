@@ -5,6 +5,7 @@ import { fail } from '../db.js'
 import { resolveActor, isProjectActor, isToolVisibleActor } from '../orchestration.js'
 import { OBJECT_OUTPUT } from './spec-helpers.js'
 import { describeBuild } from '../build.js'
+import { registerCommandGuard } from './command-guard.js'
 
 /**
  * 工具输出必须是 lossless JSON（DSH 会校验；undefined/函数/循环引用都会让调用失败）。
@@ -241,6 +242,13 @@ export function registerToolDefinitions(ctx, deps, options = {}) {
   const guardDispose = registerPmBoundaryGuard(ctx, deps)
   if (typeof guardDispose === 'function') {
     ctx.effect?.(() => () => guardDispose(), 'workbench: pm boundary guard')
+  }
+  // 平台缺陷：QA 只读会话过宽 `git worktree remove` 事故的止血闸门。
+  // G1 对所有项目会话的破坏性 git 命令留痕；G2 只对 QA/调研按「目标是否可静态确认 + 是否属于本会话」裁决。
+  // 注册顺序在 PM 边界之后：PM 越界调用先被拒，不会重复写审计事件。
+  const commandGuardDispose = registerCommandGuard(ctx, deps)
+  if (typeof commandGuardDispose === 'function') {
+    ctx.effect?.(() => () => commandGuardDispose(), 'workbench: destructive git command guard')
   }
   return registered
 }

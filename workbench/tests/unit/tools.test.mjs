@@ -6,12 +6,15 @@ import { mkdtempSync, rmSync, writeFileSync, copyFileSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { ensureDir as H_ensureDir } from '../e2e/harness.mjs'
 const H = { ensureDir: H_ensureDir }
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ProjectDb } from '../../host/db.js'
 import * as store from '../../host/store.js'
 import * as leases from '../../host/leases.js'
 import { registerTools, createToolDeps, toolCatalog } from '../../host/tools/index.js'
+import {
+  scanDestructiveGit, decideDestructiveCommand, resetOwnedWorktreesForTests, GUARD_EVENT_KIND,
+} from '../../host/tools/command-guard.js'
 import {
   compileContext, markSessionStartInjection, pendingFullInjection, noteStep,
   consumeFullInjection, resetInjectionState, injectionDiagnostics,
@@ -2095,7 +2098,8 @@ test('ADR-0004 §2.2 PM 越界工具在执行前被拒（tools/pre-execute deny�
   const slice = createSlice(env)
   const task = createTaskSession(env, slice)
   const guards = env.listeners['tools/pre-execute']
-  assert.ok(Array.isArray(guards) && guards.length === 1, '应注册一个 tools/pre-execute 守门')
+  assert.ok(Array.isArray(guards) && guards.length === 2, '应注册 PM 边界 + 破坏性 git 命令两个 tools/pre-execute 守门')
+  // 注册顺序：registerToolDefinitions 先挂 PM 边界，再挂命令闸门。
   const guard = guards[0]
   const nextResult = { kind: 'allow', via: 'next' }
   const next = async () => nextResult
@@ -2120,4 +2124,145 @@ test('ADR-0004 §2.2 PM 越界工具在执行前被拒（tools/pre-execute deny�
   assert.equal(await guard({ name: 'terminal_send', agent: agentFor('dsh-other', '/nowhere', 'ptc') }, next), nextResult)
   // 守门抛错时不误杀（agent 畸形）
   assert.equal(await guard({ name: 'terminal_send', agent: null }, next), nextResult)
+})
+
+// ---------------------------------------------------------------------------
+// 平台缺陷：QA 只读会话过宽 git worktree remove（2026-12-09）
+// 验收：G1 所有项目会话留痕；G2 QA/调研只拦「目标不唯一」与「非本会话归属」的清理。
+// ---------------------------------------------------------------------------
+test('平台缺陷：破坏性 git 命令 —— G1 全量审计留痕、G2 QA/调研拦住过宽/非归属清理', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  resetOwnedWorktreesForTests()
+  t.after(() => resetOwnedWorktreesForTests())
+  const slice = createSlice(env)
+  const qa = createQaSession(env, slice)
+  const task = createTaskSession(env, slice)
+  const guards = env.listeners['tools/pre-execute']
+  assert.equal(guards.length, 2)
+  const commandGuard = guards[1]
+  const nextResult = { kind: 'allow', via: 'next' }
+  const next = async () => nextResult
+  const auditRows = () => env.db.listEvents({ kinds: [GUARD_EVENT_KIND], limit: 100 })
+
+  // 1) 事故命令原样重放：枚举 + 循环 + 变量 → QA 必须被拒，且事件里有命令原文与归属角色。
+  const incident = "Get-ChildItem .tmp -Directory -Filter 'qa-*' | "
+    + 'ForEach-Object { git worktree remove --force $_.FullName }'
+  const denied = await commandGuard({ name: 'pwsh', agent: qa.agent, arguments: { command: incident } }, next)
+  assert.equal(denied.kind, 'deny')
+  assert.match(denied.reason, /目标不唯一/)
+  assert.match(denied.reason, /12 条属于别的会话/)
+  assert.match(denied.reason, /git worktree list --porcelain/)
+  const afterDeny = auditRows()
+  assert.equal(afterDeny.length, 1, 'G1：被拒命令也要留痕')
+  assert.equal(afterDeny[0].kind, GUARD_EVENT_KIND)
+  assert.equal(afterDeny[0].role, '测试')
+  assert.equal(afterDeny[0].payload.decision, 'deny')
+  assert.equal(afterDeny[0].payload.roleKind, 'qa')
+  assert.equal(afterDeny[0].payload.tool, 'pwsh')
+  assert.equal(afterDeny[0].payload.command, incident, '审计必须存命令原文，否则事后无法定责')
+  assert.deepEqual(afterDeny[0].payload.findings[0].op, 'worktree-remove')
+  assert.equal(afterDeny[0].payload.findings[0].dynamic, true)
+
+  // 2) 字面单路径但本会话没创建过（哪怕在仓库 cwd 下）→ 拒：这正是「别人的 qa-* 树」。
+  const notMineLiteral = "git worktree remove --force '.tmp/qa-scenario-164046'"
+  const deniedLiteral = await commandGuard({ name: 'pwsh', agent: qa.agent, arguments: { command: notMineLiteral } }, next)
+  assert.equal(deniedLiteral.kind, 'deny')
+  assert.match(deniedLiteral.reason, /只能清理本会话自己的工作树/)
+
+  // 3) 本会话先 add 再 remove 同一棵 → 归属登记生效，放行（会话要能清自己的树）。
+  await commandGuard({
+    name: 'pwsh', agent: qa.agent, arguments: { command: "git worktree add '.tmp/qa-scenario-164046' HEAD" },
+  }, next)
+  assert.equal(await commandGuard({ name: 'pwsh', agent: qa.agent, arguments: { command: notMineLiteral } }, next), nextResult)
+  assert.equal(auditRows()[0].payload.decision, 'allow', 'G1：放行的破坏性命令同样留痕')
+
+  // 4) cwd 之外的树同理：没登记 → 拒；本会话 add 过 → 放行（归属不依赖路径在不在 cwd 下）。
+  const outside = resolve(env.root, '..', 'qa-not-mine-wt')
+  const deniedOutside = await commandGuard({
+    name: 'pwsh', agent: qa.agent, arguments: { command: 'git worktree remove ' + outside },
+  }, next)
+  assert.equal(deniedOutside.kind, 'deny')
+  await commandGuard({ name: 'pwsh', agent: qa.agent, arguments: { command: 'git worktree add ' + outside + ' HEAD' } }, next)
+  assert.equal(await commandGuard({
+    name: 'pwsh', agent: qa.agent, arguments: { command: 'git worktree remove ' + outside },
+  }, next), nextResult)
+
+  // 4b) create_worktree 会把会话 cwd 切到新树：目标等于当前 cwd → 本会话的树，放行。
+  const ownCwdTree = resolve(env.root, '.agents', 'worktrees', 'dsh-0123abcd-dead')
+  const qaInTree = agentFor('dsh-qa-1', ownCwdTree, 'project-qa')
+  assert.equal(await commandGuard({
+    name: 'pwsh', agent: qaInTree, arguments: { command: 'git worktree remove ' + ownCwdTree },
+  }, next), nextResult)
+  // 4c) DSH 生成的 worktree 名带会话 id 的 UUID 前 8 位（<prefix><uuid8>-<4hex>）→ 归属可判。
+  store.createSession(env.db, {
+    name: '验收-uuid', kind: 'qa', role: '测试', sliceId: slice.id,
+    dshSessionId: 'qa-c7fbf1c1-31f5-4517-874a-530bcbf8bffd',
+  })
+  const uuidAgent = agentFor('qa-c7fbf1c1-31f5-4517-874a-530bcbf8bffd', env.root, 'project-qa')
+  assert.equal(await commandGuard({
+    name: 'pwsh', agent: uuidAgent,
+    arguments: { command: 'git worktree remove .agents/worktrees/dsh-c7fbf1c1-ab12' },
+  }, next), nextResult)
+
+  // 5) QA/调研没有正当用途的破坏性命令：一律拒。
+  for (const command of [
+    'git worktree prune',
+    'git reset --hard HEAD~1',
+    'git clean -xdf',
+    'git checkout -- .',
+    'git branch -D feature/x',
+    'git push --force origin main',
+  ]) {
+    const decision = await commandGuard({ name: 'pwsh', agent: qa.agent, arguments: { command } }, next)
+    assert.equal(decision.kind, 'deny', command + ' 应被拒')
+  }
+  // bash 形态的循环同样命中（目标 $d 是变量）。
+  const bashLoop = 'for d in .tmp/qa-*; do git worktree remove --force "$d"; done'
+  const bashDenied = await commandGuard({ name: 'bash', agent: qa.agent, arguments: { command: bashLoop } }, next)
+  assert.equal(bashDenied.kind, 'deny')
+  // terminal_send 敲进终端的清理同样拦（args.text）。
+  const terminalDenied = await commandGuard({
+    name: 'terminal_send', agent: qa.agent, arguments: { sessionId: 't1', text: 'git worktree remove --force "$d"' },
+  }, next)
+  assert.equal(terminalDenied.kind, 'deny')
+
+  // 6) 码农会话不是只读角色：同样的过宽命令只留痕、不拦（G1 不改变既有行为）。
+  const coderResult = await commandGuard({ name: 'pwsh', agent: task.agent, arguments: { command: incident } }, next)
+  assert.equal(coderResult, nextResult, '实现会话不得被 G2 误杀')
+  assert.equal(auditRows()[0].payload.decision, 'allow')
+  assert.equal(auditRows()[0].payload.roleKind, 'task')
+
+  // 7) 正常验收命令不得误杀、也不产生审计噪音。
+  const before = auditRows().length
+  for (const command of [
+    'node --test workbench/tests/unit/tools.test.mjs',
+    'git worktree list --porcelain',
+    'git worktree prune --dry-run',
+    'git status --porcelain',
+    'git worktree add .tmp/qa-next HEAD',
+    'git diff --stat',
+  ]) {
+    assert.equal(await commandGuard({ name: 'pwsh', agent: qa.agent, arguments: { command } }, next), nextResult, command + ' 不得误杀')
+  }
+  assert.equal(auditRows().length, before, '非破坏性命令不写审计事件')
+
+  // 8) 非项目会话完全不参与（不拦、不写事件）。
+  const other = agentFor('dsh-other', '/nowhere', 'ptc')
+  const otherBefore = auditRows().length
+  assert.equal(await commandGuard({ name: 'pwsh', agent: other, arguments: { command: incident } }, next), nextResult)
+  assert.equal(auditRows().length, otherBefore)
+
+  // 9) 纯函数边界：目标提取/动态判定不依赖 DSH 上下文。
+  assert.deepEqual(scanDestructiveGit('git status --short'), [])
+  const single = scanDestructiveGit('git worktree remove --force "C:\\wt\\qa-one"')
+  assert.equal(single.length, 1)
+  assert.equal(single[0].dynamic, false)
+  assert.deepEqual(single[0].targets, ['C:\\wt\\qa-one'])
+  const multiple = scanDestructiveGit('git worktree remove a; git worktree remove b')
+  assert.equal(multiple[0].count, 2)
+  assert.equal(multiple[0].dynamic, true)
+  assert.deepEqual(decideDestructiveCommand({ kind: 'task', role: '码农' }, multiple, env.root), { deny: false })
+  assert.equal(decideDestructiveCommand({ kind: 'qa', role: '测试' }, multiple, env.root).deny, true)
+  assert.equal(decideDestructiveCommand({ kind: 'task', role: '调研' }, multiple, env.root).deny, true)
 })
