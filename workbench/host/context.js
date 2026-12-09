@@ -13,6 +13,7 @@ import { PM_ROLE, roleCardText } from './roles.js'
 import * as docsApi from './docs.js'
 import { latestHandover, handoverPreview } from './pm-rotation.js'
 import { renderNotesForL0 } from './pm-notes.js'
+import { pendingRotationRequest } from './pm-rotation.js'
 
 const EVENTS_LIMIT = 3
 const DOC_LIMIT = 4
@@ -306,6 +307,11 @@ export function buildL0(db, options = {}) {
   //
   // PM 拿全部四类（禁止/要做/偏好/待办）；任务会话只拿「禁止/要做」——
   // 偏好与待办是 PM 层面的调度决策，给码农看只是白烧预算。
+  // 待交接请求：让 PM 每步都看得到「用户要求交接」，而不是只靠一条可能过期的消息。
+  if (options.roleKind === 'pm' && options.sessionDshId) {
+    const pending = safeQuery(function () { return pendingRotationRequest(db, options.sessionDshId) }, undefined)
+    if (pending) lines.push('【待交接】用户已请求交接（' + String(pending.at || '').slice(0, 16).replace('T', ' ') + '）：用 session_rotate_pm 按 10 节模板写交接后让位。')
+  }
   const notes = safeQuery(
     function () {
       return options.roleKind === 'pm'
@@ -350,6 +356,10 @@ export function buildL2(db, options = {}) {
       lines.push('【工作台 L2 · PM 交接】' + (handover.version ? 'v' + handover.version : '') + (handover.updatedAt ? '（' + String(handover.updatedAt).slice(0, 16).replace('T', ' ') + '）' : ''))
       for (const line of preview.split('\n')) lines.push(line)
       lines.push('')
+    } else if (safeQuery(function () { return Number(db.getMeta('pm.rotation') || 0) }, 0) > 0) {
+      // 已经轮换过，但没有交接文档（上一任没写，我们也不造假）——必须让新 PM 知道。
+      lines.push('【工作台 L2 · PM 交接】⚠ 上一任没有留下交接。不要假设现状：先用 project_status/project_brief 复核，')
+      lines.push('并先向用户确认口径再动手（尤其是「现在该先做什么」「哪些已被否决」）。')
     }
     // 有交接摘要时，切片/会话各只列 3 条：交接摘要（§0/§1/§2/§9/§10）是接手时最该读的，
     // L2 总预算 900 token，不能让它和长清单抢位置。完整清单随时 project_status 可查。

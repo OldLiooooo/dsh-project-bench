@@ -125,38 +125,26 @@ test('ADR-0005 换 PM：旧 PM 自动归档为 archived，且任意时刻恰好�
   assert.ok(handoverEvent, '必须写 session/handover 事件')
   const handoverPayload = JSON.parse(handoverEvent.payload_json)
   assert.equal(handoverPayload.to, 'dsh-pm-2')
-  assert.equal(handoverPayload.handoverSource, 'auto', 'PM 没写过交接 → 自动生成')
+  assert.equal(handoverPayload.handoverSource, 'none', 'PM 没写过交接时**不再自动生成**空模板（用户判定「太简陋」）')
   assert.equal(handoverPayload.rotation, 1)
+  assert.equal(env.db.db.prepare("SELECT COUNT(*) AS c FROM documents WHERE logical_key = 'handoff/pm-handover'").get().c, 0, '没写就是没有，不造假')
 })
 
-test('ADR-0005 没写交接时自动生成确定性交接：含进度/在办切片/活跃会话', async (t) => {
+test('ADR-0005 没写交接：不生成假模板，L2 明确警示「先复核再动手」', async (t) => {
   const env = createEnv()
   t.after(() => env.dispose())
   project.initProject(env.registry, { workspaceId: 'ws-1' })
   project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-1' })
-  // 造事实：两个切片（一个在办、一个已验证）+ 一个活跃任务会话
   const sliceA = store.createSlice(env.db, { key: 'gateway', title: '网关计费', type: 'workitem' })
   store.updateSliceStatus(env.db, { id: sliceA.id, status: 'in_progress' })
-  const sliceB = store.createSlice(env.db, { key: 'login', title: '登录', type: 'workitem' })
-  store.createSession(env.db, { name: '码农-gateway-实现', kind: 'task', role: '码农', sliceId: sliceA.id, dshSessionId: 'dsh-task-1' })
 
   const bound = project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-2' })
-  assert.equal(bound.handover.source, 'auto')
-  const doc = docs.findDocumentByLogicalKey(env.db, pmRotation.HANDOVER_LOGICAL_KEY)
-  assert.ok(doc, '交接文档必须存在')
-  assert.equal(doc.type, 'handoff')
-  const version = docs.getDocVersion(env.db, doc.id, doc.currentVersion)
-  const text = version.content
-  assert.match(text, /^# PM 交接 v1 — /, '标题要带版本与时间')
-  assert.match(text, /## 0\. 一句话/)
-  assert.match(text, /## 1\. 用户的硬约束/)
-  assert.match(text, /## 10\. 不要做/, '10 节模板必须齐全')
-  assert.match(text, /在办 1/, '在办切片数要进 §0 自动行')
-  assert.match(text, /码农-gateway-实现/, '活跃任务会话要进 §3')
-  assert.match(text, /已验收 0\/2/, '进度要进交接（确定性推导）')
-  assert.match(text, /（未写。⚠ 下一个 PM 会因此重复踩坑/, 'PM 没写硬约束时要显式警示')
-  // 非空但要有界
-  assert.ok(text.length < 8000)
+  assert.equal(bound.handover, undefined, '没有交接就不该给出 handover 对象')
+  assert.equal(env.db.db.prepare("SELECT COUNT(*) AS c FROM documents WHERE logical_key = 'handoff/pm-handover'").get().c, 0)
+
+  const compiled = compileContext(env.db, { roleKind: 'pm', includeL1: true, includeL2: true })
+  assert.match(compiled.parts.l2, /上一任没有留下交接/, 'L2 必须明说没交接')
+  assert.match(compiled.parts.l2, /先向用户确认口径/, '并给出行动规则')
 })
 
 test('ADR-0005 PM 自己写过交接（比上一任开始更新）→ 用它的，不覆盖', (t) => {
@@ -175,6 +163,7 @@ test('ADR-0005 PM 自己写过交接（比上一任开始更新）→ 用它的�
     })
   })
   const bound = project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-2' })
+  assert.ok(bound.handover, 'PM 写了新鲜交接，bind 必须带上它')
   assert.equal(bound.handover.source, 'pm', 'PM 写了新鲜交接就用它的')
   assert.equal(bound.handover.docId, written.docId)
   const doc = docs.findDocumentByLogicalKey(env.db, pmRotation.HANDOVER_LOGICAL_KEY)
@@ -265,22 +254,39 @@ test('ADR-0005 archiveDshSession：服务缺失/会话未知都降级，不抛�
   const empty = await pmRotation.archiveDshSession(null, 'session-x')
   assert.equal(empty.archived, false)
   assert.equal(empty.reason, 'no-service')
-  // 有活动 → 带 stopActivity 重试一次
+  // 有活动 + 没有活子会话 → 才可以带 stopActivity 重试（停的是它自己）
   const calls = []
   const ws = {
     async archiveSession(id, options) {
       calls.push({ id, options })
       if (!options || options.stopActivity !== true) {
         const error = new Error('active')
-        error.constructor = { name: 'WorkspaceActiveSessionError' }
         throw Object.assign(error, { name: 'WorkspaceActiveSessionError' })
       }
     },
   }
-  Object.defineProperty(ws.archiveSession, 'name', { value: 'archiveSession' })
-  const retried = await pmRotation.archiveDshSession({ get: (name) => (name === 'workspaceRegistry' ? ws : undefined) }, 'session-y')
-  assert.equal(retried.archived, true, 'ACTIVE 错误要带 stopActivity 重试')
+  const okCtx = {
+    get: (name) => (name === 'workspaceRegistry' ? ws : undefined),
+    subagents: { listChildren: async () => [] },
+  }
+  const retried = await pmRotation.archiveDshSession(okCtx, 'session-y')
+  assert.equal(retried.archived, true, '无子会话时 ACTIVE 可带 stopActivity 重试')
   assert.equal(retried.stopped, true)
+
+  // 有活子会话 → 绝不 stop（否则会杀掉正在干活的任务会话）
+  const withKids = {
+    get: (name) => (name === 'workspaceRegistry' ? ws : undefined),
+    subagents: { listChildren: async () => [{ id: 'child-1' }] },
+  }
+  const guarded = await pmRotation.archiveDshSession(withKids, 'session-z')
+  assert.equal(guarded.archived, false)
+  assert.equal(guarded.reason, 'has-live-children')
+  assert.ok(Array.isArray(guarded.children) && guarded.children.length === 1)
+
+  // 判定不出来（没有 subagents 服务）→ 也不 stop，按「可能有活」处理
+  const unknown = await pmRotation.archiveDshSession({ get: (name) => (name === 'workspaceRegistry' ? ws : undefined) }, 'session-w')
+  assert.equal(unknown.archived, false)
+  assert.equal(unknown.reason, 'active-unknown-children')
 })
 
 test('ADR-0005 端到端：session/created 触发时真的去归档上一任的 DSH 会话', async (t) => {
@@ -291,6 +297,8 @@ test('ADR-0005 端到端：session/created 触发时真的去归档上一任的 
   env.ctx.get = (name) => (name === 'workspaceRegistry'
     ? { async archiveSession(id, options) { archived.push({ id, options }) } }
     : undefined)
+  // 新语义：ACTIVE 时会先查有没有活着的子会话；没有才允许带 stopActivity 归档。
+  env.ctx.subagents = { listChildren: async () => [] }
   const { registerSessionHooks } = await import('../../host/session-hooks.js')
   const listeners = {}
   env.ctx.on = (name, handler) => { (listeners[name] = listeners[name] || []).push(handler) }
@@ -418,6 +426,13 @@ test('ADR-0005 §2.6 轮换接手：给新 PM 投递开场消息（否则用户�
   // 第一个 PM：没有上一任 → 不该有开场消息
   listeners['session/created'][0]({ id: 'dsh-pm-a', header: { cwd: env.root, agentPreset: 'project-office' } })
   assert.equal(delivered.length, 0, '首次建 PM 不投递接手开场消息')
+  // 让「上一任」留下一份交接，否则新语义下不会发开场消息（没有交接就不假装有）
+  env.db.tx(() => {
+    pmRotation.writeHandover(env.db, { store: env.deps.store, docs: env.deps.docs }, {
+      sections: { status: 's', constraints: ['c'], next: ['n'] },
+      fromName: '项目办公室', rotation: 1, authorSession: 'dsh-pm-a',
+    })
+  })
 
   // 换 PM：有交接 → 必须投递一条，且说明「先读交接 / 这轮别动」
   listeners['session/created'][0]({ id: 'dsh-pm-b', header: { cwd: env.root, agentPreset: 'project-office' } })
@@ -446,6 +461,11 @@ test('ADR-0005 §2.6 收尾幂等：钩子与 POST /pm 都调 completePmRotation
   }
   project.initProject(reg, { workspaceId: 'ws-1' })
   project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-old' })
+  env.db.tx(() => {
+    pmRotation.writeHandover(env.db, { store: env.deps.store, docs: env.deps.docs }, {
+      sections: { status: 's', constraints: ['c'], next: ['n'] }, fromName: '项目办公室', rotation: 1,
+    })
+  })
   const bound = project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-new' })
   assert.equal(bound.archivedPrevious.length, 1)
 
@@ -486,6 +506,11 @@ test('ADR-0005 §2.6 投递器：agent 稍后才物化也能送达（轮询）�
   }
   project.initProject(reg, { workspaceId: 'ws-1' })
   project.bindPmSession(env.db, { dshSessionId: 'dsh-old' })
+  env.db.tx(() => {
+    pmRotation.writeHandover(env.db, { store: env.deps.store, docs: env.deps.docs }, {
+      sections: { status: 's', constraints: ['c'], next: ['n'] }, fromName: '项目办公室', rotation: 1,
+    })
+  })
   const bound = project.bindPmSession(env.db, { dshSessionId: 'dsh-new' })
   completePmRotation(env.ctx, env.db, bound, 'dsh-new')
 
@@ -497,4 +522,57 @@ test('ADR-0005 §2.6 投递器：agent 稍后才物化也能送达（轮询）�
   assert.ok(seedEvent, '必须写 pm/seed 事件')
   assert.equal(seedEvent.payload.delivered, true)
   assert.equal(seedEvent.payload.attempt, 3)
+})
+
+test('ADR-0005 §2.8 重开旧 PM 不再抢班：打开/取消归档旧会话不会顶掉当前 PM', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  const { registerSessionHooks } = await import('../../host/session-hooks.js')
+  const listeners = {}
+  env.ctx.on = (name, handler) => { (listeners[name] = listeners[name] || []).push(handler) }
+  env.ctx.agents = { list: () => [], get: () => ({ status: 'idle', followup: () => {} }) }
+  registerSessionHooks(env.ctx, env.registry, env.bus)
+  project.initProject(env.registry, { workspaceId: 'ws-1' })
+
+  listeners['session/created'][0]({ id: 'dsh-a', header: { cwd: env.root, agentPreset: 'project-office' } })
+  listeners['session/created'][0]({ id: 'dsh-b', header: { cwd: env.root, agentPreset: 'project-office' } })
+  assert.equal(activePmRows(env.db).length, 1)
+  assert.equal(activePmRows(env.db)[0].dsh_session_id, 'dsh-b')
+
+  // 用户为了看原会话内容，把已归档的 dsh-a 取消归档并打开 → 宿主又发 session/created
+  listeners['session/created'][0]({ id: 'dsh-a', header: { cwd: env.root, agentPreset: 'project-office' } })
+  assert.equal(activePmRows(env.db).length, 1, '仍然只有一个 active PM')
+  assert.equal(activePmRows(env.db)[0].dsh_session_id, 'dsh-b', '当前 PM 不能被旧会话顶掉')
+  const row = env.db.db.prepare("SELECT * FROM sessions WHERE dsh_session_id = 'dsh-a'").get()
+  assert.equal(row.status, 'ended', '旧行保持结束态，工具面保持关闭')
+  const ev = env.db.listEvents({ limit: 30 }).find((event) => event.kind === 'session/reopen-ignored')
+  assert.ok(ev, '必须留痕 session/reopen-ignored，便于排查')
+})
+
+test('ADR-0005 §2.8 自愈：当前 PM 被归档时，启动对账把它放回可见', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  const { ensurePmVisible } = await import('../../host/session-hooks.js')
+  project.initProject(env.registry, { workspaceId: 'ws-1' })
+  project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-x' })
+
+  const calls = []
+  const ws = {
+    archivedSessionIds: ['dsh-pm-x'],
+    async unarchiveSession(id) { calls.push(id) },
+  }
+  const ctx = { get: (name) => (name === 'workspaceRegistry' ? ws : undefined) }
+  const result = await ensurePmVisible(ctx, env.db)
+  assert.equal(result.ok, true)
+  assert.equal(result.healed, true)
+  assert.deepEqual(calls, ['dsh-pm-x'], '必须调 unarchiveSession 把 active PM 放出来')
+  const ev = env.db.listEvents({ limit: 20 }).find((event) => event.kind === 'pm/unarchive-selfheal')
+  assert.ok(ev, '自愈要留痕')
+
+  // 不在归档集里 → 什么也不做
+  ws.archivedSessionIds = []
+  const again = await ensurePmVisible(ctx, env.db)
+  assert.equal(again.ok, true)
+  assert.equal(again.healed, undefined)
+  assert.equal(calls.length, 1)
 })

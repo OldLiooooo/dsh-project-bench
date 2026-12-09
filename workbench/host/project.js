@@ -784,6 +784,8 @@ export function bindPmSession(db, input = {}) {
 
     // ③ 交接：有上一任才需要。PM 自己写过且比上一任开始时间更新 → 用它的；否则自动生成。
     if (archivedPrevious.length > 0) {
+      // 换人一旦发生，任何待交接请求都作废。
+      try { pmRotation.clearRotationRequest(db) } catch (error) { /* 忽略 */ }
       const rotation = pmRotation.bumpRotation(db)
       const previousStartedAt = archivedPrevious.reduce(function (max, row) {
         const value = Date.parse(row.startedAt || '')
@@ -795,15 +797,13 @@ export function bindPmSession(db, input = {}) {
       if (fresh) {
         handover = { docId: written.docId, version: written.version, created: false, source: 'pm' }
       } else {
-        handover = Object.assign(
-          pmRotation.writeHandover(db, ledger, {
-            fromName: archivedPrevious[0].name,
-            reason: input.reason || '旧 PM 让位，未留下书面交接 → 由项目库事实自动生成',
-            rotation: rotation,
-            authorSession: archivedPrevious[0].dshSessionId,
-          }),
-          { source: 'auto' },
-        )
+        // ADR-0005 §2.8（P0）：**不再自动生成「全（未写）」模板**。
+        //
+        // 实测（2026-12-09 15:00）：自动生成的那版每节都是「（未写）」，用户原话
+        // 「交接文档还是你第一版的 3 句话傻逼版」—— 它看起来像交接，实际什么信息都没有，
+        // 比「没有交接」更坏：新 PM 会以为自己拿到了交接。
+        // 现在如实留空，由 L2 明确告诉新 PM「上一任没有留下交接，先复核再动手」。
+        handover = undefined
       }
       db.appendEvent({
         kind: 'session/handover',
@@ -813,9 +813,9 @@ export function bindPmSession(db, input = {}) {
         payload: {
           from: archivedPrevious.map(function (row) { return { id: row.id, name: row.name, dshSessionId: row.dshSessionId } }),
           to: dshSessionId,
-          handoverDocId: handover.docId,
-          handoverVersion: handover.version,
-          handoverSource: handover.source,
+          handoverDocId: handover ? handover.docId : undefined,
+          handoverVersion: handover ? handover.version : undefined,
+          handoverSource: handover ? handover.source : 'none',
           rotation: rotation,
           reason: input.reason || undefined,
         },

@@ -42,6 +42,8 @@ function computeSnapshot(deps, agent) {
     roleKind: actor.kind,
     role: actor.role,
     sessionId: session.id,
+    // ADR-0005 §2.8：L0 的「待交接」提示需要按 DSH 会话匹配请求 target（不是 DB 行 id）。
+    sessionDshId: actor.dshSessionId,
     sliceId: actor.sliceId,
     taskId: context.taskId,
     includeL1: full,

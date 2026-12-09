@@ -5,7 +5,7 @@ import { projectError } from './registry.js'
 import { initProject, resolveDecisionAction, bindPmSession, replayExports, pmEnsure, wakePm } from './project.js'
 import { resolveIdentity, listIdentities } from './identity.js'
 import { buildSnapshot, sliceDetail, docPreview, timelinePage } from './snapshot.js'
-import { writeHandover, rotationCounter, latestHandover } from './pm-rotation.js'
+import { writeHandover, rotationCounter, latestHandover, requestRotation, clearRotationRequest } from './pm-rotation.js'
 import { addNote, updateNote, closeNote } from './pm-notes.js'
 import { completePmRotation } from './session-hooks.js'
 import { markSessionStartInjection } from './context.js'
@@ -635,7 +635,9 @@ export function createApi(ctx, registry, bus) {
                 '8 已知坑（会重复咬人）；9 下一步（按边际价值，写清 resume 条件）；10 不要做。',
                 '写完我会自动拉起新 PM 并归档你，不用你操心。',
               ].join('')
-          const wake = wakePm(ctx, db, text)
+          const req = requestRotation(db, pm.dshSessionId)
+          const wake = wakePm(ctx, db, text
+            + '（请求 ' + String(req.at || '') + '；如果 L0 里没有「待交接」这一行，说明这次请求已作废，请忽略本条。）')
           try {
             db.setMeta('pm.rotate.requestedAt', new Date().toISOString())
             db.appendEvent({
@@ -661,6 +663,7 @@ export function createApi(ctx, registry, bus) {
         }
 
         // action === 'handover'：服务端兜底写一版
+        clearRotationRequest(db)
         let result
         db.tx(() => {
           result = writeHandover(db, { store: storeApi, docs: docsApi }, {

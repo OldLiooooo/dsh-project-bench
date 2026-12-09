@@ -10,7 +10,7 @@
 // 所以它的语义是「交接并让位」，由用户点面板的「进入 PM 对话」完成换人；
 // 新 PM 绑定时旧 PM 自动归档（见 project.bindPmSession），新旧不会同时 active。
 import { params, S, STRING_ARRAY, requireText, optionalText, notifyWrite } from './spec-helpers.js'
-import { writeHandover, bumpRotation, renderHandover, collectFacts, latestHandover } from '../pm-rotation.js'
+import { writeHandover, bumpRotation, renderHandover, collectFacts, latestHandover, clearRotationRequest } from '../pm-rotation.js'
 import { fail } from '../db.js'
 
 /** session_rotate_pm：写交接并让位（PM 专用）。 */
@@ -71,6 +71,8 @@ export const sessionRotatePm = {
         rotation: rotation,
         authorSession: actor.dshSessionId,
       })
+      // 交接写完，待交接请求即作废（防止过期的请求被后一个 PM 又执行一次）。
+      clearRotationRequest(db)
       db.appendEvent({
         kind: 'session/rotate',
         subjectType: 'session',

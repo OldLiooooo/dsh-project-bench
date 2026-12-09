@@ -186,6 +186,34 @@ function handlePmCreated(ctx, registry, bus, sessionIndex, session) {
     return
   }
   if (!db) return
+  // ADR-0005 §2.8（P0）：**打开一条旧的 PM 会话不等于换 PM**。
+  //
+  // 实测事故（2026-12-09 15:00）：用户为了看原会话内容，把已归档的旧 PM 取消归档并打开，
+  // 宿主发了 session/created → 这里把它重新 bind 成 active → 正在工作的 PM 被顶掉归档，
+  // 而且归档带 stopActivity 把它树下的两个在飞会话一起杀了。
+  //
+  // 判据：这条会话**已经有行**（说明是重开，不是新建），且当前已有别的 active PM → 不动状态。
+  // 换 PM 只允许两条显式路径：面板「交接换人」（写交接→建新会话）与 POST /pm。
+  let existingRow
+  try { existingRow = store.findSessionByDshId(db, session.id) } catch (error) { existingRow = undefined }
+  let activePm
+  try {
+    activePm = db.db.prepare("SELECT * FROM sessions WHERE project_id = ? AND kind = 'pm' AND status = 'active' ORDER BY started_at DESC LIMIT 1").get(db.projectId)
+  } catch (error) { activePm = undefined }
+  if (existingRow && activePm && activePm.id !== existingRow.id) {
+    try {
+      db.appendEvent({
+        kind: 'session/reopen-ignored',
+        subjectType: 'session',
+        subjectId: existingRow.id,
+        actorSession: session.id,
+        role: 'PM',
+        payload: { reason: 'reopened-artifact-pm', activePm: activePm.dsh_session_id },
+      })
+    } catch (error) { /* 留痕失败不影响 */ }
+    warn(ctx, '打开的是旧 PM 会话（' + session.id + '），当前 PM 是 ' + activePm.dsh_session_id + '；未切换，工具面保持关闭')
+    return
+  }
   let bound
   try {
     bound = project.bindPmSession(db, { dshSessionId: session.id })
@@ -327,6 +355,43 @@ function handleDisposed(ctx, registry, bus, sessionIndex, session, notifier) {
  *   3. 首次真正用到项目工具时补跑一次 —— 兜住「就绪回调比服务可用更早」的极端顺序。
  * 空转时不许安静：listProjects() 为空也要 warn 出来，否则下次还是没人知道它没跑。
  */
+/**
+ * 自愈：保证「当前 active PM」这条会话在 DSH 侧是**可见**的（不在归档集里）。
+ *
+ * 为什么需要（2026-12-09 15:10 实测事故）：轮换过程中 active PM 行可能指向一条已被归档的
+ * 会话 —— 侧边栏看不到、面板「进入 PM 对话」也点不进去，用户的原话是「我一个能用 pm 都没」。
+ * 归档集是 DSH 的持久状态，插件改不了历史，但能在启动/对账时把它纠正回来。
+ * @returns {Promise<{ok:boolean, healed?:boolean, reason?:string, sessionId?:string}>}
+ */
+export async function ensurePmVisible(ctx, db) {
+  let pm
+  try {
+    pm = store.listSessions(db, { kind: 'pm', status: 'active' })[0]
+  } catch (error) { pm = undefined }
+  if (!pm || !pm.dshSessionId) return { ok: false, reason: 'no-active-pm' }
+  let ws
+  try { ws = ctx && typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : undefined } catch (error) { ws = undefined }
+  if (!ws || typeof ws.unarchiveSession !== 'function') return { ok: false, reason: 'no-service', sessionId: pm.dshSessionId }
+  let archived = []
+  try { archived = Array.isArray(ws.archivedSessionIds) ? ws.archivedSessionIds : [] } catch (error) { archived = [] }
+  if (!archived.includes(pm.dshSessionId)) return { ok: true, sessionId: pm.dshSessionId }
+  try {
+    await ws.unarchiveSession(pm.dshSessionId)
+    try {
+      db.appendEvent({
+        kind: 'pm/unarchive-selfheal',
+        subjectType: 'session',
+        subjectId: pm.id,
+        actorSession: pm.dshSessionId,
+        payload: { reason: 'active-pm-was-archived', dshSessionId: pm.dshSessionId },
+      })
+    } catch (error) { /* 留痕失败不影响自愈 */ }
+    return { ok: true, healed: true, sessionId: pm.dshSessionId }
+  } catch (error) {
+    return { ok: false, reason: 'unarchive-failed', message: String(error && error.message ? error.message : error), sessionId: pm.dshSessionId }
+  }
+}
+
 export function reconcileOnReady(ctx, registry, deps, bus, options = {}) {
   const tag = options.tag || 'startup'
   let result = { projects: 0, checked: 0, interrupted: 0, leasesReleased: 0 }
@@ -340,6 +405,17 @@ export function reconcileOnReady(ctx, registry, deps, bus, options = {}) {
     // 没有项目 = registry 还没就绪（或确实没有项目）。区别对待：前者要能被看见。
     warn(ctx, '重启对账空转（' + tag + '）：registry.listProjects() 返回 0 个项目，本次没有对账任何会话')
   }
+  // 自愈：当前 PM 若被归档，把它放出来（否则用户「一个能用的 PM 都没有」）。
+  try {
+    const projects = registry.listProjects()
+    for (const item of projects) {
+      if (!item || !item.exists) continue
+      let db
+      try { db = registry.open(item.workspaceId !== undefined ? item.workspaceId : item.root) } catch (error) { db = undefined }
+      if (!db) continue
+      ensurePmVisible(ctx, db).catch(function () { /* 自愈失败不阻断对账 */ })
+    }
+  } catch (error) { /* 同上 */ }
   if (result.interrupted > 0) {
     let projects = []
     try { projects = registry.listProjects() } catch (error) { projects = [] }

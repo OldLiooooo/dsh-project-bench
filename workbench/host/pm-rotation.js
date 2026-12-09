@@ -175,7 +175,7 @@ export function writeHandover(db, deps, input = {}) {
  * - 会话仍有活动 → 带 stopActivity 重试一次（参考实现实测：不带就一直失败）
  * @returns {Promise<{archived:boolean, reason?:string, activity?:unknown}>}
  */
-export async function archiveDshSession(ctx, dshSessionId) {
+export async function archiveDshSession(ctx, dshSessionId, options = {}) {
   if (!dshSessionId) return { archived: false, reason: 'no-session-id' }
   let ws
   try {
@@ -186,12 +186,36 @@ export async function archiveDshSession(ctx, dshSessionId) {
     await ws.archiveSession(dshSessionId)
     return { archived: true }
   } catch (first) {
-    const code = first && first.constructor ? first.constructor.name : ''
-    if (code === 'WorkspaceUnknownSessionError') return { archived: false, reason: 'unknown-session' }
-    if (code !== 'WorkspaceActiveSessionError') {
+    // 同时看 error.name 与 constructor.name：真实 DSH 抛的是类实例（constructor.name 命中），
+    // 而测试/替身可能只给 name。两个都认，避免把「有活动」误判成「未知错误」。
+    const ctorName = first && first.constructor ? String(first.constructor.name || '') : ''
+    const ownName = first && first.name ? String(first.name) : ''
+    const isUnknown = ctorName === 'WorkspaceUnknownSessionError' || ownName === 'WorkspaceUnknownSessionError'
+    const isActive = ctorName === 'WorkspaceActiveSessionError' || ownName === 'WorkspaceActiveSessionError'
+    const name = isUnknown ? 'WorkspaceUnknownSessionError' : isActive ? 'WorkspaceActiveSessionError' : (ctorName || ownName)
+    if (isUnknown) return { archived: false, reason: 'unknown-session' }
+    if (!isActive) {
       return { archived: false, reason: 'error', message: String(first && first.message ? first.message : first) }
     }
-    // 还有活动（最典型：会话自己归档自己）→ 带 stopActivity 再试一次。
+    // 会话还有活动。
+    //
+    // ADR-0005 §2.8（P0，实测事故 2026-12-09 15:01）：这里原先无条件带 stopActivity 重试，
+    // 结果 `workspace/session-stop` 把**该 PM 树下的在飞任务会话一起停了** —— 交接一次，
+    // 两个正在跑的 QA/码农被标 interrupted。交接不能以杀掉别人的活为代价。
+    //
+    // 现在的规则：先看它还有没有活的子会话。
+    //   有 → 不归档、不停（宁可它在侧边栏里留着，工具面反正已经关了），返回 has-live-children；
+    //   没有 → 才带 stopActivity 重试（此时停的是这条会话自己，无连带）。
+    const children = await liveChildrenOf(ctx, dshSessionId)
+    if (children === undefined) {
+      return { archived: false, reason: 'active-unknown-children' }
+    }
+    if (children.length > 0) {
+      return { archived: false, reason: 'has-live-children', children: children.slice(0, 8) }
+    }
+    if (options.allowStop === false) {
+      return { archived: false, reason: 'active-not-stopped' }
+    }
     try {
       await ws.archiveSession(dshSessionId, { stopActivity: true })
       return { archived: true, stopped: true }
@@ -199,6 +223,56 @@ export async function archiveDshSession(ctx, dshSessionId) {
       return { archived: false, reason: 'active-after-retry', message: String(second && second.message ? second.message : second) }
     }
   }
+}
+
+/**
+ * 列出某会话当前还活着的子会话。
+ * 用只读目录（listChildren）；服务不可用或调用失败返回 undefined，表示「判定不出来」——
+ * 调用方必须按「可能有活」处理（宁可不归档，也不要误杀）。
+ */
+async function liveChildrenOf(ctx, dshSessionId) {
+  const subagents = ctx && ctx.subagents
+  if (!subagents || typeof subagents.listChildren !== 'function') return undefined
+  let list
+  try { list = await subagents.listChildren(dshSessionId) } catch (error) { return undefined }
+  if (!Array.isArray(list)) return undefined
+  // 只读目录给的是「持久化子会话清单」，里面可能有已结束的；保守起见按「有清单就算有活」处理，
+  // 因为这一步的代价是「不归档」（可接受），误判成没有则会杀会话（不可接受）。
+  return list
+}
+
+// ---------------------------------------------------------------------------
+// 待交接请求（ADR-0005 §2.8）
+// ---------------------------------------------------------------------------
+//
+// 为什么需要它：面板「交接换人」是给当前 PM 发一条消息让它写交接。但消息是**持久**的 ——
+// 实测（2026-12-09 15:04）用户中途反复换人，那条请求留在会话里，最后被一个**已经不是**目标
+// 的 PM 执行了（「最后一个 pm 也被下达了交接命令」）。
+// 所以请求要带 target 与时间，写交接/换人时清掉；L0 也显示它，避免请求只活在一条消息里。
+const ROTATE_REQUEST_KEY = 'pm.rotate.request'
+
+export function requestRotation(db, dshSessionId) {
+  const payload = { at: new Date().toISOString(), target: dshSessionId || null }
+  try { db.setMeta(ROTATE_REQUEST_KEY, JSON.stringify(payload)) } catch (error) { /* meta 失败不影响 */ }
+  return payload
+}
+
+/** 该会话是否还有待执行的交接请求（target 必须匹配）。 */
+export function pendingRotationRequest(db, dshSessionId) {
+  try {
+    const raw = db.getMeta(ROTATE_REQUEST_KEY)
+    if (!raw) return undefined
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return undefined
+    if (parsed.target && dshSessionId && parsed.target !== dshSessionId) return undefined
+    return parsed
+  } catch (error) {
+    return undefined
+  }
+}
+
+export function clearRotationRequest(db) {
+  try { db.setMeta(ROTATE_REQUEST_KEY, '') } catch (error) { /* 忽略 */ }
 }
 
 /** 项目级轮换序号（写 project_meta，跨进程可见）。 */
