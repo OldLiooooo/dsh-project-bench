@@ -351,17 +351,22 @@ export function buildL2(db, options = {}) {
       for (const line of preview.split('\n')) lines.push(line)
       lines.push('')
     }
-    const slices = activeSliceRows(db)
-    lines.push('【工作台 L2】在办切片（' + slices.length + '）')
+    // 有交接摘要时，切片/会话各只列 3 条：交接摘要（§0/§1/§2/§9/§10）是接手时最该读的，
+    // L2 总预算 900 token，不能让它和长清单抢位置。完整清单随时 project_status 可查。
+    const allSlices = activeSliceRows(db)
+    const slices = preview ? allSlices.slice(0, 3) : allSlices
+    lines.push('【工作台 L2】在办切片（' + allSlices.length + (preview && allSlices.length > slices.length ? '，只列前 ' + slices.length : '') + '）')
     if (slices.length === 0) lines.push('· （暂无在办切片）')
     for (const slice of slices) {
       lines.push('· ' + textOf(slice.key) + ' ' + textOf(slice.title) + '（' + textOf(slice.status) + '｜owner ' + textOf(slice.owner_role || '-') + '）')
     }
-    const sessions = safeQuery(
+    const sessionLimit = preview ? 3 : SLICE_LIMIT
+    const allSessions = safeQuery(
       () => db.db.prepare("SELECT name, role, provider, model FROM sessions WHERE project_id = ? AND kind = 'task' AND status = 'active' ORDER BY started_at DESC LIMIT ?").all(db.projectId, SLICE_LIMIT),
       [],
     )
-    lines.push('活跃任务会话（' + sessions.length + '）')
+    const sessions = allSessions.slice(0, sessionLimit)
+    lines.push('活跃任务会话（' + allSessions.length + (preview && allSessions.length > sessions.length ? '，只列前 ' + sessions.length : '') + '）')
     for (const session of sessions) {
       const model = [session.provider, session.model].filter(Boolean).join('/')
       lines.push('· ' + textOf(session.name) + (session.role ? '（' + session.role + '）' : '') + (model ? '｜' + model : ''))

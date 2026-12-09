@@ -15,8 +15,9 @@ import {
   getDocument,
   getDocVersion,
   listDocVersions,
+  findDocumentByLogicalKey,
 } from './docs.js'
-import { readPressure } from './pm-rotation.js'
+import { readPressure, latestHandover } from './pm-rotation.js'
 import { listNotes } from './pm-notes.js'
 
 const TREE_NODE_LIMIT = 200
@@ -379,6 +380,14 @@ export function buildSnapshot(db, options = {}) {
   // 与 L0 注入读的是同一份数据，不会出现「面板改了但 PM 没变」。
   let notes = []
   try { notes = listNotes(db) } catch (error) { notes = [] }
+  // ADR-0005 §2.7：交接版本。面板「交接换人」靠它判断 PM 写完了没有
+  // （点击时记下版本，轮询/SSE 看到 version 变大就继续建新会话）。
+  let handover = null
+  try {
+    // latestHandover 只用 docs 的两个函数（不碰 store），这里直接传最小依赖，避免在这个热路径引入整包。
+    const h = latestHandover(db, { docs: { findDocumentByLogicalKey: findDocumentByLogicalKey, getDocVersion: getDocVersion } })
+    handover = h ? { docId: h.docId, version: h.version, updatedAt: h.updatedAt } : null
+  } catch (error) { handover = null }
   // ADR-0005 §2.5：PM 的上下文压力（内存观测值，重启后第一步重算）。
   // 面板用它在 composer 上把「交接换人」按钮点亮成警告色 —— 用户不需要自己盯 token 数。
   const pmRow = pmEnsure(db) ?? null
@@ -397,6 +406,7 @@ export function buildSnapshot(db, options = {}) {
     pm: pmRow,
     pmPressure: pmPressure,
     notes: notes,
+    handover: handover,
     pendingDecisions,
     recentTimeline: db.listEvents({ limit: timelineLimit }),
   }

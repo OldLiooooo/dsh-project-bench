@@ -21,15 +21,15 @@
 // 3. **先落 DB 再归档会话**。`archiveSession(stopActivity:true)` 会停掉正在跑的会话 ——
 //    而调用方往往就是那个会话自己。顺序反了会「人停了、账没记」。
 import { newId } from './util.js'
+import { renderHandover, handoverPreview, HANDOVER_PREVIEW_MAX } from './pm-handover-render.js'
+// 渲染实现搬到 pm-handover-render.js（10 节模板），这里保持旧导出路径不变。
+export { renderHandover, handoverPreview, HANDOVER_PREVIEW_MAX }
 
 /** 交接文档的逻辑键。固定一个，每轮换写新版本（文档只增不改）。 */
 export const HANDOVER_LOGICAL_KEY = 'handoff/pm-handover'
 export const HANDOVER_TITLE = 'PM 交接'
 
-/** 交接正文里「上一任自由文本」的上限。再长就是写小说，L2 也装不下。 */
-const HANDOVER_TEXT_MAX = 2000
 /** L2 注入时的字符上限（L2 总预算 900 token，交接要占大头但不能吃光）。 */
-export const HANDOVER_PREVIEW_MAX = 700
 
 function oneLine(value, limit) {
   const text = String(value === undefined || value === null ? '' : value).replace(/\s+/g, ' ').trim()
@@ -105,51 +105,6 @@ export function collectFacts(db, deps) {
  * @param {object} facts collectFacts 的返回
  * @param {object} input {text, reason, fromName, at, rotation}
  */
-export function renderHandover(facts, input = {}) {
-  const at = input.at || new Date().toISOString()
-  const text = typeof input.text === 'string' ? input.text.trim() : ''
-  const lines = []
-  lines.push('# PM 交接')
-  lines.push('')
-  lines.push('> 自动生成于 ' + at
-    + (input.fromName ? '｜上一任：' + input.fromName : '')
-    + (Number.isFinite(Number(input.rotation)) ? '｜第 ' + input.rotation + ' 次轮换' : ''))
-  lines.push('')
-  lines.push('## 当前状态（由项目库确定性推导，不是自述）')
-  if (facts.stage) lines.push('- 阶段：' + facts.stage)
-  if (facts.progress) lines.push('- 进度：' + facts.progress)
-  lines.push('- 在办切片：' + facts.slices.inFlight + ' 个在做/待验收｜阻塞 ' + (facts.slices.blocked || 0) + '｜未开始 ' + (facts.slices.open || 0))
-  if (facts.sessions.length > 0) {
-    lines.push('- 活跃任务会话（' + facts.sessions.length + '）：')
-    for (const session of facts.sessions) {
-      lines.push('  - ' + session.name + '（' + (session.role || session.kind) + (session.liveness ? '｜' + session.liveness : '') + '）')
-    }
-  } else {
-    lines.push('- 活跃任务会话：无')
-  }
-  if (facts.decisions.length > 0) {
-    lines.push('- 待决策（' + facts.decisions.length + '）：')
-    for (const decision of facts.decisions) lines.push('  - ' + decision.title + '｜' + decision.question)
-  } else {
-    lines.push('- 待决策：无')
-  }
-  if (text) {
-    lines.push('')
-    lines.push('## 上一任 PM 的话（下一步 / 卡点 / 用户最新指令）')
-    lines.push(text.length > HANDOVER_TEXT_MAX ? text.slice(0, HANDOVER_TEXT_MAX) + '\\n（已截断）' : text)
-  }
-  if (input.reason) {
-    lines.push('')
-    lines.push('换人原因：' + oneLine(input.reason, 300))
-  }
-  lines.push('')
-  lines.push('## 接手须知')
-  lines.push('- 你就是本项目的 PM，上一任已归档。先读本交接，再按 L0 的进度推进。')
-  lines.push('- 上表「活跃任务会话」是**当前还在跑**的，不要重复派同（切片,角色）的会话。')
-  lines.push('- 若你判断该轮换了，用 `session_rotate_pm` 写交接并让位；上下文吃紧时先交接比硬撑好。')
-  return lines.join('\n')
-}
-
 /** 取最新一版交接文档。 */
 export function latestHandover(db, deps) {
   try {
@@ -207,26 +162,6 @@ export function writeHandover(db, deps, input = {}) {
  * 裁的时候**保头部**（当前状态）和**保「上一任 PM 的话」这一段**，其余按顺序丢：
  * 新 PM 最需要的是「在办什么」和「上一任交代了什么」，不是历史事件。
  */
-export function handoverPreview(content, maxChars = HANDOVER_PREVIEW_MAX) {
-  const text = typeof content === 'string' ? content.trim() : ''
-  if (!text) return ''
-  if (text.length <= maxChars) return text
-  const blocks = text.split('\n')
-  const out = []
-  let used = 0
-  let dropped = 0
-  for (const line of blocks) {
-    // 跳过一级标题与空行（L2 自己有标题，重复占预算）
-    if (/^#\s/.test(line)) continue
-    if (line.trim() === '' && out.length === 0) continue
-    const cost = line.length + 1
-    if (used + cost > maxChars) { dropped += 1; continue }
-    out.push(line)
-    used += cost
-  }
-  const joined = out.join('\n').trim()
-  return (dropped > 0 ? '（交接已按预算裁剪，全文用 doc_get 取）\n' : '') + joined
-}
 
 /**
  * 归档一个 DSH 会话（真归档：从侧边栏隐藏）。

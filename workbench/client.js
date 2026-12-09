@@ -632,6 +632,9 @@ window.__ModuleLoader__.load({
       'composer.rotatePct': '上下文 {pct}% · 交接换人',
       'composer.rotateTitle': '把当前 PM 的工作写成交接，然后归档它并开一个新 PM。新 PM 首步会读到这份交接，不会失忆；随时可以点，上下文吃紧时更该点。',
       'composer.rotating': '交接中…',
+      'composer.rotateWaiting': '等 PM 写交接…',
+      'composer.rotateTimeout': 'PM 没在 3 分钟内写出交接。去对话里催一句，或让它跑 session_rotate_pm。',
+      'composer.rotateNoAgent': 'PM 会话当前不在线，请求没投递出去（{reason}）。先跟 PM 说一句话唤醒它，再点一次。',
       'composer.rotateReason': '用户从面板点「交接换人」',
       'composer.rotateNote': '（由用户在面板点「交接换人」触发：上一任没来得及写下一步/卡点，请以上面的自动状态为准，先用 project_status 复核再开工。）',
       // ADR-0007：项目指令
@@ -1014,6 +1017,9 @@ window.__ModuleLoader__.load({
       'composer.rotatePct': 'Context {pct}% · hand over',
       'composer.rotateTitle': 'Write the current PM handover, archive it, and open a fresh PM. The new PM reads the handover on its first step, so nothing is lost. Safe to click anytime; do it earlier when context is tight.',
       'composer.rotating': 'Handing over…',
+      'composer.rotateWaiting': 'Waiting for the PM to write…',
+      'composer.rotateTimeout': 'The PM did not write a handover within 3 minutes. Nudge it in the chat, or ask it to run session_rotate_pm.',
+      'composer.rotateNoAgent': 'The PM session is not live, so the request was not delivered ({reason}). Wake it with a message, then click again.',
       'composer.rotateReason': 'user clicked "hand over" in the panel',
       'composer.rotateNote': '(Triggered by the user clicking "hand over": the previous PM did not write next steps or blockers. Trust the auto-generated state above and re-check with project_status before continuing.)',
       // ADR-0007: project directives
@@ -1282,6 +1288,8 @@ window.__ModuleLoader__.load({
         pmPressure: value.pmPressure && typeof value.pmPressure === 'object' ? value.pmPressure : null,
         // ADR-0007：项目指令。归一化必须显式透传，否则面板看不到（同 progress/pmPressure 的坑）。
         notes: Array.isArray(value.notes) ? value.notes : [],
+        // ADR-0005 §2.7：交接版本（按钮靠它判断 PM 写完没有）。
+        handover: value.handover && typeof value.handover === 'object' ? value.handover : null,
         root: typeof value.root === 'string' ? value.root : null,
         workspaceId: typeof value.workspaceId === 'string' ? value.workspaceId : null,
         pendingDecisions: Array.isArray(value.pendingDecisions) ? value.pendingDecisions : [],
@@ -2281,6 +2289,8 @@ window.__ModuleLoader__.load({
     // Observable hub shared by the panel and the two PM session seats. One snapshot fetch and one
     // EventSource per project root, reference counted; SSE 'change' reloads the snapshot (no polling).
     // =============================================================================================
+    // ADR-0005 §2.7：点「交接换人」后等 PM 写交接的最长时间。
+    const ROTATE_WAIT_MS = 3 * 60 * 1000
     const SSE_CLOSE_LINGER_MS = 1500
     const SSE_REFRESH_DEBOUNCE_MS = 120
 
@@ -3558,6 +3568,7 @@ window.__ModuleLoader__.load({
       const [kind, setKind] = React.useState('directive')
       const [busy, setBusy] = React.useState(false)
       const [error, setError] = React.useState(null)
+      // ADR-0005 §2.7：阶段一发出「请 PM 写交接」后，等 snapshot.handover.version 变大再进阶段二。
       const save = async function (payload) {
         if (busy || !actions || typeof actions.saveNote !== 'function') return
         setBusy(true)
@@ -4733,6 +4744,29 @@ window.__ModuleLoader__.load({
       const context = useSessionProjectContext(hub, runtime, sessionId)
       const [busy, setBusy] = React.useState(false)
       const [error, setError] = React.useState(null)
+      // ADR-0005 §2.7：阶段一发出「请 PM 写交接」后，等 snapshot.handover.version 变大再进阶段二。
+      const [pendingRotate, setPendingRotate] = React.useState(null)
+      const handoverVersion = context.snapshot && context.snapshot.handover
+        ? Number(context.snapshot.handover.version) || 0
+        : 0
+      React.useEffect(() => {
+        if (!pendingRotate) return undefined
+        if (handoverVersion > pendingRotate.base) {
+          setPendingRotate(null)
+          if (actions && typeof actions.completePmRotation === 'function') {
+            actions.completePmRotation({ root: pendingRotate.root, workspaceId: pendingRotate.workspaceId })
+              .catch((err) => setError(String(err && err.message ? err.message : err)))
+          }
+          return undefined
+        }
+        if (Date.now() >= pendingRotate.deadline) {
+          setPendingRotate(null)
+          setError(t('composer.rotateTimeout'))
+          return undefined
+        }
+        const timer = setTimeout(() => setPendingRotate((current) => (current ? Object.assign({}, current) : null)), 1000)
+        return () => clearTimeout(timer)
+      }, [pendingRotate, handoverVersion])
       if (!context.isPM) return null
       const snapshot = context.snapshot
       if (!snapshot) return null
@@ -4763,22 +4797,24 @@ window.__ModuleLoader__.load({
       const pressure = boundToMe ? snapshot.pmPressure : null
       const pct = pressure && Number.isFinite(pressure.percent) ? Math.round(pressure.percent * 100) : null
       const level = pressure && typeof pressure.level === 'string' ? pressure.level : 'ok'
-      const rotateLabel = busy
-        ? t('composer.rotating')
+      const rotateLabel = pendingRotate
+        ? t('composer.rotateWaiting')
+        : busy
+          ? t('composer.rotating')
         : pct === null
           ? t('composer.rotate')
           : t('composer.rotatePct', { pct })
       const onRotate = async function () {
-        if (busy || !actions || typeof actions.rotatePm !== 'function') return
+        if (busy || pendingRotate || !actions || typeof actions.requestPmRotation !== 'function') return
         setBusy(true)
         setError(null)
         try {
-          await actions.rotatePm({
-            root: snapshot.root,
-            workspaceId: snapshot.workspaceId,
-            note: t('composer.rotateNote'),
-            reason: t('composer.rotateReason'),
-          })
+          const result = await actions.requestPmRotation({ root: snapshot.root })
+          if (result && result.delivered === false) {
+            throw new Error(t('composer.rotateNoAgent', { reason: String((result && result.reason) || '-') }))
+          }
+          const base = result && result.handover && Number.isFinite(Number(result.handover.version)) ? Number(result.handover.version) : 0
+          setPendingRotate({ base: base, deadline: Date.now() + ROTATE_WAIT_MS, root: snapshot.root, workspaceId: snapshot.workspaceId })
         } catch (err) {
           setError(String(err && err.message ? err.message : err))
         } finally {
@@ -4796,7 +4832,7 @@ window.__ModuleLoader__.load({
         boundToMe ? h('button', {
           type: 'button',
           className: 'wb-dock-rotate' + (level === 'critical' ? ' is-critical' : level === 'warn' ? ' is-warn' : ''),
-          disabled: busy,
+          disabled: busy || Boolean(pendingRotate),
           title: t('composer.rotateTitle'),
           'aria-label': rotateLabel,
           onClick: onRotate,
@@ -5049,26 +5085,27 @@ window.__ModuleLoader__.load({
         },
         enterPM: (options) => enterProjectPM(ctx, api, hub, runtime, options),
         /**
-         * ADR-0005：一键「交接换人」（面板按钮与 PM 会话都走这里）。
+         * ADR-0005 §2.7：一键「交接换人」= 两阶段。
          *
-         * 顺序是有讲究的：
-         *   ① 先写交接（服务端 /rotate-pm）—— 失败就整个中止，旧 PM 原封不动；
-         *   ② 再建新 PM 会话 —— session/created 钩子会在这一步绑定并**归档旧 PM**；
-         *   ③ POST /pm 幂等补齐（钩子可能没跑，或跑得比这里晚）；
-         *   ④ 刷新快照并打开新会话。
-         * ②③ 之后再归档，所以「写交接失败」不会留下没有 PM 的空窗。
+         * 为什么不让服务端直接生成交接：实测那样出来的模板「太简陋」——§1 用户硬约束、
+         * §2 未兑现承诺、§4 依赖链、§5 已作废结论、§7 决策史、§8 已知坑、§10 不要做，
+         * 这七节**项目库推不出来**，只有当前 PM 有上下文。所以：
+         *   阶段一（requestPmRotation）：给当前 PM 发一条消息，让它用 session_rotate_pm 按 10 节模板写。
+         *   阶段二（completePmRotation）：面板看到 handover.version 涨了之后，才建新会话 + 绑定 + 打开；
+         *     旧 PM 在绑定的同一事务里让位，随后被真归档。
          */
-        rotatePm: async (options) => {
+        requestPmRotation: async (options) => {
+          const settings = options || {}
+          const root = settings.root
+          if (typeof root !== 'string' || root === '') throw new Error('requestPmRotation: 缺少项目 root')
+          return api.rotatePm({ root: root, action: 'request', note: settings.note })
+        },
+        completePmRotation: async (options) => {
           const settings = options || {}
           const root = settings.root
           const workspaceId = settings.workspaceId
-          if (typeof root !== 'string' || root === '') throw new Error('rotatePm: 缺少项目 root')
-          if (typeof workspaceId !== 'string' || workspaceId === '') throw new Error('rotatePm: 缺少 workspaceId')
-          const handover = await api.rotatePm({
-            root,
-            note: settings.note,
-            reason: settings.reason,
-          })
+          if (typeof root !== 'string' || root === '') throw new Error('completePmRotation: 缺少项目 root')
+          if (typeof workspaceId !== 'string' || workspaceId === '') throw new Error('completePmRotation: 缺少 workspaceId')
           const sessionId = await runtime.createPMSession(workspaceId)
           let bindError = null
           try {
@@ -5078,7 +5115,7 @@ window.__ModuleLoader__.load({
           }
           hub.refreshSnapshot(root, true)
           runtime.openSession(sessionId)
-          return { handover, sessionId, bindError }
+          return { sessionId: sessionId, bindError: bindError }
         },
         submitDecision: async (payload) => {
           const result = await api.decision(payload)

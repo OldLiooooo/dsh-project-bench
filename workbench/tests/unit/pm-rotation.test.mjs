@@ -147,11 +147,14 @@ test('ADR-0005 没写交接时自动生成确定性交接：含进度/在办切�
   assert.equal(doc.type, 'handoff')
   const version = docs.getDocVersion(env.db, doc.id, doc.currentVersion)
   const text = version.content
-  assert.match(text, /PM 交接/)
-  assert.match(text, /在办切片/)
-  assert.match(text, /码农-gateway-实现/, '活跃任务会话要进交接')
+  assert.match(text, /^# PM 交接 v1 — /, '标题要带版本与时间')
+  assert.match(text, /## 0\. 一句话/)
+  assert.match(text, /## 1\. 用户的硬约束/)
+  assert.match(text, /## 10\. 不要做/, '10 节模板必须齐全')
+  assert.match(text, /在办 1/, '在办切片数要进 §0 自动行')
+  assert.match(text, /码农-gateway-实现/, '活跃任务会话要进 §3')
   assert.match(text, /已验收 0\/2/, '进度要进交接（确定性推导）')
-  assert.match(text, /接手须知/)
+  assert.match(text, /（未写。⚠ 下一个 PM 会因此重复踩坑/, 'PM 没写硬约束时要显式警示')
   // 非空但要有界
   assert.ok(text.length < 8000)
 })
@@ -187,14 +190,18 @@ test('ADR-0005 新 PM 首步 L2 注入交接（且挤压「最近事件」省预
   project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-1' })
   env.db.tx(() => {
     pmRotation.writeHandover(env.db, { store: env.deps.store, docs: env.deps.docs }, {
-      text: '下一步：验收 gateway 切片。卡点：CI 红。',
+      sections: {
+        status: 'gateway 切片待验收。',
+        constraints: ['「CI 红不算绿」→ 先修 CI'],
+        next: ['验收 gateway 切片'],
+      },
       fromName: store.PM_SESSION_NAME, rotation: 1, authorSession: 'dsh-pm-1',
     })
   })
   project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-2' })
   const compiled = compileContext(env.db, { roleKind: 'pm', includeL1: true, includeL2: true })
   assert.match(compiled.parts.l2, /PM 交接/, 'L2 必须带交接')
-  assert.match(compiled.parts.l2, /CI 红/, '交接正文要进 L2')
+  assert.match(compiled.parts.l2, /CI 红不算绿/, '§1 硬约束要进 L2 摘要')
   assert.match(compiled.parts.l2, /在办切片/, '在办切片仍在')
   assert.ok(compiled.used <= 2000, '总注入不得超硬上限，实际 ' + compiled.used)
 })

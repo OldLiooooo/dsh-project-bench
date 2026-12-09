@@ -2,10 +2,10 @@
 // 安全：每个 handler 第一行先过 ctx.connection.requestRejection(req)（Host/Origin 围栏 + 登录 cookie），
 // 未认证一律 401/403；POST 只接受人的面板操作（初始化/决策拍板/PM 绑定），agent 没有写入口。
 import { projectError } from './registry.js'
-import { initProject, resolveDecisionAction, bindPmSession, replayExports, pmEnsure } from './project.js'
+import { initProject, resolveDecisionAction, bindPmSession, replayExports, pmEnsure, wakePm } from './project.js'
 import { resolveIdentity, listIdentities } from './identity.js'
 import { buildSnapshot, sliceDetail, docPreview, timelinePage } from './snapshot.js'
-import { writeHandover, rotationCounter } from './pm-rotation.js'
+import { writeHandover, rotationCounter, latestHandover } from './pm-rotation.js'
 import { addNote, updateNote, closeNote } from './pm-notes.js'
 import { completePmRotation } from './session-hooks.js'
 import { markSessionStartInjection } from './context.js'
@@ -353,6 +353,16 @@ export function createApi(ctx, registry, bus) {
     sendJson(res, 200, { projects })
   }
 
+  /** 交接摘要（面板用它判断「PM 写完了没有」）。 */
+  function snapshotHandover(db) {
+    try {
+      const h = latestHandover(db, { store: storeApi, docs: docsApi })
+      return h ? { docId: h.docId, version: h.version, updatedAt: h.updatedAt } : null
+    } catch (error) {
+      return null
+    }
+  }
+
   function handleSnapshot(url, res) {
     const { workspace, db } = resolveProject(url.searchParams)
     if (!db) {
@@ -528,6 +538,154 @@ export function createApi(ctx, registry, bus) {
           ok: true, root: workspace.root, workspaceId: workspace.workspaceId,
           decision: result.decision, actions: result.actions, exportResult: result.exportResult,
           separation: result.separation, wake: result.wake, revision: result.revision,
+        })
+        return
+      }
+      case '/notes': {
+        // ADR-0007：项目指令的**人**入口（面板）。与 PM 的 project_notes 工具读写同一份数据。
+        //
+        // 为什么面板也要有：用户在 PM 会话里顺口说一句，PM 不一定记得记；
+        // 而「无人值守有限」「优先 workbuddy」这类约定丢了要重说一遍。所以给一条不依赖模型的路。
+        const db = registry.open(workspace.root)
+        if (!db) throw projectError('NOT_INITIALIZED', 'project is not initialized: ' + workspace.root, 409)
+        const action = typeof body.action === 'string' ? body.action : 'add'
+        let result
+        if (action === 'add') {
+          result = { note: addNote(db, {
+            text: body.text,
+            kind: body.kind,
+            createdBy: 'user',
+            authorSession: typeof body.dshSessionId === 'string' ? body.dshSessionId : undefined,
+          }) }
+        } else if (action === 'update') {
+          result = { note: updateNote(db, { id: body.id, text: body.text, kind: body.kind }) }
+        } else if (action === 'close') {
+          result = { note: closeNote(db, { id: body.id, status: body.status, reason: body.reason, closedBy: 'user' }) }
+        } else {
+          throw projectError('INVALID', 'unknown action: ' + action + '（add | update | close）', 400)
+        }
+        const notesRevision = db.revision()
+        emitChange(workspace.root, notesRevision)
+        sendJson(res, 200, { ok: true, root: workspace.root, workspaceId: workspace.workspaceId, note: result.note, revision: notesRevision })
+        return
+      }
+      case '/exports/replay': {
+        // 导出补偿（v4）：把 pending/failed 的导出意图重新落地。
+        // 与「重新批准」解耦：阶段推进是人签的字，文件是可再生的派生物。
+        const db = registry.open(workspace.root)
+        if (!db) throw projectError('NOT_INITIALIZED', 'project is not initialized: ' + workspace.root, 409)
+        const result = replayExports(db, {
+          root: workspace.root,
+          batchId: typeof body.batchId === 'string' && body.batchId.trim() ? body.batchId.trim() : undefined,
+        })
+        emitChange(workspace.root, result.revision)
+        sendJson(res, 200, { ok: true, root: workspace.root, workspaceId: workspace.workspaceId, ...result })
+        return
+      }
+      case '/pm': {
+        const db = registry.open(workspace.root)
+        if (!db) throw projectError('NOT_INITIALIZED', 'project is not initialized: ' + workspace.root, 409)
+        const session = bindPmSession(db, {
+          dshSessionId: body.dshSessionId,
+          name: body.name,
+          provider: body.provider,
+          model: body.model,
+          reasoningEffort: body.reasoningEffort,
+        })
+        // ADR-0005 §2.6：绑定后必须重新标记「首步注入」。
+        // 否则若 session/created 钩子没跑（或已消费过），开场那一轮就拿不到 L1/L2，
+        // 交接等于没带过来 —— 这正是用户第一次报的那个现象。
+        try { markSessionStartInjection(session.dshSessionId, undefined) } catch (error) { /* 标记失败不阻断绑定 */ }
+        try { invalidateActorCache(session.dshSessionId) } catch (error) { /* 同上 */ }
+        // ADR-0005 §2.6：轮换收尾（归档上一任 + 新 PM 开场消息）。
+        // 为什么 HTTP 也要调：面板的一键换人里，POST /pm 可能与 session/created 钩子竞争；
+        // 只挂在钩子上时，后跑的那一步会拿到空的 archivedPrevious，于是旧会话不归档、
+        // 新会话也没有开场消息（实测：用户点完换人，看到空白会话 + 旧会话仍在侧边栏）。
+        // archiveSession 幂等，两条路都调无副作用。
+        try { completePmRotation(ctx, db, session, body.dshSessionId) } catch (error) { /* 收尾失败不影响绑定结果 */ }
+        const revision = db.revision()
+        emitChange(workspace.root, revision)
+        sendJson(res, 200, { ok: true, root: workspace.root, workspaceId: workspace.workspaceId, session, revision })
+        return
+      }
+      case '/rotate-pm': {
+        // ADR-0005 §2.7：轮换改成**两阶段**，因为交接必须由 PM 自己写。
+        //
+        //   action='request'（面板按钮默认）：给**当前 PM** 发一条消息，让它用 session_rotate_pm
+        //     按 10 节模板写交接。交接里 §1 用户硬约束 / §2 未兑现承诺 / §4 依赖链 / §5 已作废结论 /
+        //     §7 决策史 / §8 已知坑 / §10 不要做 —— 这些项目库推不出来，只有 PM 有上下文。
+        //     服务端自动生成的那版实测「太简陋」（用户原话），已降级为兜底。
+        //   客户端随后轮询 snapshot.handover.version，看到涨了就建新会话并绑定（旧 PM 在绑定那刻归档）。
+        //   action='handover'（兜底）：PM 已经死了/拿不到 live agent 时，服务端直接写一份确定性交接，
+        //     至少保证新 PM 不是完全失忆。
+        const db = registry.open(workspace.root)
+        if (!db) throw projectError('NOT_INITIALIZED', 'project is not initialized: ' + workspace.root, 409)
+        const pm = pmEnsure(db)
+        if (!pm) throw projectError('NOT_FOUND', '这个项目还没有 PM 会话，无法交接', 409)
+        const action = typeof body.action === 'string' ? body.action : 'request'
+
+        if (action === 'request') {
+          const text = typeof body.note === 'string' && body.note.trim()
+            ? body.note.trim()
+            : [
+                '【交接请求】用户要换 PM。请**现在**用 session_rotate_pm 写一份 10 节交接，写完就停手，不要再派新会话。',
+                '模板要点（缺哪节都要补，写不全等于没交接）：',
+                '0 一句话判断题；1 用户的硬约束（★逐条抄原话）；2 未兑现的承诺；3 在飞会话（写清你交代了什么，清单会自动附上）；',
+                '4 依赖链（谁欠谁）；5 已作废的结论（旧数字不要再用）；6 判据与口径；7 决策史（为什么这么定、被否了什么）；',
+                '8 已知坑（会重复咬人）；9 下一步（按边际价值，写清 resume 条件）；10 不要做。',
+                '写完我会自动拉起新 PM 并归档你，不用你操心。',
+              ].join('')
+          const wake = wakePm(ctx, db, text)
+          try {
+            db.setMeta('pm.rotate.requestedAt', new Date().toISOString())
+            db.appendEvent({
+              kind: 'session/rotate/request',
+              subjectType: 'session',
+              subjectId: pm.id,
+              actorSession: pm.dshSessionId,
+              role: 'PM',
+              payload: { delivered: wake && wake.woke === true, reason: wake && wake.reason ? String(wake.reason) : undefined },
+            })
+          } catch (error) { /* 留痕失败不影响请求 */ }
+          const revision = db.revision()
+          emitChange(workspace.root, revision)
+          sendJson(res, 200, {
+            ok: true, root: workspace.root, workspaceId: workspace.workspaceId,
+            requested: true, delivered: wake && wake.woke === true,
+            reason: wake && wake.reason ? String(wake.reason) : undefined,
+            pm: { id: pm.id, dshSessionId: pm.dshSessionId },
+            handover: snapshotHandover(db),
+            revision,
+          })
+          return
+        }
+
+        // action === 'handover'：服务端兜底写一版
+        let result
+        db.tx(() => {
+          result = writeHandover(db, { store: storeApi, docs: docsApi }, {
+            text: typeof body.note === 'string' ? body.note : '',
+            reason: typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : 'PM 无响应，服务端兜底生成',
+            fromName: pm.name,
+            rotation: rotationCounter(db) + 1,
+            authorSession: pm.dshSessionId,
+          })
+          db.appendEvent({
+            kind: 'session/rotate',
+            subjectType: 'session',
+            subjectId: pm.id,
+            actorSession: pm.dshSessionId,
+            role: 'PM',
+            payload: { handoverDocId: result.docId, handoverVersion: result.version, source: 'server-fallback' },
+          })
+        })
+        const revision = db.revision()
+        emitChange(workspace.root, revision)
+        sendJson(res, 200, {
+          ok: true, root: workspace.root, workspaceId: workspace.workspaceId,
+          handover: { docId: result.docId, version: result.version, created: result.created },
+          pm: { id: pm.id, dshSessionId: pm.dshSessionId },
+          revision,
         })
         return
       }

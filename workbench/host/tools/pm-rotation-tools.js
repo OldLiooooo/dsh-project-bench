@@ -9,20 +9,54 @@
 // `ctx.subagents.startActivation` 与 `ctx.agents.create`，后者需要 owner 上下文）。
 // 所以它的语义是「交接并让位」，由用户点面板的「进入 PM 对话」完成换人；
 // 新 PM 绑定时旧 PM 自动归档（见 project.bindPmSession），新旧不会同时 active。
-import { params, S, requireText, optionalText, notifyWrite } from './spec-helpers.js'
+import { params, S, STRING_ARRAY, requireText, optionalText, notifyWrite } from './spec-helpers.js'
 import { writeHandover, bumpRotation, renderHandover, collectFacts, latestHandover } from '../pm-rotation.js'
+import { fail } from '../db.js'
 
 /** session_rotate_pm：写交接并让位（PM 专用）。 */
 export const sessionRotatePm = {
   name: 'session_rotate_pm',
-  description: '交接并让位：把你的工作写成一份 PM 交接（当前状态由项目库自动生成 + 你写的下一步/卡点/用户最新指令），之后请在面板点「进入 PM 对话」开新 PM。新 PM 首步会读到这份交接；你在它绑定时自动归档（从侧边栏消失），不会有两个 PM 同时干活。上下文吃紧、要换模型、或用户要换人时用它。',
+  description: '交接并让位：按 10 节模板写一份 PM 交接，然后让用户开新 PM（旧 PM 自动归档）。'
+    + '模板里 §1 用户硬约束 / §2 未兑现承诺 / §4 依赖链 / §5 已作废结论 / §7 决策史 / §8 已知坑 / §10 不要做，'
+    + '这些**项目库推不出来**，只有你能写 —— 不写，下一个 PM 就会重复踩坑。'
+    + '§0/§3/§6 会由项目库自动补上事实（阶段、进度、在飞会话、待决策），你只需补「一句话判断」。'
+    + '上下文吃紧、要换模型、或用户要换人时用它；写完后不要再派新会话。',
   parameters: params({
-    handoff: S('交接正文（必填）：下一步做什么 / 卡在哪 / 用户最新的指令与未兑现的承诺'),
-    reason: S('为什么让位（可选，写进事件与交接；例如「上下文吃紧」「用户要求换人」）'),
-  }, ['handoff']),
+    status: S('§0 一句话判断：现在处于什么阶段、卡在什么、几条线在跑（可留空，则由项目库自动生成）'),
+    constraints: STRING_ARRAY('§1 用户的硬约束（★最重要）：逐条抄用户原话，不要改写语气与边界'),
+    promises: STRING_ARRAY('§2 未兑现的承诺：你答应了但没做完的，写清卡在谁身上'),
+    inFlight: STRING_ARRAY('§3 在飞会话的补充说明：每条写「我到底交代了什么」（会话清单会自动附上）'),
+    depends: STRING_ARRAY('§4 依赖链：谁欠谁，用 → 表示先后'),
+    obsolete: STRING_ARRAY('§5 已作废的结论：旧数字/旧判断，写明现在是什么'),
+    criteria: STRING_ARRAY('§6 判据与口径：当前生效的验收判据、不可变的基线'),
+    decisions: STRING_ARRAY('§7 决策史：为什么这么定、被否掉的方案及理由'),
+    pitfalls: STRING_ARRAY('§8 已知坑：会重复咬人的环境/流程坑'),
+    next: STRING_ARRAY('§9 下一步：按边际价值排序，每步写清 resume 条件（前置未完成就先别派）'),
+    dont: STRING_ARRAY('§10 不要做：明确禁止的动作'),
+    handoff: S('（旧参数，可选）一段自由补充，会附在交接末尾'),
+    reason: S('为什么让位（可选，例如「上下文吃紧」「用户要求换人」）'),
+  }, []),
   actors: ['pm'],
   execute: async function (args, _exec, actor, deps) {
-    const text = requireText(args.handoff, 'handoff')
+    const sections = {
+      status: optionalText(args.status),
+      constraints: args.constraints,
+      promises: args.promises,
+      inFlight: args.inFlight,
+      depends: args.depends,
+      obsolete: args.obsolete,
+      criteria: args.criteria,
+      decisions: args.decisions,
+      pitfalls: args.pitfalls,
+      next: args.next,
+      dont: args.dont,
+    }
+    const hasAnySection = ['constraints', 'promises', 'depends', 'obsolete', 'criteria', 'decisions', 'pitfalls', 'next', 'dont']
+      .some(function (key) { return Array.isArray(sections[key]) && sections[key].length > 0 })
+    const text = optionalText(args.handoff)
+    if (!sections.status && !hasAnySection && !text) {
+      throw fail('INVALID', '至少给一节内容（status / constraints / next / dont / … 或旧的 handoff）：空交接等于没交接')
+    }
     const reason = optionalText(args.reason)
     const db = actor.db
     let written
@@ -31,6 +65,7 @@ export const sessionRotatePm = {
       rotation = bumpRotation(db)
       written = writeHandover(db, { store: deps.store, docs: deps.docs }, {
         text: text,
+        sections: sections,
         reason: reason,
         fromName: actor.name,
         rotation: rotation,
@@ -46,6 +81,7 @@ export const sessionRotatePm = {
           handoverDocId: written.docId,
           handoverVersion: written.version,
           rotation: rotation,
+          sections: Object.keys(sections).filter(function (key) { return Array.isArray(sections[key]) ? sections[key].length > 0 : Boolean(sections[key]) }),
           reason: reason || undefined,
         },
       })
@@ -54,14 +90,15 @@ export const sessionRotatePm = {
     const preview = latestHandover(db, { store: deps.store, docs: deps.docs })
     return {
       handover: { docId: written.docId, version: written.version, created: written.created, rotation: rotation },
-      // 把自动生成的那部分回显给 PM：它需要知道「系统替你写了什么」，
-      // 免得以为交接正文就是自己写的那几句。
       autoFacts: collectFacts(db, { store: deps.store, docs: deps.docs }),
+      missingSections: ['constraints', 'next', 'dont'].filter(function (key) {
+        return !(Array.isArray(sections[key]) && sections[key].length > 0)
+      }),
       next: [
         '交接已写入项目库（documents/handoff/pm-handover v' + written.version + '）。',
-        '请用户到右侧栏「项目工作台」点「进入 PM 对话」开新 PM —— 新 PM 首步会读到这份交接。',
-        '你在新 PM 绑定时自动归档（DB 标 archived + 从侧边栏消失），不会有两个 PM 同时干活。',
-        '交接写完后不要再派新会话、不要开始新的工作：你已经是「准备让位」状态，继续干只会让交接立刻过期。',
+        '请用户到右侧栏「项目工作台」点「进入 PM 对话」开新 PM —— 新 PM 首步会读到交接摘要，全文用 doc_get。',
+        '你在新 PM 绑定时自动归档（DB 让位 + 从侧边栏消失），不会有两个 PM 同时干活。',
+        '交接写完后不要再派新会话、不要开始新的工作。',
       ],
       handoverChars: preview ? preview.content.length : 0,
     }
