@@ -160,11 +160,15 @@ export function completePmRotation(ctx, db, bound, selfDshSessionId) {
   }
   // 开场消息：交接是注入到 prompt 的，不跑一轮什么都不显示 —— 用户会以为「交接没带过来」。
   if (bound.handover) {
+    // 开场消息只约束**这一轮**，并明确「下一轮起自行推进」——
+    // 实测（2026-12-09 晚）：写成「等我的指令」会让新 PM 长期缩手缩脚，
+    // 用户的原话是「新 pm 主观能动性下降了」。交接里的 §9 才是它的行动依据。
     const seed = [
       '【接手】你是本项目的新 PM，上一任已归档。交接已写入项目库（handoff/pm-handover v' + String(bound.handover.version || 1) + '），',
       '它就在本次 L2 的「PM 交接」段里。',
-      '请先读交接，然后用三行复述：① 现在在办什么 ② 谁在跑 ③ 卡在哪。',
-      '这一轮不要派新会话、不要改任何东西，等我的指令。',
+      '**这一轮只做一件事**：读交接，用三行复述 ① 在办什么 ② 谁在跑 ③ 卡在哪。本轮不要派会话、不要改动。',
+      '从下一轮起按交接 §9 自行推进（§9 里写明需要用户拍板或 resume 条件未满足的条目除外），不要等我逐条批准。',
+      '§1/§10 是长期约束，但「仅本次/本轮」类指令在交接里应已注明，不要把一次性要求当长期禁令。',
     ].join('')
     // 不 await：收尾不能拖慢绑定/建会话；结果由 pm/seed 事件留痕。
     deliverPmSeed(ctx, db, selfDshSessionId, seed).catch(function (error) {
@@ -515,6 +519,26 @@ export function registerSessionHooks(ctx, registry, bus) {
       // agentPreset 只是宿主给出的新值（用于日志/排障），身份不在这里算：
       // 缓存作废后由 resolveActor → presetOfSession 重新读投影。
       invalidateActorCache(dshSessionId)
+      // 补一个真缺口：会话**创建时**若还不是 project-office（header 冻结在 standard），
+      // session/created 钩子会跳过，于是这条会话永远拿不到 L1/L2 注入 ——
+      // 实测旧 PM（session-b4b181cd，header=standard）跑了一整天，L1/L2 注入次数是 0，
+      // 它只靠 persona + L0 工作，行为因此比「正规 PM」更放得开。
+      // 这里只补**注入标记**，不改 PM 身份（谁当 PM 仍由显式路径决定，免得又出现抢班）。
+      if (String(agentPreset || '') !== 'project-office') return
+      let agent
+      try { agent = ctx.agents && typeof ctx.agents.get === 'function' ? ctx.agents.get(dshSessionId) : undefined } catch (error) { agent = undefined }
+      const session = agent && agent.session
+      const cwd = session && session.header ? session.header.cwd : undefined
+      const rootInfo = cwd ? resolveRoot(registry, cwd) : undefined
+      if (!rootInfo) return
+      let db
+      try { db = registry.open(rootInfo.workspaceId) } catch (error) { db = undefined }
+      if (!db) return
+      let row
+      try { row = store.findSessionByDshId(db, dshSessionId) } catch (error) { row = undefined }
+      if (!row || row.kind !== 'pm' || row.status !== 'active') return
+      markSessionStartInjection(dshSessionId, undefined)
+      remember(sessionIndex, session, { root: rootInfo.root, db: db, kind: 'pm' })
     } catch (error) {
       warn(ctx, 'agent-preset/selected 处理失败（' + String(agentPreset) + '）：' + String(error && error.message ? error.message : error))
     }

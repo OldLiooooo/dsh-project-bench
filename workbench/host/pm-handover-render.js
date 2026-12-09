@@ -64,6 +64,8 @@ export function renderHandover(facts, input = {}) {
   ].filter(Boolean))
 
   // §1 硬约束：★ 最重要。原文照抄，不要改写 —— 改写会丢掉语气与边界。
+  // 但只放**长期**约束：一次性操作指令写进这里，下一个 PM 会当成长期禁令（实测 2026-12-09：
+  // 交接里写了「写完停手、不要派新会话」，新 PM 因此变得畏手畏脚）。
   section(lines, 1, '用户的硬约束（★最重要，DB 推不出来，必须逐条抄原文）', asList(sec.constraints).map(function (item) { return '- ' + item }),
     '（未写。⚠ 下一个 PM 会因此重复踩坑，请务必补上用户说过的话。）')
 
@@ -178,7 +180,9 @@ export function handoverPreview(content, maxChars = HANDOVER_PREVIEW_MAX) {
     out.push(block)
     used += block.length + 2
   }
-  return head + '\n' + out.join('\n\n') + '\n（摘要到此；全文 doc_get handoff/pm-handover）'
+  return head + '\n' + out.join('\n\n')
+    + '\n（摘要到此；全文 doc_get handoff/pm-handover）'
+    + '\n（口径：§1/§10 是**长期**约束；§9 的下一步默认由你自行推进，只有写明「需用户拍板」或 resume 条件未满足的才等。）'
 }
 
 export { HANDOVER_PREVIEW_MAX as HANDOVER_PREVIEW_MAX_DEFAULT }

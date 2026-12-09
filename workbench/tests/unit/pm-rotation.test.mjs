@@ -440,7 +440,8 @@ test('ADR-0005 §2.6 轮换接手：给新 PM 投递开场消息（否则用户�
   assert.equal(delivered[0].id, 'dsh-pm-b', '投给新会话')
   assert.match(delivered[0].text, /【接手】/)
   assert.match(delivered[0].text, /handoff\/pm-handover/)
-  assert.match(delivered[0].text, /不要派新会话/, '开场消息必须同时是安全指令')
+  assert.match(delivered[0].text, /本轮不要派会话/, '开场消息必须把限制限定在「本轮」')
+  assert.match(delivered[0].text, /从下一轮起按交接 §9 自行推进/, '并且要明确交还自主权，否则新 PM 会长期缩手')
   assert.match(delivered[0].text, /卡在哪/, '要让新 PM 复述卡点，用户一眼能判断交接有没有生效')
 })
 
