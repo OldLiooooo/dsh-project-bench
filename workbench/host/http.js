@@ -8,6 +8,8 @@ import { buildSnapshot, sliceDetail, docPreview, timelinePage } from './snapshot
 import { writeHandover, rotationCounter } from './pm-rotation.js'
 import { addNote, updateNote, closeNote } from './pm-notes.js'
 import { completePmRotation } from './session-hooks.js'
+import { markSessionStartInjection } from './context.js'
+import { invalidateActorCache } from './orchestration.js'
 import * as storeApi from './store.js'
 import * as docsApi from './docs.js'
 
@@ -580,6 +582,11 @@ export function createApi(ctx, registry, bus) {
           model: body.model,
           reasoningEffort: body.reasoningEffort,
         })
+        // ADR-0005 §2.6：绑定后必须重新标记「首步注入」。
+        // 否则若 session/created 钩子没跑（或已消费过），开场那一轮就拿不到 L1/L2，
+        // 交接等于没带过来 —— 这正是用户第一次报的那个现象。
+        try { markSessionStartInjection(session.dshSessionId, undefined) } catch (error) { /* 标记失败不阻断绑定 */ }
+        try { invalidateActorCache(session.dshSessionId) } catch (error) { /* 同上 */ }
         // ADR-0005 §2.6：轮换收尾（归档上一任 + 新 PM 开场消息）。
         // 为什么 HTTP 也要调：面板的一键换人里，POST /pm 可能与 session/created 钩子竞争；
         // 只挂在钩子上时，后跑的那一步会拿到空的 archivedPrevious，于是旧会话不归档、

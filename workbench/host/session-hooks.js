@@ -4,6 +4,7 @@
 // - agent/pre-step：维护 per-session 注入状态（首步注入 L1/L2，切切片重新注入）；
 // - session/disposed：active 任务行标 interrupted（不删数据），释放租约；
 // - 插件 apply 时对账：DB 中 active 但无 live agent 的任务会话 → interrupted（PM 保留 active）。
+import { randomUUID } from 'node:crypto'
 import * as store from './store.js'
 import * as leases from './leases.js'
 import * as project from './project.js'
@@ -61,6 +62,62 @@ function remember(sessionIndex, session, entry) {
   if (session && session.id) sessionIndex.set(session.id, entry)
 }
 
+const SEED_POLL_ATTEMPTS = 30
+const SEED_POLL_MS = 250
+
+function sleep(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms) })
+}
+
+/**
+ * 给刚建立/刚打开的会话投递一条开场消息。
+ *
+ * 为什么不直接用 `wakePm`：它走 `ctx.agents.get(dshSessionId)`，而**刚创建的会话还没有
+ * 物化出 Agent**（实测 `wake:false / no-live-pm-agent`），于是开场消息永远发不出去 ——
+ * 用户看到的就是一个空白会话。这里改成轮询等待：客户端建完会话会立刻 openSession，
+ * Agent 随之物化，通常 1–3 次轮询（250ms 一次）就能拿到。
+ * 结果写 `pm/seed` 事件（桌面版看不到 logger，只能靠库里的证据排查）。
+ */
+async function deliverPmSeed(ctx, db, dshSessionId, text) {
+  const message = {
+    id: randomUUID(),
+    role: 'user',
+    content: [{ type: 'text', text: text }],
+    source: { kind: 'project-workbench' },
+  }
+  const record = function (delivered, detail, attempt) {
+    try {
+      if (db && db.appendEvent) {
+        db.appendEvent({
+          kind: 'pm/seed',
+          subjectType: 'session',
+          subjectId: dshSessionId,
+          payload: { delivered: delivered === true, detail: detail ? String(detail).slice(0, 200) : undefined, attempt: attempt },
+        })
+      }
+    } catch (error) { /* 留痕失败不影响投递 */ }
+  }
+  for (let attempt = 1; attempt <= SEED_POLL_ATTEMPTS; attempt += 1) {
+    let agent
+    try { agent = ctx && ctx.agents && typeof ctx.agents.get === 'function' ? ctx.agents.get(dshSessionId) : undefined } catch (error) { agent = undefined }
+    if (agent) {
+      try {
+        if (typeof agent.followup === 'function') agent.followup(message)
+        else if (typeof agent.send === 'function') agent.send(message, 'next-turn', true)
+        else { record(false, 'no-followup-api', attempt); return false }
+        record(true, 'followup', attempt)
+        return true
+      } catch (error) {
+        record(false, String(error && error.message ? error.message : error), attempt)
+        return false
+      }
+    }
+    await sleep(SEED_POLL_MS)
+  }
+  record(false, 'no-live-agent-timeout', SEED_POLL_ATTEMPTS)
+  return false
+}
+
 /**
  * PM 轮换收尾（ADR-0005 §2.6）：归档上一任的 DSH 会话 + 给新 PM 塞开场消息。
  *
@@ -103,20 +160,16 @@ export function completePmRotation(ctx, db, bound, selfDshSessionId) {
   }
   // 开场消息：交接是注入到 prompt 的，不跑一轮什么都不显示 —— 用户会以为「交接没带过来」。
   if (bound.handover) {
-    try {
-      const seed = [
-        '【接手】你是本项目的新 PM，上一任已归档。交接已写入项目库（handoff/pm-handover v' + String(bound.handover.version || 1) + '），',
-        '它就在本次 L2 的「PM 交接」段里。',
-        '请先读交接，然后用三行复述：① 现在在办什么 ② 谁在跑 ③ 卡在哪。',
-        '这一轮不要派新会话、不要改任何东西，等我的指令。',
-      ].join('')
-      const woke = project.wakePm(ctx, db, seed)
-      if (!woke || woke.woke !== true) {
-        warn(ctx, '新 PM 开场消息未投递（' + String((woke && woke.reason) || '-') + '）；用户开口后交接仍会在 L2 注入')
-      }
-    } catch (error) {
+    const seed = [
+      '【接手】你是本项目的新 PM，上一任已归档。交接已写入项目库（handoff/pm-handover v' + String(bound.handover.version || 1) + '），',
+      '它就在本次 L2 的「PM 交接」段里。',
+      '请先读交接，然后用三行复述：① 现在在办什么 ② 谁在跑 ③ 卡在哪。',
+      '这一轮不要派新会话、不要改任何东西，等我的指令。',
+    ].join('')
+    // 不 await：收尾不能拖慢绑定/建会话；结果由 pm/seed 事件留痕。
+    deliverPmSeed(ctx, db, selfDshSessionId, seed).catch(function (error) {
       warn(ctx, '新 PM 开场消息投递失败：' + String(error && error.message ? error.message : error))
-    }
+    })
   }
 }
 

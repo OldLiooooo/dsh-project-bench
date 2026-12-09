@@ -459,3 +459,35 @@ test('ADR-0005 §2.6 收尾幂等：钩子与 POST /pm 都调 completePmRotation
   assert.ok(ev, '必须写 pm/archive 事件（归档失败也要可见）')
   assert.equal(ev.payload.dshSessionId, 'dsh-pm-old')
 })
+
+test('ADR-0005 §2.6 投递器：agent 稍后才物化也能送达（轮询），并写 pm/seed 留痕', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  const { completePmRotation } = await import('../../host/session-hooks.js')
+  const delivered = []
+  let calls = 0
+  // 前 2 次拿不到 agent（模拟会话刚建、还没物化），第 3 次才有
+  env.ctx.agents = {
+    list: () => [],
+    get: () => { calls += 1; return calls >= 3 ? { status: 'idle', followup: (m) => { delivered.push(m.content[0].text) } } : undefined },
+  }
+  const reg = {
+    rootForWorkspace: () => ({ workspaceId: 'ws-1', root: env.root }),
+    open: () => env.db, ensure: () => env.db,
+    listProjects: () => [{ workspaceId: 'ws-1', root: env.root, exists: true }],
+    projectJson: () => ({}), closeAll: () => {},
+  }
+  project.initProject(reg, { workspaceId: 'ws-1' })
+  project.bindPmSession(env.db, { dshSessionId: 'dsh-old' })
+  const bound = project.bindPmSession(env.db, { dshSessionId: 'dsh-new' })
+  completePmRotation(env.ctx, env.db, bound, 'dsh-new')
+
+  // 轮询 250ms 一次：等到第 3 次调用才拿到 agent
+  await new Promise((resolve) => setTimeout(resolve, 800))
+  assert.equal(delivered.length, 1, 'agent 晚物化时仍要送达（这是用户看到空白会话的根因）')
+  assert.ok(calls >= 3, '应该轮询了多次，实际 ' + calls)
+  const seedEvent = env.db.listEvents({ limit: 50 }).find((event) => event.kind === 'pm/seed')
+  assert.ok(seedEvent, '必须写 pm/seed 事件')
+  assert.equal(seedEvent.payload.delivered, true)
+  assert.equal(seedEvent.payload.attempt, 3)
+})
