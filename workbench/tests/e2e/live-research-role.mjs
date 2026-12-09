@@ -11,6 +11,7 @@
 // 前置：实例已装本 bundle 且配好真实模型（devhome-model.patch.yml）。
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import process from 'node:process'
 import * as H from './harness.mjs'
 
@@ -225,7 +226,15 @@ async function main() {
   process.exitCode = failed === 0 ? 0 : 1
 }
 
-main().catch((error) => {
-  console.error('[live-research] ERROR ' + String(error && error.stack ? error.stack : error).slice(0, 1200))
-  process.exitCode = 2
-})
+// 只在被直接执行时跑 —— 与 replay-14-steps / instance-http / live-e2e 保持同一条守卫。
+// 为什么必须有：`check-syntax.mjs` 会**动态 import** 每个非 *.test.mjs 的脚本，
+// 没有这条守卫时，跑一次语法检查就会真的连实例、要 cookie、然后报错刷屏
+// （[live-research] ERROR 需要 --cookie-file）—— 门禁输出被污染，而且检查本身不再无副作用。
+const entry = process.argv[1]
+const isMain = Boolean(entry) && pathToFileURL(resolve(entry)).href === pathToFileURL(fileURLToPath(import.meta.url)).href
+if (isMain) {
+  main().catch((error) => {
+    console.error('[live-research] ERROR ' + String(error && error.stack ? error.stack : error).slice(0, 1200))
+    process.exitCode = 2
+  })
+}
