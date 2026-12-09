@@ -61,6 +61,65 @@ function remember(sessionIndex, session, entry) {
   if (session && session.id) sessionIndex.set(session.id, entry)
 }
 
+/**
+ * PM 轮换收尾（ADR-0005 §2.6）：归档上一任的 DSH 会话 + 给新 PM 塞开场消息。
+ *
+ * 为什么必须抽成函数并被**两条路**调用：绑定可能由 `session/created` 钩子做，
+ * 也可能由面板的 `POST /pm` 先做（客户端 rotatePm 的第 ③ 步，或用户手动点「进入 PM 对话」）。
+ * 谁后跑谁的 `bindPmSession` 就会拿到空的 `archivedPrevious` —— 早先只挂在钩子上，
+ * 于是实测出现过「DB 明明换了 PM，但旧会话没从侧边栏归档、新会话也没有开场消息」。
+ * `archiveSession` 本身幂等（已归档再调直接 resolve），所以两条路都调是安全的。
+ * @param {object} ctx Cordis 上下文
+ * @param {object} bound bindPmSession 的返回值
+ * @param {string} selfDshSessionId 本次绑定的会话 id（不归档自己）
+ */
+export function completePmRotation(ctx, db, bound, selfDshSessionId) {
+  if (!bound) return
+  const previous = Array.isArray(bound.archivedPrevious) ? bound.archivedPrevious : []
+  const orphans = previous.filter(function (row) { return row.dshSessionId && row.dshSessionId !== selfDshSessionId })
+  if (orphans.length > 0) {
+    Promise.resolve().then(async function () {
+      for (const row of orphans) {
+        const result = await archiveDshSession(ctx, row.dshSessionId)
+        // 归档失败过去只 warn（桌面版看不到），所以在项目库里留一条可见证据。
+        try {
+          db && db.appendEvent
+            ? db.appendEvent({
+                kind: 'pm/archive',
+                subjectType: 'session',
+                subjectId: row.id,
+                payload: { dshSessionId: row.dshSessionId, archived: result.archived === true, reason: result.reason || undefined, message: result.message ? String(result.message).slice(0, 300) : undefined },
+              })
+            : undefined
+        } catch (error) { /* 事件写失败不影响归档 */ }
+        if (!result.archived) {
+          warn(ctx, '旧 PM 会话未能从侧边栏归档（' + row.dshSessionId + '）：' + (result.reason || '-')
+            + '；项目库里已让位，工具面不会再生效')
+        }
+      }
+    }).catch(function (error) {
+      warn(ctx, '归档旧 PM 会话时出错：' + String(error && error.message ? error.message : error))
+    })
+  }
+  // 开场消息：交接是注入到 prompt 的，不跑一轮什么都不显示 —— 用户会以为「交接没带过来」。
+  if (bound.handover) {
+    try {
+      const seed = [
+        '【接手】你是本项目的新 PM，上一任已归档。交接已写入项目库（handoff/pm-handover v' + String(bound.handover.version || 1) + '），',
+        '它就在本次 L2 的「PM 交接」段里。',
+        '请先读交接，然后用三行复述：① 现在在办什么 ② 谁在跑 ③ 卡在哪。',
+        '这一轮不要派新会话、不要改任何东西，等我的指令。',
+      ].join('')
+      const woke = project.wakePm(ctx, db, seed)
+      if (!woke || woke.woke !== true) {
+        warn(ctx, '新 PM 开场消息未投递（' + String((woke && woke.reason) || '-') + '）；用户开口后交接仍会在 L2 注入')
+      }
+    } catch (error) {
+      warn(ctx, '新 PM 开场消息投递失败：' + String(error && error.message ? error.message : error))
+    }
+  }
+}
+
 /** PM 会话创建：初始化项目 + 登记/切换 PM 行（幂等）+ 归档上一任（ADR-0005）。 */
 function handlePmCreated(ctx, registry, bus, sessionIndex, session) {
   const rootInfo = resolveRoot(registry, cwdOf(session))
@@ -80,29 +139,13 @@ function handlePmCreated(ctx, registry, bus, sessionIndex, session) {
   } catch (error) {
     warn(ctx, '登记 PM 会话失败：' + String(error && error.message ? error.message : error))
   }
-  // ADR-0005：上一任 PM 在 bindPmSession 里已经标 archived（DB 已提交、事务已闭），
-  // 这里把它在 DSH 侧**真归档**。只改 DB 不改 DSH 的话，旧会话还挂在侧边栏里，
-  // 用户下次点进去就会在一个「工具面已关闭」的死 PM 里接着聊（参考实现列为首要坑）。
-  // 归档的是**别人**，不是本会话，所以可以立即执行，不需要延迟。
-  const previous = bound && Array.isArray(bound.archivedPrevious) ? bound.archivedPrevious : []
-  const orphans = previous.filter(function (row) { return row.dshSessionId && row.dshSessionId !== session.id })
-  if (orphans.length > 0) {
-    Promise.resolve().then(async function () {
-      for (const row of orphans) {
-        const result = await archiveDshSession(ctx, row.dshSessionId)
-        if (!result.archived) {
-          warn(ctx, '旧 PM 会话未能从侧边栏归档（' + row.dshSessionId + '）：' + (result.reason || '-')
-            + '；项目库里已标 archived，工具面不会再生效')
-        }
-      }
-    }).catch(function (error) {
-      warn(ctx, '归档旧 PM 会话时出错：' + String(error && error.message ? error.message : error))
-    })
-  }
   remember(sessionIndex, session, { root: rootInfo.root, db: db, kind: 'pm' })
   markSessionStartInjection(session.id, undefined)
   invalidateActorCache(session.id)
   emitChange(bus, db, rootInfo.root)
+  // ADR-0005 §2.6：归档上一任 + 给新 PM 开场消息（与 POST /pm 共用同一份收尾逻辑）。
+  // 注意顺序：markSessionStartInjection 必须先跑（同步），否则开场那一轮拿不到 L2 交接。
+  completePmRotation(ctx, db, bound, session.id)
 }
 
 /** 任务会话创建：绑定 PM 预登记的 task 行（按 dshSessionId），准备首步注入。 */

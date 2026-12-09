@@ -7,6 +7,7 @@ import { resolveIdentity, listIdentities } from './identity.js'
 import { buildSnapshot, sliceDetail, docPreview, timelinePage } from './snapshot.js'
 import { writeHandover, rotationCounter } from './pm-rotation.js'
 import { addNote, updateNote, closeNote } from './pm-notes.js'
+import { completePmRotation } from './session-hooks.js'
 import * as storeApi from './store.js'
 import * as docsApi from './docs.js'
 
@@ -579,6 +580,12 @@ export function createApi(ctx, registry, bus) {
           model: body.model,
           reasoningEffort: body.reasoningEffort,
         })
+        // ADR-0005 §2.6：轮换收尾（归档上一任 + 新 PM 开场消息）。
+        // 为什么 HTTP 也要调：面板的一键换人里，POST /pm 可能与 session/created 钩子竞争；
+        // 只挂在钩子上时，后跑的那一步会拿到空的 archivedPrevious，于是旧会话不归档、
+        // 新会话也没有开场消息（实测：用户点完换人，看到空白会话 + 旧会话仍在侧边栏）。
+        // archiveSession 幂等，两条路都调无副作用。
+        try { completePmRotation(ctx, db, session, body.dshSessionId) } catch (error) { /* 收尾失败不影响绑定结果 */ }
         const revision = db.revision()
         emitChange(workspace.root, revision)
         sendJson(res, 200, { ok: true, root: workspace.root, workspaceId: workspace.workspaceId, session, revision })

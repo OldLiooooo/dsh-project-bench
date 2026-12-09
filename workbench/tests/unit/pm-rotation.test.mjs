@@ -390,3 +390,72 @@ test('ADR-0005 §2.5 面板数据：/snapshot 带上 pmPressure（session/event 
   listeners['session/event'][0](other, { type: 'assistant/message', data: { usage: { inputTokens: 999999 } } })
   assert.equal(buildSnapshot(env.db, { root: env.root }).pmPressure.tokens, 72000)
 })
+
+test('ADR-0005 §2.6 轮换接手：给新 PM 投递开场消息（否则用户看到空白会话 = 以为没交接）', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  pmRotation.resetPressure()
+  t.after(() => pmRotation.resetPressure())
+  const { registerSessionHooks } = await import('../../host/session-hooks.js')
+  const listeners = {}
+  env.ctx.on = (name, handler) => { (listeners[name] = listeners[name] || []).push(handler) }
+  // 让 wakePm 找得到 live agent：收集它要投递的文本
+  const delivered = []
+  env.ctx.agents = {
+    list: () => [],
+    get: (id) => ({ status: 'idle', followup: (message) => { delivered.push({ id, text: message.content[0].text }) } }),
+  }
+  registerSessionHooks(env.ctx, env.registry, env.bus)
+  project.initProject(env.registry, { workspaceId: 'ws-1' })
+
+  // 第一个 PM：没有上一任 → 不该有开场消息
+  listeners['session/created'][0]({ id: 'dsh-pm-a', header: { cwd: env.root, agentPreset: 'project-office' } })
+  assert.equal(delivered.length, 0, '首次建 PM 不投递接手开场消息')
+
+  // 换 PM：有交接 → 必须投递一条，且说明「先读交接 / 这轮别动」
+  listeners['session/created'][0]({ id: 'dsh-pm-b', header: { cwd: env.root, agentPreset: 'project-office' } })
+  assert.equal(delivered.length, 1, '轮换时必须投递开场消息')
+  assert.equal(delivered[0].id, 'dsh-pm-b', '投给新会话')
+  assert.match(delivered[0].text, /【接手】/)
+  assert.match(delivered[0].text, /handoff\/pm-handover/)
+  assert.match(delivered[0].text, /不要派新会话/, '开场消息必须同时是安全指令')
+  assert.match(delivered[0].text, /卡在哪/, '要让新 PM 复述卡点，用户一眼能判断交接有没有生效')
+})
+
+test('ADR-0005 §2.6 收尾幂等：钩子与 POST /pm 都调 completePmRotation 时，开场消息只发一次', async (t) => {
+  const env = createEnv()
+  t.after(() => env.dispose())
+  const { completePmRotation } = await import('../../host/session-hooks.js')
+  const delivered = []
+  env.ctx.agents = {
+    list: () => [],
+    get: (id) => ({ status: 'idle', followup: (message) => { delivered.push(message.content[0].text) } }),
+  }
+  const reg = {
+    rootForWorkspace: () => ({ workspaceId: 'ws-1', root: env.root }),
+    open: () => env.db, ensure: () => env.db,
+    listProjects: () => [{ workspaceId: 'ws-1', root: env.root, exists: true }],
+    projectJson: () => ({}), closeAll: () => {},
+  }
+  project.initProject(reg, { workspaceId: 'ws-1' })
+  project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-old' })
+  const bound = project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-new' })
+  assert.equal(bound.archivedPrevious.length, 1)
+
+  // 第一条路（钩子）调一次
+  completePmRotation(env.ctx, env.db, bound, 'dsh-pm-new')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(delivered.length, 1, '第一次收尾发一条开场消息')
+
+  // 第二条路（POST /pm）再调一次：此时已无 archivedPrevious / handover → 不该重复发
+  const rebound = project.bindPmSession(env.db, { dshSessionId: 'dsh-pm-new' })
+  assert.deepEqual(rebound.archivedPrevious, [])
+  completePmRotation(env.ctx, env.db, rebound, 'dsh-pm-new')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(delivered.length, 1, '重复调用不得再发开场消息（否则新 PM 会收到两条【接手】）')
+
+  // 归档结果留痕：桌面版看不到 logger.warn，所以写进项目库
+  const ev = env.db.listEvents({ limit: 50 }).find((event) => event.kind === 'pm/archive')
+  assert.ok(ev, '必须写 pm/archive 事件（归档失败也要可见）')
+  assert.equal(ev.payload.dshSessionId, 'dsh-pm-old')
+})
