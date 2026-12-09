@@ -543,6 +543,11 @@ export const sessionFinishTask = {
             basis: scopeCheck.basis,
             verifiable: scopeCheck.verifiable === true,
             counts: scopeCheck.counts,
+            // F9：三类口径事实一并落库 —— 事后能回答「这次收工剔掉了哪些上游文件、
+            // 哪些声明是空的、docs 里有没有人绕过 doc_write 手写」。
+            staleScopes: Array.isArray(scopeCheck.staleScopes) ? scopeCheck.staleScopes.slice(0, 20) : [],
+            upstreamFiles: Array.isArray(scopeCheck.upstreamFiles) ? scopeCheck.upstreamFiles.slice(0, 40) : [],
+            handwrittenDocs: Array.isArray(scopeCheck.handwrittenDocs) ? scopeCheck.handwrittenDocs.slice(0, 20) : [],
             outOfScope: Array.isArray(scopeCheck.outOfScope) ? scopeCheck.outOfScope.slice(0, 40) : [],
             acceptedOutOfScope: args.acceptedOutOfScope === true,
             blockOutOfScope: !isFailedFinish,

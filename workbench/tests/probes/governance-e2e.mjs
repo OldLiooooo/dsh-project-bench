@@ -236,6 +236,11 @@ check('⑩a 有证据但 docIds 为空 → GATE_DELIVERABLE_INVALID（空门禁�
 const evidence = await callTool('evidence_add', {
   kind: 'review', resultSummary: 'PRD 评审：链接与目录检查通过', sliceId: slice.slice.id,
 }, taskAgentObj)
+// v8 / A1：门禁要求「命令原文 + 退出码 0」的证据。探针自己也必须给，否则验的就是旧口径。
+const commandEvidence = await callTool('evidence_add', {
+  kind: 'command', command: 'node tools/engineering/verify.mjs --tier=gate', exitCode: 0,
+  resultSummary: 'gate 档 PASS（探针记录）', sliceId: slice.slice.id,
+}, taskAgentObj)
 // 门禁现在必须点名文档（v6.6）。用领域层直接建一篇 prd —— 探针要验的是「真实判据红灯」，
 // 不是 doc_write 的阶段类型校验，所以不走工具面、不引入无关依赖。
 const docsApi = await load('host/docs.js')
@@ -249,7 +254,7 @@ const unregisteredDir = join(SANDBOX, 'probe-unregistered-dir')
 await mkdir(unregisteredDir, { recursive: true })
 await writeFile(join(unregisteredDir, 'README.md'), '# 未登记目录（探针制造的红灯）\n', 'utf8')
 const gatePrecheck = await callTool('gate_submit', {
-  gate: 'PRD-AUDIT', sliceId: slice.slice.id, docIds: [gateDoc.id], evidenceIds: [evidence.evidence.id],
+  gate: 'PRD-AUDIT', sliceId: slice.slice.id, docIds: [gateDoc.id], evidenceIds: [evidence.evidence.id, commandEvidence.evidence.id],
   summary: '申请 PRD-AUDIT 门禁',
 }, pm).then(() => undefined).catch((error) => error)
 check('⑪ 真实判据红灯 → gate_submit 被拒（GATE_PRECHECK_FAILED）', gatePrecheck && gatePrecheck.code === 'GATE_PRECHECK_FAILED', gatePrecheck ? String(gatePrecheck.message).slice(0, 200) : 'no error')
@@ -291,7 +296,7 @@ const recheck = await (await load('host/checkers.js')).runProjectCheckers(SANDBO
 check('⑭ 补齐记忆后判据转绿（真实的 green，不是绕过）', recheck.ok === true, (await load('host/checkers.js')).summarizeCheckRun(recheck).split(String.fromCharCode(10))[0])
 
 const gateGreen = await callTool('gate_submit', {
-  gate: 'PRD-AUDIT', sliceId: slice.slice.id, docIds: [gateDoc.id], evidenceIds: [evidence.evidence.id],
+  gate: 'PRD-AUDIT', sliceId: slice.slice.id, docIds: [gateDoc.id], evidenceIds: [evidence.evidence.id, commandEvidence.evidence.id],
   summary: '申请 PRD-AUDIT 门禁（判据已绿）',
 }, pm)
 check('⑮ 判据绿 → gate_submit 成功并生成 pending approval', Boolean(gateGreen.approvalId) && gateGreen.machineCheck && gateGreen.machineCheck.ok === true, 'approvalId=' + String(gateGreen.approvalId))

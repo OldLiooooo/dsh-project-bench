@@ -157,6 +157,8 @@ const slice = store.createSlice(db, { key: 'live-governance', title: '真实实�
 const doc = docsMod.createDocument(db, { sliceId: slice.id, type: 'prd', logicalKey: 'prd/live', title: '治理 PRD', stage: 'PRD' })
 docsMod.writeDocumentVersion(db, { docId: doc.id, content: '# 治理 PRD' + String.fromCharCode(10) + '真实实例链路。' })
 const evidence = store.addEvidence(db, { kind: 'review', sliceId: slice.id, resultSummary: 'PRD 评审通过', createdBy: pmRow.id })
+// v8 / A1：门禁要求「命令原文 + 退出码 0」，演练链路也要按新口径走。
+const commandEvidence = store.addEvidence(db, { kind: 'command', sliceId: slice.id, command: 'node tools/engineering/verify.mjs --tier=gate', exitCode: 0, resultSummary: 'gate PASS（演练记录）', createdBy: pmRow.id })
 
 // 用真实工具定义执行 gate_submit（等价模型调用），走的是被宿主加载的那份代码
 const toolsSvc = svc('tools')
@@ -165,7 +167,7 @@ const gateDef = toolsSvc.definitions().find((d) => d.name === 'gate_submit')
 let gateError
 let gateResult
 try {
-  gateResult = await gateDef.execute({ gate: 'PRD-AUDIT', docIds: [doc.id], evidenceIds: [evidence.id], summary: '真实实例门禁' }, { agent: pmAgent, signal: new AbortController().signal })
+  gateResult = await gateDef.execute({ gate: 'PRD-AUDIT', docIds: [doc.id], evidenceIds: [evidence.id, commandEvidence.id], summary: '真实实例门禁' }, { agent: pmAgent, signal: new AbortController().signal })
 } catch (error) { gateError = error }
 check('⑧ 真实 tools 服务里的 gate_submit 可执行且机检通过', Boolean(gateResult && gateResult.approvalId), gateError ? String(gateError.message).slice(0, 200) : 'approvalId=' + String(gateResult && gateResult.approvalId))
 

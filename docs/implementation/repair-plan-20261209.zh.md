@@ -3,20 +3,24 @@
 > **执行状态（2026-12-09 06:50）**
 > - 阶段 0：P0-1 提交脏树 ✅（7c5e98c / 33accdd）、P0-2 构建标识 ✅（build.js + project_status.build）
 > - 阶段 1：F1 导出覆盖 ✅、F2 导入阶段 ✅、F3 收工只读 ✅、F4 计数 ✅、F5 租约续期 ✅、F6 模型配对 ✅（70be70b）
-> - 阶段 2：F7 追加签字 ✅、F8 exit_code + 门禁命令证据 ✅、F10 DB 约束 ✅、F11 delivery ✅；**F9 scope 四形态未做**
-> - 阶段 3：F12/F13/F14 未做；F15 按计划不做
+> - 阶段 2：F7 追加签字 ✅、F8 exit_code + 门禁命令证据 ✅、F10 DB 约束 ✅、F11 delivery ✅
+> - 阶段 3：F9 部分做（①手写 docs 检测 / ②陈旧 pattern / ④上游文件入事件 ✅；③删除保持"计数不阻断"的原设计）、
+>   F12 project_reconcile ✅、F13 process_health ✅；**F14 UI 真机未做**；F15 按计划不做
+> - 真数据冒烟（lumio 库副本）：229 切片 / 178 verified（77.7%）/ 943 会话失败率 24.7% /
+>   **20 个切片存在重复收尾（最高 16 次）** / 大量 EXPORT_FILE_MISSING / exitCodeCoverage=0（存量不追溯）
 > - 验证：单元 12 个文件 215 用例全绿；真库副本迁移演练通过（v8、22 触发器、5 唯一索引、4178 条证据不动、verifyMigration ok）
 > - 移交：L1/L2（#15/#16）留给 lumio 仓，P1（N6）属 DSH 平台
 >
 > **已知风险 / 待办（下一轮先看这里）**
-> 1. **F9 未做，且复核后建议改口径**：原计划的「按 export_outbox 动态忽略导出物」与现有注释的取舍相反 ——
->    动态方案会把「历史导出已被清理」的路径漏掉，而 docs/ 在设计上本就是投影（正文只走 doc_write）。
->    需要 PM 拍板：保留静态忽略（现状）还是接受动态方案的漏项。另三形态（陈旧 pattern / 删除 / 上游入事件）也未做。
+> 1. **F9 改了做法（需要你确认）**：没有采用「按 export_outbox 动态忽略」——它会把历史导出被清理的路径漏掉，
+>    docs/ 在设计上本就是投影。改为**静态忽略 + 看见**：被忽略的 docs 路径逐个看首行，generated 记 ignoredExports，
+>    非 generated 记 handwrittenDocs 并给 DOC_OUTSIDE_DB 警告（不阻断）。另补了陈旧 pattern 与上游文件入事件。
+>    如果你更希望「手写 docs 直接阻断收工」，改成进 issues 即可（一行）。
 > 2. **门禁新口径会立刻影响存量项目**：lumio 那 11 个 review / 37 个 open 切片下次 gate_submit 时，
 >    如果证据里没有「命令 + 退出码 0」，会被 NO_COMMAND_EVIDENCE 拒。这是刻意 fail-closed，
 >    但要在 lumio 侧补一轮证据收集脚本，否则表现为「解冻后所有门禁突然全红」。
-> 3. **probes / e2e 的 gate_submit 调用点未跟改**（不在单测范围）：governance-e2e.mjs、
->    gate2-real-project.mjs、live-governance-http.mjs 里传的证据不带 exitCode，跑真机探针前要先补。
+> 3. ~~probes / e2e 的 gate_submit 调用点未跟改~~ ✅ 已补：governance-e2e.mjs、gate2-real-project.mjs、
+>    live-governance-http.mjs 现在都带一条「命令 + 退出码 0」的证据（这三处不在单测范围，跑真机探针时才生效）。
 > 4. **delivery 工具没有面板入口**：目前只有模型可见工具，PM 面板还看不到交付链状态。
 > 5. check-syntax.mjs 的两条 import error 是环境依赖（live-research 缺 cookie、live-governance 清理 ENOTEMPTY），不是本次改动引入。
 

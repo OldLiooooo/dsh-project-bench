@@ -116,8 +116,8 @@ async function main() {
   const readme = await readFile(join(SANDBOX, 'docs/README.md'), 'utf8')
   await writeFile(join(SANDBOX, 'docs/README.md'), readme + '\n\n<!-- gate2: 状态段落已对齐 ' + new Date().toISOString() + ' -->\n', 'utf8')
   const evidence = store.addEvidence(db, {
-    sliceId: slice.id, kind: 'test', uri: 'gate2/impl/' + Date.now(),
-    command: 'node tools/engineering/checker.mjs',
+    sliceId: slice.id, kind: 'command', uri: 'gate2/impl/' + Date.now(),
+    command: 'node tools/engineering/checker.mjs', exitCode: 0,
     resultSummary: '改动后判据仍 PASS（664 文件 0 issues）', createdBy: 'dsh-impl-gate2',
   })
   check('4 实现会话改动真实文件 + 登记证据', existsSync(join(SANDBOX, 'docs/README.md')) && Boolean(evidence.id), 'evidence=' + evidence.id)

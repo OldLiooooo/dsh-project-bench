@@ -16,7 +16,7 @@
 // 没有 git 或没有基线时**不假装通过**：返回 basis='unavailable'，并把「无法校验」如实标注，
 // 由调用方的策略决定拦不拦（默认拦：见 scope.validateFinish）。
 import childProcess from 'node:child_process'
-import { existsSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fail, requireProjectId } from './db.js'
 import { nowIso } from './util.js'
@@ -278,17 +278,22 @@ export function diffWorkspaceSnapshots(root, before, after, options = {}) {
       upstreamFiltered = upstreamFiles.length > 0
     }
     const files = []
+    // docs/ 是插件自己的导出投影，静态忽略（见 IGNORED_PREFIXES 的取舍说明）。
+    // 但「忽略」不等于「不看见」：这里把被忽略的 docs 路径记下来，收工时再逐个看首行 ——
+    // 是 generated 就是正常重生成，不是就是**有人在绕过 doc_write 手写正文**（F9 形态①）。
+    const ignoredDocs = []
     for (const line of out.split(/\r?\n/)) {
       if (!line.trim()) continue
       const parts = line.split('\t')
       if (parts.length < 2) continue
       const status = (parts[0] || 'M').trim().slice(0, 1) || 'M'
       const path = normalizePath(parts[1])
-      if (!path || isIgnored(path)) continue
+      if (!path) continue
+      if (isIgnored(path)) { if (path.startsWith('docs/')) ignoredDocs.push(path); continue }
       if (upstreamFiltered && upstreamSet.has(path)) continue
       files.push({ path, status })
     }
-    const result = { basis: 'git', baseline: before.allTree.slice(0, 12), files }
+    const result = { basis: 'git', baseline: before.allTree.slice(0, 12), files, ignoredDocs }
     if (upstreamFiltered) {
       result.upstreamFiles = upstreamFiles
       result.attribution = 'mixed'
@@ -362,6 +367,7 @@ export function collectWorkspaceChanges(root, options = {}) {
       stats.set(normalizePath(parts.slice(2).join('\t')), { additions, deletions })
     }
     const files = []
+    const ignoredDocs = []
     for (const line of String(porcelain).split(/\r?\n/)) {
       if (!line.trim()) continue
       const status = line.slice(0, 2).trim() || 'M'
@@ -370,13 +376,14 @@ export function collectWorkspaceChanges(root, options = {}) {
       const arrow = path.indexOf(' -> ')
       if (arrow >= 0) path = path.slice(arrow + 4)
       path = normalizePath(path.replace(/^"|"$/g, ''))
-      if (!path || isIgnored(path)) continue
+      if (!path) continue
+      if (isIgnored(path)) { if (path.startsWith('docs/')) ignoredDocs.push(path); continue }
       const stat = stats.get(path)
       files.push({ path, status, additions: stat ? stat.additions : undefined, deletions: stat ? stat.deletions : undefined })
     }
     let head = ''
     try { head = String(run(['rev-parse', '--short', 'HEAD'])).trim() } catch (error) { head = 'unborn' }
-    return { basis: 'git', baseline: head, files }
+    return { basis: 'git', baseline: head, files, ignoredDocs }
   } catch (error) {
     // git 不可用/超时/权限：如实降级，不伪造结果。
     return { basis: 'unavailable', reason: 'git-failed:' + String((error && error.message) || error).slice(0, 160), files: [] }
@@ -502,6 +509,13 @@ export function validateFinish(db, input = {}) {
   // 因此不能据此拒绝收工（与 outOfScope 的门禁处理保持一致）。
   // 数据仍保留在 counts/crossScope 里供透明审计，只是不进 issues、不构成门禁。
   const crossScopeIsMeaningful = scopeDeclared && verifiable
+  // F9：陈旧 pattern 与手写正文都是「口径问题」，先算出来放进结果，不参与 ok 判定。
+  const declaredPatterns = Array.isArray(classified.declared) ? classified.declared : []
+  const changedFiles = Array.isArray(changes.files) ? changes.files : []
+  const staleScopes = declaredPatterns.filter(function (pattern) {
+    return !changedFiles.some(function (file) { return matchesPattern(file.path, pattern) })
+  })
+  const ignoredDocsReport = inspectIgnoredDocs(input.root, changes.ignoredDocs)
   const unresolvedReason = changes.basis !== 'git'
     ? ('no-git-baseline：' + (changes.reason || '工作区不是 git 仓库'))
     : (!scopeDeclared ? 'no-scope-declared：本切片没有声明写作用域，无法区分「片内」与「片外」'
@@ -570,6 +584,16 @@ export function validateFinish(db, input = {}) {
       // 无主删除单列：它不算越界，但必须让人看见（「有文件被删了」本身是事实）。
       removed: Array.isArray(classified.removed) ? classified.removed.length : 0,
     },
+    // F9 形态①：被忽略的 docs 路径分两类 —— 生成物照旧、手写正文单独警告。
+    ignoredExports: ignoredDocsReport.generated,
+    handwrittenDocs: ignoredDocsReport.handwritten,
+    // F9 形态②：声明了却一条也没命中的 pattern（陈旧规则）。只报告，不阻断。
+    staleScopes: staleScopes,
+    // F9 形态④：HEAD 前移带进来的上游文件（已从判定里剔除，但必须可复核）。
+    upstreamFiles: Array.isArray(changes.upstreamFiles) ? changes.upstreamFiles : [],
+    warnings: ignoredDocsReport.handwritten.map(function (path) {
+      return { code: 'DOC_OUTSIDE_DB', path: path, message: 'docs/ 下有非生成物被改动：它不在任何切片作用域里，也不该绕过 doc_write 手改（正文只走 DB）' }
+    }),
     inScope: classified.inScope.map((file) => file.path),
     outOfScope: classified.outOfScope.map((file) => file.path),
     crossScope: classified.crossScope.map((file) => ({ path: file.path, ownerSliceId: file.ownerSliceId })),
@@ -580,6 +604,35 @@ export function validateFinish(db, input = {}) {
 }
 
 /** 读 project.json 的 scopePolicy（缺省 strict）。 */
+/**
+ * 区分「插件重生成的导出物」与「有人绕过 doc_write 手写的正文」（F9 形态①）。
+ *
+ * 为什么要做：docs/ 被静态忽略是为了不让导出快照污染归因（见 IGNORED_PREFIXES 的取舍），
+ * 代价是「docs/ 下真的有人手写」这件事也被一起忽略了 —— 那正是 DB 与仓库脱钩的起点。
+ * 这里不改变判定（不阻断收工），只把它变成一条可复核的警告。
+ *
+ * @returns {{generated:string[], handwritten:string[], unreadable:string[]}}
+ */
+export function inspectIgnoredDocs(root, paths) {
+  const generated = []
+  const handwritten = []
+  const unreadable = []
+  for (const raw of Array.isArray(paths) ? paths : []) {
+    const relativePath = normalizePath(raw)
+    if (!relativePath) continue
+    const absolute = join(root || '.', relativePath)
+    if (!existsSync(absolute)) continue // 已被删除：没有「正文」可言
+    try {
+      const head = readFileSync(absolute, 'utf8').slice(0, 200)
+      if (head.startsWith('<!-- generated: true')) generated.push(relativePath)
+      else handwritten.push(relativePath)
+    } catch (error) {
+      unreadable.push(relativePath)
+    }
+  }
+  return { generated, handwritten, unreadable }
+}
+
 export function scopePolicyOf(projectJson) {
   const value = projectJson && projectJson.scopePolicy
   return SCOPE_POLICIES.includes(value) ? value : 'strict'

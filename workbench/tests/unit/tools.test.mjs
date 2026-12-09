@@ -23,7 +23,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const EXPECTED_TOOLS = [
   'artifact_add', 'decision_create', 'doc_export', 'doc_freeze', 'doc_unfreeze', 'doc_get', 'doc_list', 'doc_write',
   'delivery_mark_merged', 'delivery_open',
-  'evidence_add', 'export_project', 'file_index', 'gate_submit', 'import_inbox', 'project_brief',
+  'evidence_add', 'export_project', 'file_index', 'gate_submit', 'import_inbox', 'process_health', 'project_brief', 'project_reconcile',
   'project_init', 'project_status', 'project_recall', 'scope_policy', 'session_finish_qa', 'stage_config',
   'session_finish_task', 'session_send_task',
   'period_roll', 'session_spawn_qa', 'session_spawn_task', 'session_task_report', 'slice_create',
@@ -217,8 +217,9 @@ test('when 过滤：PM 看 31 个、任务会话看 17 个、验收会话看 10 
   const slice = createSlice(env)
   const task = createTaskSession(env, slice)
   const pmVisible = visibleToolNames(env, pm.agent)
-  // ADR-0005：+session_rotate_pm（PM 轮换）→ 30 → 31；v8：+delivery_open/+delivery_mark_merged → 33
-  assert.equal(pmVisible.length, 33)
+  // ADR-0005：+session_rotate_pm → 31；v8：+delivery_open/+delivery_mark_merged → 33；
+  // F12/F13：+project_reconcile/+process_health → 35
+  assert.equal(pmVisible.length, 35)
   assert.ok(pmVisible.includes('session_rotate_pm'), 'PM 应能看到 session_rotate_pm（交接并让位）')
   assert.ok(pmVisible.includes('session_spawn_task'))
   assert.ok(pmVisible.includes('project_status'))

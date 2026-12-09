@@ -7,6 +7,8 @@ import { resolveSlice, spawnTaskSession, canDeliverToSession } from '../orchestr
 import { validateGateTarget } from '../project.js'
 import { checkDeliverableType } from '../project-defaults.js'
 import { runProjectCheckers, summarizeCheckRun } from '../checkers.js'
+import { reconcile } from '../reconcile.js'
+import { processHealth } from '../health.js'
 import {
   params, S, N, B, A, STRING_ARRAY, requireProjectActor, requireText, optionalText,
   notifyWrite, currentStageOf, exportMapOf, rootOf,
@@ -1205,6 +1207,38 @@ export const deliveryMarkMerged = {
   },
 }
 
+/**
+ * project_reconcile：收尾对账（F12 / A5）。
+ *
+ * 回答「该写的都写了吗」：导出漂移、证据缺失、孤儿证据、交付链滞留、未验收积压。
+ * 只读：不改库、不写文件、不跑 git。
+ */
+export const projectReconcile = {
+  name: 'project_reconcile',
+  description: '收尾对账（只读）：导出文件与 exports 记录是否漂移、verified 切片有没有证据、证据是否指向已不存在的切片、交付链是否滞留、未验收积压多少。findings 逐条可下钻。',
+  parameters: params({
+    staleDeliveryDays: N('交付链滞留阈值（天，默认 7）'),
+  }, []),
+  actors: ['pm'],
+  execute: async function (args, _exec, actor) {
+    const result = reconcile(actor.db, { root: actor.root, staleDeliveryDays: args.staleDeliveryDays })
+    return result
+  },
+}
+
+/** process_health：流程健康（F13 / D5）。只读指标，不产生新状态。 */
+export const processHealthTool = {
+  name: 'process_health',
+  description: '流程健康指标（只读）：验收吞吐、会话失败率、重复收尾切片、证据退出码覆盖率、交付链合并率。用于回答「这套治理到底省没省时间」，而不是靠体感。',
+  parameters: params({
+    windowDays: N('统计窗口（天，默认 14）'),
+  }, []),
+  actors: ['pm'],
+  execute: async function (args, _exec, actor) {
+    return processHealth(actor.db, { windowDays: args.windowDays })
+  },
+}
+
 /** doc_export：PM 导出单篇文档。 */
 export const docExport = {
   name: 'doc_export',
@@ -1240,5 +1274,5 @@ export const docExport = {
 }
 
 export function createPmTools(_ctx, _deps) {
-  return [projectInit, sliceCreate, sliceUpdate, sliceScope, scopePolicy, stageConfig, sliceVerify, taskCreate, sessionSpawnTask, sessionSpawnQa, sessionSendTask, deliveryOpen, deliveryMarkMerged, decisionCreate, gateSubmit, exportProject, importInbox, docExport, periodRoll, weeklyReport]
+  return [projectInit, sliceCreate, sliceUpdate, sliceScope, scopePolicy, stageConfig, sliceVerify, taskCreate, sessionSpawnTask, sessionSpawnQa, sessionSendTask, deliveryOpen, deliveryMarkMerged, projectReconcile, processHealthTool, decisionCreate, gateSubmit, exportProject, importInbox, docExport, periodRoll, weeklyReport]
 }
