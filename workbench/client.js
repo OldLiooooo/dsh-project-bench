@@ -4447,7 +4447,11 @@ window.__ModuleLoader__.load({
       // ADR-0005 §2.5：上下文压力报警。
       // Host 每步把「真实上下文 = 输入 + 缓存读写」记在内存里，随 /snapshot 回传；
       // 面板只负责把它变成颜色 —— 用户不用记 prompt，也不用自己盯 token 数。
-      const pressure = snapshot.pmPressure
+      //
+      // 只在这个会话**就是**当前绑定的 PM 时才显示按钮：isPM 对「已归档的旧 PM 会话」也成立
+      // （它仍带 project-office preset），在那里面点按钮会去交接别人的项目、再造一个 PM。
+      const boundToMe = Boolean(context.pm && context.pm.dshSessionId === sessionId)
+      const pressure = boundToMe ? snapshot.pmPressure : null
       const pct = pressure && Number.isFinite(pressure.percent) ? Math.round(pressure.percent * 100) : null
       const level = pressure && typeof pressure.level === 'string' ? pressure.level : 'ok'
       const rotateLabel = busy
@@ -4480,14 +4484,14 @@ window.__ModuleLoader__.load({
           'aria-label': t('composer.aria', { text }),
           onClick: () => runtime.openPanel(),
         }, h(ProjectIcon, { size: 13 }), h('span', { className: 'wb-dock-text' }, text)),
-        h('button', {
+        boundToMe ? h('button', {
           type: 'button',
           className: 'wb-dock-rotate' + (level === 'critical' ? ' is-critical' : level === 'warn' ? ' is-warn' : ''),
           disabled: busy,
           title: t('composer.rotateTitle'),
           'aria-label': rotateLabel,
           onClick: onRotate,
-        }, h(SwapIcon, { size: 12 }), h('span', null, rotateLabel)),
+        }, h(SwapIcon, { size: 12 }), h('span', null, rotateLabel)) : null,
         error ? h('span', { className: 'wb-dock-error', title: error }, error) : null,
       )
     }
