@@ -108,7 +108,7 @@ node workbench/scripts/dev-instance.mjs stop
 
 | 路径 | 内容 |
 |---|---|
-| [`workbench/`](workbench/) | **插件本体**：Host 运行时（36 个模块）、Client bundle（`client.js`）、`cordis.patch.yml`、2 个 preset（PM / 任务）、10 张角色卡、9 个技能模板、中英 locale、脚本与测试 |
+| [`workbench/`](workbench/) | **插件本体**：Host 运行时（40 个模块）、Client bundle（`client.js`）、`cordis.patch.yml`、2 个 preset（PM / 任务）、10 张角色卡、9 个技能模板、中英 locale、脚本与测试 |
 | [`docs/`](docs/) | 设计提案、架构施工图、交付与验收说明、插件开发与发布指南、研究资料 |
 | [`research/`](research/) | 背景研究材料 |
 | [`templates/`](templates/) | 插件骨架：`host-bundle/`（纯 Host）与 `ui-decoration/`（带 Web UI） |
