@@ -314,6 +314,13 @@ window.__ModuleLoader__.load({
 .wb-dock-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* ADR-0005：PM 轮换按钮。默认低调，压力到 70% 变琥珀、85% 变红 —— 用户不需要自己盯 token 数。 */
 .wb-dock-row{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+/* 2026-12-10：会话速率芯片（模型 + RPM/TPM）。窄屏只留前两个，靠 CSS 截断而不是靠 JS 猜宽度。 */
+.wb-dock-chip{display:inline-flex;align-items:center;gap:4px;flex:none;max-width:180px;padding:1px 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxxs-strong-11);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wb-dock-chip-rate{color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxxs-strong-11)}
+/* 渠道接近/超过配置上限时的颜色：warn = ≥80%，error = 已超。没有配置上限就永远 neutral。 */
+.wb-dock-chip[data-tone=warn]{border-color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-border-l2));color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-label-secondary))}
+.wb-dock-chip[data-tone=error]{border-color:var(--dsw-alias-state-error-primary,var(--dsw-alias-border-l2));color:var(--dsw-alias-state-error-primary,var(--dsw-alias-label-secondary))}
+@media (width<=1280px){.wb-dock-chip:nth-of-type(n+3){display:none}}
 .wb-dock-rotate{display:inline-flex;align-items:center;gap:4px;flex:none;padding:2px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxs-12);cursor:pointer}
 .wb-dock-rotate:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
 .wb-dock-rotate:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
@@ -628,6 +635,20 @@ window.__ModuleLoader__.load({
       'composer.noEvent': '暂无事件',
       'composer.aria': '项目摘要：{text}',
       // ADR-0005：交接换人按钮
+      // 2026-12-10：composer 上显示「几个会话在跑、用什么渠道/模型、多快」。
+      'composer.sessions': '{count} 个会话在跑',
+      // 渠道速率条：一行一条上游渠道，目标是「别撞到上游限速」。
+      'composer.channel': '{code} {sessions}会话 · {rpm} RPM · {tpm} TPM',
+      'composer.channelOver': '{code} 已超限 · {rpm}/{limit} RPM',
+      'composer.channelShort': '{code} {sessions}会话 {rpm}rpm {tpm}tpm',
+      'composer.channelNone': '没有会话在跑',
+      'composer.channelLimit': '（上限 {rpm} RPM / {tpm} TPM）',
+      'composer.channelTip': '最近 {seconds} 秒观测值，不是配额；上限来自 project.json 的 rateLimits.channels',
+      'composer.sessionsNone': '没有会话在跑',
+      'composer.rate': '{rpm} RPM · {tpm} TPM',
+      'composer.rateWindow': '最近 {seconds} 秒的观测值（不是配额）',
+      'composer.modelUnknown': '未记录模型',
+      'composer.usageTitle': '各会话实时速率（最近 {seconds} 秒）\n{rpm} / {tpm}',
       'composer.rotate': '交接换人',
       'composer.rotatePct': '上下文 {pct}% · 交接换人',
       'composer.rotateTitle': '把当前 PM 的工作写成交接，然后归档它并开一个新 PM。新 PM 首步会读到这份交接，不会失忆；随时可以点，上下文吃紧时更该点。',
@@ -1013,6 +1034,18 @@ window.__ModuleLoader__.load({
       'composer.noEvent': 'no events yet',
       'composer.aria': 'Project summary: {text}',
       // ADR-0005：hand over and rotate
+      'composer.sessions': '{count} sessions running',
+      'composer.channel': '{code} {sessions} sessions · {rpm} RPM · {tpm} TPM',
+      'composer.channelOver': '{code} over limit · {rpm}/{limit} RPM',
+      'composer.channelShort': '{code} {sessions}s {rpm}rpm {tpm}tpm',
+      'composer.channelNone': 'No sessions running',
+      'composer.channelLimit': ' (limit {rpm} RPM / {tpm} TPM)',
+      'composer.channelTip': 'observed over the last {seconds}s, not a quota; limits come from project.json rateLimits.channels',
+      'composer.sessionsNone': 'No sessions running',
+      'composer.rate': '{rpm} RPM · {tpm} TPM',
+      'composer.rateWindow': 'observed over the last {seconds}s (not a quota)',
+      'composer.modelUnknown': 'model not recorded',
+      'composer.usageTitle': 'Per-session live rate (last {seconds}s)\n{rpm} / {tpm}',
       'composer.rotate': 'Hand over',
       'composer.rotatePct': 'Context {pct}% · hand over',
       'composer.rotateTitle': 'Write the current PM handover, archive it, and open a fresh PM. The new PM reads the handover on its first step, so nothing is lost. Safe to click anytime; do it earlier when context is tight.',
@@ -1282,6 +1315,12 @@ window.__ModuleLoader__.load({
         tree: Array.isArray(value.tree) ? value.tree : [],
         timeline: Array.isArray(value.timeline) ? value.timeline : [],
         sessions: Array.isArray(value.sessions) ? value.sessions : [],
+        // 2026-12-10：会话速率（RPM/TPM）与模型。必须显式透传，否则 composer 上又是一片空白
+        // —— 这个坑本仓已经踩过三次（progress / pmPressure / notes）。
+        sessionUsage: Array.isArray(value.sessionUsage) ? value.sessionUsage : [],
+        // 2026-12-10：按渠道聚合的速率（限速是上游按渠道算的，不是按会话算的）。
+        channelUsage: value.channelUsage && typeof value.channelUsage === 'object' ? value.channelUsage : null,
+        usageWindowSeconds: Number.isFinite(value.usageWindowSeconds) ? value.usageWindowSeconds : 60,
         pm: value.pm && typeof value.pm === 'object' ? value.pm : null,
         // ADR-0005：PM 上下文压力（Host 侧内存观测，重启后第一步重算）。归一化时必须显式透传，
         // 否则「交接换人」按钮永远拿不到报警态（同 v5 progress 那次「后端算好前端看不见」的坑）。
@@ -2191,7 +2230,7 @@ window.__ModuleLoader__.load({
       roleInitial, roleTone, indexableRoots, snapshotOf, pendingDecisionsOf, buildSessionIndex, stageText,
       withKeys, sliceSelection, focusTargetOf,
       // 仪表盘树的计数口径（2026-12-09 修复：分组行走 counts 而不是空数组长度）
-      countsSummary, countsSummaryTitle, mergeSliceDetails, livenessOfSession,
+      countsSummary, countsSummaryTitle, mergeSliceDetails, livenessOfSession, sessionUsageRows, channelUsageRows,
       isRecommendedOption, defaultAnswerOf, decisionOptions,
     }
 
@@ -3350,6 +3389,91 @@ window.__ModuleLoader__.load({
       })()
 
       return h('div', { className: 'wb-root' }, header, body)
+    }
+
+    /**
+     * 渠道速率行（2026-12-10）：把 snapshot.channelUsage 翻成「哪条上游 · 几个会话 · 多快 · 是否接近上限」。
+     *
+     * 为什么按渠道：限速由上游按渠道/账号计算，三个会话共用一份 workbuddy 额度。
+     * 逐个看会话看不出「这条渠道快撞顶了」——而这正是用户唯一关心的事。
+     *
+     * @param {{channels?:Array<object>, totals?:object}|null} channelUsage
+     * @param {(key:string, params?:object) => string} t
+     * @param {{limit?:number}} [options]
+     */
+    function channelUsageRows(channelUsage, t, options) {
+      const source = channelUsage && typeof channelUsage === 'object' ? channelUsage : null
+      const list = source && Array.isArray(source.channels) ? source.channels.filter((row) => row && typeof row === 'object') : []
+      const limit = options && Number.isFinite(options.limit) ? Number(options.limit) : 4
+      const rows = list.map((row) => {
+        const rpm = Number(row.rpm) || 0
+        const tpm = Number(row.tpm) || 0
+        const sessions = Number(row.sessions) || 0
+        const limitRpm = row.limit && Number.isFinite(Number(row.limit.rpm)) ? Number(row.limit.rpm) : null
+        const limitTpm = row.limit && Number.isFinite(Number(row.limit.tpm)) ? Number(row.limit.tpm) : null
+        // 只有真的超了才报警。接近（>80%）用 warning 色，但不改文案 —— 文案喊「超限」而数字没超会很吵。
+        const over = limitRpm !== null && rpm > limitRpm
+        const near = !over && limitRpm !== null && rpm >= limitRpm * 0.8
+        return {
+          key: String(row.id || row.code || 'channel'),
+          code: String(row.code || row.id || '?'),
+          label: String(row.label || row.code || row.id || '?'),
+          sessions: sessions,
+          rpm: rpm,
+          tpm: tpm,
+          models: Array.isArray(row.models) ? row.models.map(String) : [],
+          limitRpm: limitRpm,
+          limitTpm: limitTpm,
+          tone: over ? 'error' : near ? 'warn' : 'neutral',
+          label0: t('composer.channel', { code: String(row.code || row.id || '?'), sessions: String(sessions), rpm: String(rpm), tpm: String(tpm) }),
+          short: t('composer.channelShort', { code: String(row.code || row.id || '?'), sessions: String(sessions), rpm: String(rpm), tpm: String(tpm) }),
+        }
+      })
+      return {
+        count: rows.length,
+        shown: rows.slice(0, limit),
+        hidden: Math.max(0, rows.length - limit),
+        totals: source && source.totals ? source.totals : { sessions: 0, rpm: 0, tpm: 0 },
+        rows: rows,
+      }
+    }
+
+    /**
+     * 会话速率行（2026-12-10）：把 /snapshot 的 sessionUsage 翻成「谁 · 什么模型 · 多快」。
+     *
+     * 口径写在选择器里而不是组件里，是为了可测：面板只负责画，判定（缺模型、无样本、
+     * 数字怎么缩写）都在这里，纯函数无副作用。
+     *
+     * @param {Array<object>} usageRows snapshot.sessionUsage
+     * @param {(key:string, params?:object) => string} t
+     * @param {{limit?:number}} [options]
+     * @returns {{count:number, totalRpm:number, totalTpm:number, rows:Array<object>}}
+     */
+    function sessionUsageRows(usageRows, t, options) {
+      const list = Array.isArray(usageRows) ? usageRows.filter((row) => row && typeof row === 'object') : []
+      const limit = options && Number.isFinite(options.limit) ? Number(options.limit) : 3
+      let totalRpm = 0
+      let totalTpm = 0
+      const rows = list.map((row) => {
+        const rpm = Number(row.rpm) || 0
+        const tpm = Number(row.tpm) || 0
+        totalRpm += rpm
+        totalTpm += tpm
+        return {
+          key: String(row.sessionId || row.dshSessionId || row.name || 'session'),
+          name: String(row.name || row.role || row.kind || '会话'),
+          role: row.role ? String(row.role) : '',
+          provider: row.provider ? String(row.provider) : '',
+          model: row.model ? String(row.model) : '',
+          // 没有模型记录时如实说「未记录模型」，不要拼出一个假的 provider/model 串。
+          modelLabel: row.model ? [row.provider, row.model].filter(Boolean).join('/') : t('composer.modelUnknown'),
+          rpm: rpm,
+          tpm: tpm,
+          rateLabel: t('composer.rate', { rpm: String(rpm), tpm: String(tpm) }),
+          liveness: row.liveness || null,
+        }
+      })
+      return { count: rows.length, totalRpm: totalRpm, totalTpm: totalTpm, rows: rows, shown: rows.slice(0, limit) }
     }
 
     /**
@@ -4773,23 +4897,9 @@ window.__ModuleLoader__.load({
       if (!context.isPM) return null
       const snapshot = context.snapshot
       if (!snapshot) return null
-      const counts = projectCounts(snapshot)
-      const stage = currentStage(snapshot.stages, snapshot.project && snapshot.project.stage)
-      const latest = latestEvent(snapshot.recentTimeline)
-      const name = projectDisplayName(context.project || snapshot.project)
-      const text = latest
-        ? t('composer.summary', {
-            name,
-            stage: stageLabel(stage) || '—',
-            slices: activeSlices(snapshot).length,
-            decisions: counts.pendingDecisions,
-            event: eventLabel(latest.kind, t),
-          })
-        : t('composer.summaryShort', {
-            name,
-            stage: stageLabel(stage) || '—',
-            decisions: counts.pendingDecisions,
-          })
+      // 2026-12-10：原来的「项目 · 阶段 · 活跃切片 · 待决策 · 最近事件」摘要已撤掉
+      // （用户明确说不需要；这些数字在左侧树和概览页都有，塞在输入框上方只是占地方）。
+      // composer 现在只回答两件当下的事：还有多少上下文、以及谁在用多少速率。
       // ADR-0005 §2.5：上下文压力报警。
       // Host 每步把「真实上下文 = 输入 + 缓存读写」记在内存里，随 /snapshot 回传；
       // 面板只负责把它变成颜色 —— 用户不用记 prompt，也不用自己盯 token 数。
@@ -4824,14 +4934,45 @@ window.__ModuleLoader__.load({
           setBusy(false)
         }
       }
+      // 2026-12-10（用户反馈）：composer 上那行「项目：X · 阶段 Y · 活跃切片 N · 待决策 M · 最近：Z」
+      // 占地方又不回答任何当下问题 —— 阶段/切片在左侧树和概览里都有。撤掉它，
+      // 换成「现在几个会话在跑、各自用什么渠道/模型、RPM/TPM 多少」。
+      // 一行一条上游渠道：三个会话共用一份额度，所以按渠道看才知道会不会撞限速。
+      const usageStripLabel = (rows, tt) => rows.count === 0
+        ? tt('composer.channelNone')
+        : rows.rows.map((row) => row.label0).join(' · ')
+      const channels = channelUsageRows(context.snapshot && context.snapshot.channelUsage, t, { limit: 4 })
+      const windowSeconds = context.snapshot && Number.isFinite(context.snapshot.usageWindowSeconds)
+        ? context.snapshot.usageWindowSeconds
+        : 60
+      const usageTip = t('composer.channelTip', { seconds: String(windowSeconds) })
+      const usageStrip = h('button', {
+        type: 'button',
+        className: 'wb-dock-summary',
+        title: usageTip + '\n' + channels.rows.map(function (row) {
+          const limitText = row.limitRpm || row.limitTpm
+            ? t('composer.channelLimit', { rpm: row.limitRpm === null ? '-' : String(row.limitRpm), tpm: row.limitTpm === null ? '-' : String(row.limitTpm) })
+            : ''
+          return row.label0 + limitText + (row.models.length > 0 ? '\n  ' + row.models.join(' / ') : '')
+        }).join('\n'),
+        'aria-label': usageStripLabel(channels, t),
+        onClick: () => runtime.openPanel(),
+      },
+        h(ProjectIcon, { size: 13 }),
+        channels.count === 0
+          ? h('span', { className: 'wb-dock-text' }, t('composer.channelNone'))
+          : channels.shown.map((row) => h('span', {
+              key: row.key,
+              className: 'wb-dock-chip',
+              'data-tone': row.tone,
+              title: row.label0,
+            },
+              row.short,
+            )),
+        channels.hidden > 0 ? h('span', { className: 'wb-dock-chip wb-muted' }, '+' + String(channels.hidden)) : null,
+      )
       return h('div', { className: 'wb-dock-row' },
-        h('button', {
-          type: 'button',
-          className: 'wb-dock-summary',
-          title: text,
-          'aria-label': t('composer.aria', { text }),
-          onClick: () => runtime.openPanel(),
-        }, h(ProjectIcon, { size: 13 }), h('span', { className: 'wb-dock-text' }, text)),
+        usageStrip,
         boundToMe ? h('button', {
           type: 'button',
           className: 'wb-dock-rotate' + (level === 'critical' ? ' is-critical' : level === 'warn' ? ' is-warn' : ''),

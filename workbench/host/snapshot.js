@@ -10,6 +10,7 @@ import {
   mapEvidence as mapEvidenceRow,
   sessionLiveness,
 } from './store.js'
+import { ratesSnapshot as usageRatesSnapshot, aggregateByChannel, METER_WINDOW_MS } from './usage-meter.js'
 import {
   mapDocument as mapDocumentRow,
   getDocument,
@@ -371,6 +372,44 @@ export function buildSnapshot(db, options = {}) {
     liveness: sessionLiveness(session).state,
     lastSeenAt: session.lastSeenAt ?? null,
   }))
+  // 2026-12-10：会话速率（RPM/TPM）与「用什么渠道/模型」放进同一份快照。
+  // 面板 composer 上要显示它们，否则用户只能看到「上下文 17%」这种单一数字，
+  // 想知道「现在几个会话在跑、各自多快」只能去翻会话列表甚至猜。
+  //
+  // 只列**还活着**且有 dshSessionId 的会话：已结束的会话谈速率没有意义（RPM 恒 0）。
+  const usageRates = usageRatesSnapshot()
+  const sessionUsage = sessions
+    .filter(function (session) { return session.status === 'active' && session.dshSessionId })
+    .map(function (session) {
+      const rate = usageRates[session.dshSessionId] || null
+      return {
+        sessionId: session.id,
+        dshSessionId: session.dshSessionId,
+        name: session.name,
+        kind: session.kind,
+        role: session.role ?? null,
+        sliceId: session.sliceId ?? null,
+        provider: session.provider ?? null,
+        model: session.model ?? null,
+        rpm: rate ? rate.rpm : 0,
+        tpm: rate ? rate.tpm : 0,
+        lastAt: rate ? rate.lastAt : null,
+        liveness: session.liveness,
+      }
+    })
+  // 2026-12-10：按**渠道**聚合 —— 限速是上游按渠道/账号算的，不是按会话算的。
+  // 用户要看的是「workbuddy 现在 3 个会话共 12 RPM，会不会撞顶」，逐个会话反而看不出危险。
+  //
+  // 上限从 project.json 的 rateLimits 读（可选）：
+  //   { "rateLimits": { "channels": { "workbuddy": { "rpm": 60, "tpm": 200000 } } } }
+  // 读不到就只报观测值 —— 配额由 provider 决定，插件不会假装知道。
+  // 上限由调用方注入（http.js 有 registry，能读 project.json）；本函数保持纯投影，
+  // 不 import registry（那会绕成 registry ↔ snapshot 的环）。
+  const channelLimits = (function () {
+    const channels = options.rateLimits && options.rateLimits.channels
+    return channels && typeof channels === 'object' ? channels : {}
+  })()
+  const channelUsage = aggregateByChannel(sessionUsage, function (channelId) { return channelLimits[channelId] })
   const pendingDecisions = listPendingDecisions(db).map((decision) => ({
     ...decision,
     sliceTitle: decision.sliceId ? (slices.get(decision.sliceId)?.title ?? null) : null,
@@ -403,6 +442,11 @@ export function buildSnapshot(db, options = {}) {
     tree: treeResult.groups,
     truncated: treeResult.truncated,
     sessions,
+    // 2026-12-10：会话速率与「用什么渠道/模型」。RPM/TPM 是**观测值**（最近 60 秒），
+    // 不是配额 —— 配额由账号/provider 决定，插件读不到。
+    sessionUsage,
+    channelUsage,
+    usageWindowSeconds: Math.round(METER_WINDOW_MS / 1000),
     pm: pmRow,
     pmPressure: pmPressure,
     notes: notes,

@@ -374,7 +374,14 @@ export function createApi(ctx, registry, bus) {
       return
     }
     const limit = Number(url.searchParams.get('limit'))
-    const snapshot = buildSnapshot(db, { root: workspace.root, timelineLimit: Number.isFinite(limit) && limit > 0 ? limit : undefined })
+    // 2026-12-10：渠道速率上限来自 project.json 的 rateLimits（可选）。
+    // 插件读不到 provider 配额，这里只接受「用户自己填的上限」，没填就只报观测值。
+    let rateLimits
+    try {
+      const config = registry && typeof registry.projectJson === 'function' ? registry.projectJson(workspace.root) : undefined
+      rateLimits = config && config.rateLimits
+    } catch (error) { rateLimits = undefined }
+    const snapshot = buildSnapshot(db, { root: workspace.root, rateLimits: rateLimits, timelineLimit: Number.isFinite(limit) && limit > 0 ? limit : undefined })
     sendJson(res, 200, { ...snapshot, root: workspace.root, workspaceId: workspace.workspaceId })
   }
 

@@ -17,6 +17,7 @@ import {
 } from './context.js'
 import { archiveDshSession, noteUsage, noteContextWindow } from './pm-rotation.js'
 import { createDeathNotifier, formatDeathNotice } from './session-notice.js'
+import { recordTurn as recordMeterTurn } from './usage-meter.js'
 import { notifyPm } from './orchestration.js'
 
 const PROJECT_PRESETS = ['project-office', 'project-task', 'project-qa']
@@ -480,6 +481,9 @@ export function registerSessionHooks(ctx, registry, bus) {
       // 面板的「交接换人」按钮就靠这两个数报警，见 snapshot.buildSnapshot 的 pmPressure。
       if (event.type === 'assistant/message') {
         noteUsage(session.id, event.data && event.data.usage)
+        // 2026-12-10：同一份 usage 顺带喂给速率计量（RPM/TPM 滚动窗口）。
+        // 面板要在 composer 上显示「几个会话在跑、各用什么模型、各自多快」，这是唯一的数据来源。
+        recordMeterTurn(session.id, event.data && event.data.usage)
         return
       }
       if (event.type === 'request/context') {

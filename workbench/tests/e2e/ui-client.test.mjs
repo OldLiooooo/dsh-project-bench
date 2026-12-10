@@ -800,6 +800,45 @@ export async function makeSuite() {
     }
   })
 
+  add('client: 渠道速率条按上游渠道聚合（wkb/wkb-g/ark/ds-a），接近上限才变色', async () => {
+    const { exports } = await loadClientBundle()
+    const pure = exports.__pure
+    const { zh } = exports.__dictionaries
+    const t = (key, params) => {
+      const template = zh[key] !== undefined ? zh[key] : key
+      return String(template).replace(/\{(\w+)\}/g, (match, name) => (params && params[name] !== undefined ? String(params[name]) : match))
+    }
+    const channelUsage = {
+      channels: [
+        { id: 'workbuddy', code: 'wkb', label: 'workbuddy', sessions: 3, rpm: 12, tpm: 8400, models: ['deepseek-v4.1-flash'], limit: { rpm: 60, tpm: 200000 } },
+        { id: 'workbuddy-global', code: 'wkb-g', label: 'workbuddy-global', sessions: 3, rpm: 12, tpm: 8400, models: ['hy4flash-free'], limit: null },
+        { id: 'volcengine', code: 'ark', label: '火山方舟', sessions: 3, rpm: 12, tpm: 8400, models: ['deepseek-v4-1-flash-261017'], limit: { rpm: 10, tpm: null } },
+        { id: 'deepseek-account', code: 'ds-a', label: 'DeepSeek 账号', sessions: 5, rpm: 12, tpm: 8400, models: [], limit: null },
+      ],
+      totals: { sessions: 14, rpm: 48, tpm: 33600 },
+    }
+    const result = pure.channelUsageRows(channelUsage, t, { limit: 4 })
+    H.expectEqual(result.count, 4)
+    H.expectEqual(result.shown.length, 4)
+    const wkb = result.rows.find((row) => row.code === 'wkb')
+    H.expectEqual(wkb.short, 'wkb 3会话 12rpm 8400tpm'.replace('8400', '8400'), '短标签要带会话数/RPM/TPM')
+    H.expectEqual(wkb.tone, 'neutral', '12/60 不该报警')
+    const ark = result.rows.find((row) => row.code === 'ark')
+    H.expectEqual(ark.tone, 'error', '12 > 10 必须报超限')
+    H.expectEqual(ark.limitRpm, 10)
+    const unused = result.rows.find((row) => row.code === 'ds-a')
+    H.expectEqual(unused.tone, 'neutral', '没配置上限就永远是中性色，不猜')
+    H.expectEqual(unused.limitRpm, null)
+    // 空快照：不崩、计数为 0
+    const empty = pure.channelUsageRows(null, t)
+    H.expectEqual(empty.count, 0)
+    H.expectEqual(empty.totals.sessions, 0)
+    // 超出显示上限时给出 +N
+    const many = pure.channelUsageRows({ channels: new Array(6).fill({ code: 'x', sessions: 1, rpm: 1, tpm: 1 }) }, t, { limit: 4 })
+    H.expectEqual(many.shown.length, 4)
+    H.expectEqual(many.hidden, 2)
+  })
+
   return cases
 }
 
