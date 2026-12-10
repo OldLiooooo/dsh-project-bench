@@ -1,6 +1,8 @@
 // 客户端数据通道（T2 host-api）：/project-workbench/api 前缀路由 + SSE 变更推送。
 // 安全：每个 handler 第一行先过 ctx.connection.requestRejection(req)（Host/Origin 围栏 + 登录 cookie），
 // 未认证一律 401/403；POST 只接受人的面板操作（初始化/决策拍板/PM 绑定），agent 没有写入口。
+import fs from 'node:fs'
+import path from 'node:path'
 import { projectError } from './registry.js'
 import { initProject, resolveDecisionAction, bindPmSession, replayExports, pmEnsure, wakePm } from './project.js'
 import { resolveIdentity, listIdentities } from './identity.js'
@@ -376,11 +378,7 @@ export function createApi(ctx, registry, bus) {
     const limit = Number(url.searchParams.get('limit'))
     // 2026-12-10：渠道速率上限来自 project.json 的 rateLimits（可选）。
     // 插件读不到 provider 配额，这里只接受「用户自己填的上限」，没填就只报观测值。
-    let rateLimits
-    try {
-      const config = registry && typeof registry.projectJson === 'function' ? registry.projectJson(workspace.root) : undefined
-      rateLimits = config && config.rateLimits
-    } catch (error) { rateLimits = undefined }
+    const rateLimits = readRateLimits(registry, workspace.root)
     const snapshot = buildSnapshot(db, { root: workspace.root, rateLimits: rateLimits, timelineLimit: Number.isFinite(limit) && limit > 0 ? limit : undefined })
     sendJson(res, 200, { ...snapshot, root: workspace.root, workspaceId: workspace.workspaceId })
   }
@@ -819,7 +817,41 @@ export function createApi(ctx, registry, bus) {
     }
   }
 
-  async function handler(req, res) {
+  /**
+ * 读渠道速率上限（2026-12-10）。
+ *
+ * 两个来源，按优先级：
+ *   1) project.json 的 rateLimits —— 项目级配置，随项目走；
+ *   2) <工作区>/.project/rate-limits.json —— **本机**配置，给「不想改项目配置」的人用。
+ *
+ * 为什么要有第二个：权威库搬出工作区后 project.json 在 agent 写不到的地方（EPERM by design），
+ * 而速率上限本质上是**本机/本账号**的事实（换台机器配额就不同），放工作区更合理，
+ * 且 .project/ 已被各类项目 gitignore，不会误提交。
+ *
+ * 合并语义：两个都有时按渠道**浅合并**，文件里的覆盖 project.json 的 —— 本机优先。
+ */
+function readRateLimits(registry, root) {
+  const merged = {}
+  const apply = function (source) {
+    const channels = source && source.channels
+    if (!channels || typeof channels !== 'object') return
+    for (const [id, limit] of Object.entries(channels)) {
+      if (!limit || typeof limit !== 'object') continue
+      merged[id] = Object.assign({}, merged[id], limit)
+    }
+  }
+  try {
+    const config = registry && typeof registry.projectJson === 'function' ? registry.projectJson(root) : undefined
+    apply(config && config.rateLimits)
+  } catch (error) { /* 读不到就当没配 */ }
+  try {
+    const file = root ? path.join(root, '.project', 'rate-limits.json') : null
+    if (file && fs.existsSync(file)) apply(JSON.parse(fs.readFileSync(file, 'utf8')))
+  } catch (error) { /* 解析失败不阻断快照：上限只是展示用 */ }
+  return Object.keys(merged).length > 0 ? { channels: merged } : undefined
+}
+
+async function handler(req, res) {
     if (rejectRequest(ctx, req, res)) return
     try {
       const url = new URL(String(req.url || '/'), 'http://localhost')

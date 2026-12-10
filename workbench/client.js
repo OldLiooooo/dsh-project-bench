@@ -2230,7 +2230,7 @@ window.__ModuleLoader__.load({
       roleInitial, roleTone, indexableRoots, snapshotOf, pendingDecisionsOf, buildSessionIndex, stageText,
       withKeys, sliceSelection, focusTargetOf,
       // 仪表盘树的计数口径（2026-12-09 修复：分组行走 counts 而不是空数组长度）
-      countsSummary, countsSummaryTitle, mergeSliceDetails, livenessOfSession, sessionUsageRows, channelUsageRows,
+      countsSummary, countsSummaryTitle, mergeSliceDetails, livenessOfSession, sessionUsageRows, channelUsageRows, formatCount,
       isRecommendedOption, defaultAnswerOf, decisionOptions,
     }
 
@@ -3401,6 +3401,23 @@ window.__ModuleLoader__.load({
      * @param {(key:string, params?:object) => string} t
      * @param {{limit?:number}} [options]
      */
+    /**
+     * 紧凑数字（2026-12-10）：上限是 5,000,000 这种量级时，原样打印会把 dock 撑爆。
+     * 口径：<1000 原样；<1e6 用 k；否则用 M，最多一位小数（8.4k / 5M）。
+     * 只用于**展示**，判定仍用原始数值 —— 别在比较里用格式化后的串。
+     */
+    function formatCount(value) {
+      const n = Number(value)
+      if (!Number.isFinite(n) || n < 0) return '0'
+      if (n < 1000) return String(Math.round(n))
+      if (n < 1000000) {
+        const k = n / 1000
+        return (k >= 100 ? String(Math.round(k)) : String(Math.round(k * 10) / 10)) + 'k'
+      }
+      const m = n / 1000000
+      return (m >= 100 ? String(Math.round(m)) : String(Math.round(m * 10) / 10)) + 'M'
+    }
+
     function channelUsageRows(channelUsage, t, options) {
       const source = channelUsage && typeof channelUsage === 'object' ? channelUsage : null
       const list = source && Array.isArray(source.channels) ? source.channels.filter((row) => row && typeof row === 'object') : []
@@ -3426,7 +3443,16 @@ window.__ModuleLoader__.load({
           limitTpm: limitTpm,
           tone: over ? 'error' : near ? 'warn' : 'neutral',
           label0: t('composer.channel', { code: String(row.code || row.id || '?'), sessions: String(sessions), rpm: String(rpm), tpm: String(tpm) }),
-          short: t('composer.channelShort', { code: String(row.code || row.id || '?'), sessions: String(sessions), rpm: String(rpm), tpm: String(tpm) }),
+          // 短标签用紧凑数字（5M 而不是 5000000）；title 里保留精确值。
+          short: t('composer.channelShort', { code: String(row.code || row.id || '?'), sessions: String(sessions), rpm: formatCount(rpm), tpm: formatCount(tpm) }),
+          rpmLabel: formatCount(rpm),
+          tpmLabel: formatCount(tpm),
+          limitLabel: limitRpm === null && limitTpm === null
+            ? ''
+            : t('composer.channelLimit', {
+                rpm: limitRpm === null ? '-' : formatCount(limitRpm),
+                tpm: limitTpm === null ? '-' : formatCount(limitTpm),
+              }),
         }
       })
       return {
@@ -4950,9 +4976,7 @@ window.__ModuleLoader__.load({
         type: 'button',
         className: 'wb-dock-summary',
         title: usageTip + '\n' + channels.rows.map(function (row) {
-          const limitText = row.limitRpm || row.limitTpm
-            ? t('composer.channelLimit', { rpm: row.limitRpm === null ? '-' : String(row.limitRpm), tpm: row.limitTpm === null ? '-' : String(row.limitTpm) })
-            : ''
+          const limitText = row.limitLabel || ''
           return row.label0 + limitText + (row.models.length > 0 ? '\n  ' + row.models.join(' / ') : '')
         }).join('\n'),
         'aria-label': usageStripLabel(channels, t),

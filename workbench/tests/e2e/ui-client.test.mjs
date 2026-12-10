@@ -821,7 +821,12 @@ export async function makeSuite() {
     H.expectEqual(result.count, 4)
     H.expectEqual(result.shown.length, 4)
     const wkb = result.rows.find((row) => row.code === 'wkb')
-    H.expectEqual(wkb.short, 'wkb 3会话 12rpm 8400tpm'.replace('8400', '8400'), '短标签要带会话数/RPM/TPM')
+    // 大数字用紧凑写法（5M 而不是 5000000），否则一条渠道就能把 dock 撑爆。
+    H.expectEqual(wkb.short, 'wkb 3会话 12rpm 8.4ktpm', '短标签要带会话数/RPM/TPM，且 TPM 用紧凑写法')
+    H.expectEqual(pure.formatCount(8400), '8.4k')
+    H.expectEqual(pure.formatCount(5000000), '5M')
+    H.expectEqual(pure.formatCount(999), '999')
+    H.expectEqual(pure.formatCount(3000), '3k')
     H.expectEqual(wkb.tone, 'neutral', '12/60 不该报警')
     const ark = result.rows.find((row) => row.code === 'ark')
     H.expectEqual(ark.tone, 'error', '12 > 10 必须报超限')
