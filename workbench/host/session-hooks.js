@@ -10,7 +10,7 @@ import * as leases from './leases.js'
 import * as project from './project.js'
 import { findProjectRoot } from './util.js'
 import {
-  resolveActor, isProjectActor, reconcileStaleSessions, invalidateActorCache, presetOfSession,
+  resolveActor, isProjectActor, reconcileStaleSessions, invalidateActorCache, presetOfSession, syncUnifiedRunOnInterrupt,
 } from './orchestration.js'
 import {
   markSessionStartInjection, noteStep, pendingFullInjection, consumeFullInjection, forgetSessionInjection,
@@ -18,14 +18,39 @@ import {
 import { archiveDshSession, noteUsage, noteContextWindow } from './pm-rotation.js'
 import { createDeathNotifier, formatDeathNotice } from './session-notice.js'
 import { recordTurn as recordMeterTurn } from './usage-meter.js'
+import { recordMetricsSample } from '../application/metrics.js'
 import { notifyPm } from './orchestration.js'
 
-const PROJECT_PRESETS = ['project-office', 'project-task', 'project-qa']
+const PROJECT_PRESETS = ['project-office', 'project-task', 'project-qa', 'project-research', 'project-task-restricted']
 
 // preset 一律投影优先（见 orchestration.presetOfSession）：header 是创建事实且被冻结，
 // 空白会话切换 preset 后不更新，只读 header 会把切换后的会话认成旧口径。
 function presetOf(ctx, session) {
   return presetOfSession(ctx, session)
+}
+
+/** 把 assistant/message 的 usage 采集为 metrics/sample（项目库；失败不影响会话）。 */
+export function recordUsageMetrics(registry, session, event) {
+  try {
+    const usage = event && event.data && event.data.usage
+    if (!usage || !session || !session.header) return
+    const rootInfo = registry && typeof registry.rootForWorkspace === 'function' ? registry.rootForWorkspace(session.header.cwd) : undefined
+    if (!rootInfo) return
+    const db = registry.open(rootInfo.root || rootInfo.workspaceId)
+    if (!db) return
+    const pick = (key) => { const n = Number(usage[key]); return Number.isFinite(n) && n > 0 ? n : 0 }
+    const input = pick('inputTokens') + pick('cacheReadTokens') + pick('cacheWriteTokens')
+    const totalTokens = input + pick('outputTokens')
+    if (totalTokens <= 0) return
+    const messageId = event.data && event.data.message && event.data.message.id
+    recordMetricsSample(db, {
+      totalTokens, inputTokens: input, cachedTokens: pick('cacheReadTokens'),
+      retryTokens: 0, retrievals: 0, duplicateRetrievals: 0, humanInterventions: 0,
+      at: new Date().toISOString(),
+      idempotencyKey: messageId ? 'usage:' + messageId : undefined,
+      sliceId: session.header && session.header.sliceId,
+    })
+  } catch { /* 采集失败不影响会话 */ }
 }
 
 function isProjectPreset(ctx, session) {
@@ -316,6 +341,7 @@ function handleDisposed(ctx, registry, bus, sessionIndex, session, notifier) {
     if (row && (row.kind === 'task' || row.kind === 'qa') && row.status === 'active') {
       try {
         store.endSession(db, { id: row.id, status: 'interrupted' })
+        try { syncUnifiedRunOnInterrupt(db, row, 'INTERRUPTED', '宿主释放了执行会话（未正常收工）') } catch (error) { /* Run 对账失败不阻断释放通知；重启对账仍会处理 */ }
         // 2026-12-09：平台释放一个仍在 active 的会话 = 它没走收工就没了。
         // 这里排队通知 PM（窗口内合并），否则 PM 只能等下次自己去查才发现少了一个人。
         try {
@@ -484,6 +510,7 @@ export function registerSessionHooks(ctx, registry, bus) {
         // 2026-12-10：同一份 usage 顺带喂给速率计量（RPM/TPM 滚动窗口）。
         // 面板要在 composer 上显示「几个会话在跑、各用什么模型、各自多快」，这是唯一的数据来源。
         recordMeterTurn(session.id, event.data && event.data.usage)
+        recordUsageMetrics(registry, session, event)
         return
       }
       if (event.type === 'request/context') {

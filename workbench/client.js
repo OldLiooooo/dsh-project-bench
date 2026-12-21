@@ -96,14 +96,15 @@ window.__ModuleLoader__.load({
       { key: 'evidence', type: 'evidence', label: 'tree.section.evidence' },
     ]
 
-    const TABS = [
-      { id: 'overview', label: 'tabs.overview' },
-      { id: 'board', label: 'tabs.board' },
-      { id: 'sessions', label: 'tabs.sessions' },
-      { id: 'documents', label: 'tabs.documents' },
-      { id: 'decisions', label: 'tabs.decisions' },
-      { id: 'timeline', label: 'tabs.timeline' },
+    // Keep a single destination ID: tree clicks, session focus and navigation use the same route.
+    // I3 最终一级入口：消息（默认）/ Bot / 项目 / 交付。旧页 id 保留，深链仍可定位。
+    const WORK_AREAS = [
+      { label: 'nav.messages', pages: ['messages', 'channels', 'sessions'] },
+      { label: 'nav.bots', pages: ['team', 'botmemory', 'schedule'] },
+      { label: 'nav.project', pages: ['overview', 'board', 'decisions', 'members', 'documents', 'timeline'] },
+      { label: 'nav.delivery', pages: ['control', 'dispatch', 'review'] },
     ]
+    const LEGACY_ROUTES = { people: 'messages', records: 'documents', overview: 'overview' }
 
     const HEALTH_KEYS = {
       ok: 'health.ok', healthy: 'health.ok', good: 'health.ok',
@@ -149,7 +150,8 @@ window.__ModuleLoader__.load({
 .wb-input,.wb-textarea{width:100%;padding:6px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-13)}
 .wb-textarea{min-height:64px;resize:vertical}
 .wb-input:focus-visible,.wb-textarea:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
-.wb-cockpit{flex:1;min-height:0;display:flex}
+.wb-root{container:workbench / inline-size}
+.wb-cockpit{flex:1;min-height:0;display:flex;position:relative}
 .wb-tree-pane{flex:0 0 340px;max-width:44%;min-width:240px;display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}
 .wb-tree-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px 6px}
 .wb-tree-title{font:var(--dsw-font-xs-strong-13);color:var(--dsw-alias-label-secondary)}
@@ -166,15 +168,23 @@ window.__ModuleLoader__.load({
 .wb-tree-meta{display:inline-flex;align-items:center;gap:4px;flex:none}
 .wb-tree-count{font:var(--dsw-font-xxs-12);color:var(--dsw-alias-label-tertiary);min-width:14px;text-align:right}
 .wb-tree-footer{flex:none;display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px 12px;border-top:1px solid var(--dsw-alias-border-l1)}
-.wb-detail{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
-.wb-tabs{flex:none;display:flex;align-items:center;gap:4px;padding:8px 16px 0;border-bottom:1px solid var(--dsw-alias-border-l1);overflow-x:auto}
-.wb-tab{display:inline-flex;align-items:center;gap:5px;padding:6px 10px 7px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xs-13);cursor:pointer;white-space:nowrap}
-.wb-tab:hover{color:var(--dsw-alias-label-primary)}
-.wb-tab:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
-.wb-tab[data-active=true]{color:var(--dsw-alias-label-primary);border-bottom-color:var(--dsw-alias-state-business-primary)}
+.wb-detail{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;container:detail / inline-size}
+.wb-navigation{flex:none;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.wb-areas,.wb-pages{display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:10px 18px 0}
+.wb-pages{padding-top:4px;column-gap:10px}
+.wb-navigation button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:30px;padding:0 14px;border:0;border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xs-13);cursor:pointer}
+.wb-navigation button:hover,.wb-navigation [aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.wb-navigation .wb-area[aria-pressed=true]{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-strong-13);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1)}
+.wb-navigation .wb-tree-switch{margin-left:auto;padding:0 8px;font:var(--dsw-font-xxs-12)}
+.wb-navigation .wb-page{min-height:34px;padding:0 6px;border-bottom:2px solid transparent;border-radius:0}
+.wb-navigation .wb-page[aria-current=page]{border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-strong-13)}
+.wb-navigation button:focus-visible,.wb-root summary:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
 .wb-tab-count{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-label-primary-foreground);font:var(--dsw-font-xxxs-strong-11)}
 .wb-detail-scroll{flex:1;min-height:0;overflow:auto;padding:14px 18px 40px}
 .wb-stack{display:flex;flex-direction:column;gap:12px}
+.wb-columns{display:grid;grid-template-columns:minmax(160px,1fr) minmax(0,2fr);gap:12px;align-items:start}
+.wb-column{display:flex;flex-direction:column;gap:6px;min-width:0}
+.wb-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .wb-card{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);padding:12px 14px}
 .wb-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:8px}
 .wb-card-title{margin:0;font:var(--dsw-font-s-strong-14)}
@@ -199,7 +209,8 @@ window.__ModuleLoader__.load({
 .wb-kv dt{color:var(--dsw-alias-label-tertiary);white-space:nowrap}
 .wb-kv dd{margin:0;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .wb-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
-.wb-list-row{display:flex;align-items:center;gap:8px;min-width:0;padding:6px 8px;border-radius:var(--dsw-radius-sm)}
+.wb-list-row{display:flex;align-items:center;gap:8px;min-width:0;padding:6px 8px;border:0;background:transparent;color:var(--dsw-alias-label-primary);border-radius:var(--dsw-radius-sm);text-align:left;font:var(--dsw-font-xs-13);cursor:pointer;width:100%}
+.wb-list-row[data-active=true]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .wb-list-row:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .wb-list-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;text-align:left}
 .wb-list-title{font:var(--dsw-font-xs-13);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -365,9 +376,139 @@ window.__ModuleLoader__.load({
 .wb-menu-item{display:flex;align-items:center;gap:8px;width:100%;padding:6px 10px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-13);text-align:left;cursor:pointer}
 .wb-menu-item:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .wb-menu-item:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-1px}
+.wb-home,.wb-work{width:100%;max-width:1080px;margin:0 auto;overflow-wrap:anywhere;font:var(--dsw-font-xs-13)}
+.wb-home>.wb-progress{padding:4px 0 20px;gap:10px}
+.wb-home .wb-progress-value{font:var(--dsw-font-l-20);font-variant-numeric:tabular-nums}
+.wb-home .wb-progress-sub{margin-left:auto}
+.wb-home .wb-progress-bar{height:6px}
+.wb-home .wb-recent{font:var(--dsw-font-xs-13);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wb-home>.wb-card,.wb-home>.wb-inbox,.wb-home>.wb-counts{padding:16px 0;border:0;border-radius:0;background:none}
+.wb-home>.wb-card,.wb-home>.wb-inbox,.wb-home>.wb-fold{border-top:1px solid var(--dsw-alias-border-l1)}
+.wb-inbox{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.wb-inbox .wb-linkrow{padding:8px 4px;gap:10px}
+.wb-inbox .wb-secondary{font:var(--dsw-font-xxs-12)}
+.wb-inbox .wb-list-sub{margin-top:2px}
+.wb-fold,.wb-unit{min-width:0}
+.wb-fold>summary,.wb-unit>summary{cursor:pointer;color:var(--dsw-alias-label-secondary);padding:10px 2px;font:var(--dsw-font-xs-strong-13)}
+.wb-fold>summary::marker,.wb-unit>summary::marker{color:var(--dsw-alias-label-tertiary)}
+.wb-fold>summary:hover,.wb-unit>summary:hover,.wb-fold[open]>summary{color:var(--dsw-alias-state-business-primary)}
+.wb-fold[open],.wb-unit[open]{padding-bottom:12px}
+.wb-home>.wb-fold>.wb-card{padding:4px 0;border:0;background:none}
+.wb-work h4{margin:0 0 8px;font:var(--dsw-font-s-strong-14)}
+.wb-work>section+section,.wb-unit{border-top:1px solid var(--dsw-alias-border-l1)}
+.wb-work>section+section{padding-top:16px}
+.wb-work .wb-row+.wb-row,.wb-work .wb-unit>.wb-row{margin-top:8px}
+.wb-work .wb-input{width:auto;flex:1 1 150px;min-width:0;max-width:100%}
+.wb-work .wb-select,.wb-header .wb-filter,.wb-header .wb-controls,.wb-header .wb-select{min-width:0;max-width:100%}
+.wb-header .wb-select{max-width:min(100%,240px)}
+.wb-work .wb-list-row{flex-wrap:wrap;cursor:default;padding:8px 4px}
+.wb-work .wb-list-row>span:first-child,.wb-message>div{flex:1 1 140px;min-width:0}
+.wb-work .wb-list-row:hover{background:none}
+.wb-work .wb-fold>summary{color:var(--dsw-alias-state-business-primary);font:var(--dsw-font-xs-13)}
+.wb-unit>summary{color:var(--dsw-alias-label-primary)}
+.wb-unit>summary .wb-unit-line{display:inline-flex;width:calc(100% - 20px);vertical-align:middle;gap:8px;align-items:center;justify-content:space-between}
+.wb-unit-line strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wb-unit-line .wb-badge{flex:none;max-width:60%}
+.wb-work .wb-count,.wb-home .wb-count{background:none;border:0;border-radius:0;padding:0 10px;border-left:2px solid var(--dsw-alias-border-l2)}
+.wb-work .wb-count:first-child,.wb-home .wb-count:first-child{border-color:var(--dsw-alias-state-business-primary)}
+.wb-chat{display:grid;grid-template-columns:minmax(165px,23%) minmax(0,1fr);gap:18px}
+.wb-directory{min-width:0;padding-right:14px;border-right:1px solid var(--dsw-alias-border-l1)}
+.wb-directory .wb-list-row{padding:1px 0}
+.wb-directory .wb-btn[data-active]{width:100%;justify-content:space-between;border:0;background:transparent;min-height:32px;font:var(--dsw-font-xs-13)}
+.wb-directory .wb-btn[data-active=true]{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-business-primary)}
+.wb-directory .wb-btn[data-active] span:first-child{overflow:hidden;text-overflow:ellipsis}
+.wb-directory .wb-btn[data-active] .wb-muted{font:var(--dsw-font-xxs-12)}
+.wb-conversation{min-width:0;display:flex;flex-direction:column;gap:10px}
+.wb-history{border-block:1px solid var(--dsw-alias-border-l1);max-height:48vh;min-height:100px;overflow:auto;padding:10px 0}
+.wb-history>.wb-muted,.wb-message .wb-muted{font:var(--dsw-font-xxs-12)}
+.wb-message{align-items:flex-start}
+.wb-message-body{white-space:pre-wrap;line-height:1.55;margin-top:4px}
+.wb-quote{margin:5px 0;padding:4px 8px;border-left:2px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxs-12)}
 .wb-panel-glyph{position:relative;display:inline-flex;align-items:center;justify-content:center}
 .wb-glyph-badge{position:absolute;top:-1px;right:-2px;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-warn-primary,var(--dsw-alias-state-business-primary));box-shadow:0 0 0 1.5px var(--dsw-specific-sidebar-fill,var(--dsw-alias-bg-base))}
 @media (width<=1100px){.wb-tree-pane{flex-basis:280px}.wb-doc-layout{flex-direction:column}.wb-doc-list{flex:1 1 auto;max-width:none;width:100%}.wb-doc-preview{width:100%}}
+@container workbench (max-width:720px){
+  .wb-header{gap:6px;padding:calc(10px + var(--dsh-frame-top-clearance,0px)) 12px 8px}
+  .wb-header .wb-title-block{flex-basis:140px}
+  .wb-header .wb-controls{gap:6px}
+  .wb-areas,.wb-pages{padding-inline:10px;column-gap:2px}
+  .wb-areas{padding-top:6px}
+  .wb-navigation button{padding-inline:9px}
+  .wb-navigation .wb-tree-switch span{display:none}
+  .wb-tree-pane{flex:1;min-width:0;max-width:none;border:0}
+  .wb-tree-pane+.wb-detail{display:none}
+}
+@container detail (max-width:620px){
+  .wb-detail-scroll{padding:12px 12px 30px}
+  .wb-chat,.wb-columns{grid-template-columns:minmax(0,1fr);gap:12px}
+  .wb-doc-layout{flex-direction:column}
+  .wb-doc-list,.wb-doc-preview{width:100%;max-width:100%;min-width:0;flex:1 1 auto}
+  .wb-directory{padding:0 0 8px;border-right:0;border-bottom:1px solid var(--dsw-alias-border-l1);max-height:30vh;overflow:auto}
+  .wb-home .wb-card-head{flex-wrap:wrap;gap:6px}
+  .wb-home .wb-linkrow{gap:5px}
+  .wb-inbox .wb-linkrow>.wb-secondary{display:none}
+}
+.wb-header .wb-controls>.wb-badge{max-width:180px}
+.wb-project-context{max-width:100%}
+.wb-pm-entry-feedback{padding:8px 18px 0;flex:none}
+.wb-story{display:flex;flex-direction:column;gap:3px;min-width:0;line-height:1.55}
+.wb-story-title{font:var(--dsw-font-xs-strong-13);color:var(--dsw-alias-label-primary)}
+.wb-error-banner{align-items:flex-start}
+.wb-error-details{min-width:0;font:var(--dsw-font-xxs-12);color:var(--dsw-alias-label-tertiary)}
+.wb-error-details>summary{cursor:pointer;width:fit-content;max-width:100%}
+.wb-error-details[open]>summary{margin-bottom:4px}
+.wb-error-details pre,.wb-error-details .wb-event-raw{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;font-size:12px;line-height:1.5}
+.wb-banner>.wb-error-details{flex:1 0 100%}
+.wb-pm-home{border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);padding:18px 20px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.wb-pm-context{margin:0;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxs-12);overflow-wrap:anywhere}
+.wb-pm-home-title{margin:2px 0 0;font:var(--dsw-font-l-20);line-height:1.3}
+.wb-pm-home-desc{margin:0;color:var(--dsw-alias-label-secondary);font:var(--dsw-font-s-14);line-height:1.6;max-width:72ch}
+.wb-pm-home-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px}
+.wb-btn[data-size=lg]{min-height:36px;padding:0 14px;font:var(--dsw-font-xs-13)}
+.wb-pm-tech{margin-top:2px}
+.wb-pulse-section{display:flex;flex-direction:column;gap:10px;min-width:0}
+.wb-pulse-intro{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.wb-pulse-intro h4{margin:0}
+.wb-pulse-intro span{font:var(--dsw-font-xxs-12)}
+.wb-pulse{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:stretch;min-width:0}
+.wb-pulse-col{min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);padding:10px;display:flex;flex-direction:column;gap:8px}
+.wb-pulse-col[data-pulse-column=attention]{border-top:2px solid var(--dsw-alias-state-warn-secondary)}
+.wb-pulse-col[data-pulse-column=running]{border-top:2px solid var(--dsw-alias-state-business-primary)}
+.wb-pulse-col[data-pulse-column=review]{border-top:2px solid var(--dsw-alias-state-warn-primary)}
+.wb-pulse-col[data-pulse-column=done]{border-top:2px solid var(--dsw-alias-state-success-primary)}
+.wb-pulse-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.wb-pulse-title{margin:0;font:var(--dsw-font-xs-strong-13)}
+.wb-pulse-count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 6px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxs-strong-12);font-variant-numeric:tabular-nums}
+.wb-pulse-empty{margin:0;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xxs-12)}
+.wb-pulse-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.wb-pulse-item{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;padding:7px 8px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-primary);text-align:left;cursor:pointer;font:var(--dsw-font-xs-13)}
+.wb-pulse-item:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.wb-pulse-item:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-1px}
+.wb-pulse-item-title{font:var(--dsw-font-xs-strong-13);line-height:1.45;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.wb-pulse-item-detail{color:var(--dsw-alias-label-secondary);font:var(--dsw-font-xxs-12);line-height:1.5;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.wb-pulse-item-action{color:var(--dsw-alias-state-business-primary);font:var(--dsw-font-xxs-strong-12)}
+.wb-recovery{display:flex;flex-direction:column;gap:3px;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.55;padding:6px 8px;border-left:2px solid var(--dsw-alias-state-error-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:var(--dsw-radius-sm);font:var(--dsw-font-xxs-12);color:var(--dsw-alias-label-secondary)}
+.wb-recovery strong{color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-strong-13)}
+.wb-settings-summary{margin:8px 0 10px;padding:8px 10px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2)}
+.wb-work .wb-list-main .wb-error-details{margin-top:2px}
+@container detail (max-width:880px){.wb-pulse{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container detail (max-width:470px){.wb-pulse{grid-template-columns:minmax(0,1fr)}.wb-pm-home{padding:14px}.wb-pm-home-title{font:var(--dsw-font-m-18)}}
+@container workbench (max-width:540px){
+  .wb-header{gap:5px;padding-inline:10px}
+  .wb-header .wb-title-block{flex-basis:100%}
+  .wb-header .wb-controls{width:100%;gap:5px}
+  .wb-header .wb-controls>.wb-badge{display:none}
+  .wb-navigation button{padding-inline:7px;min-height:32px}
+  .wb-navigation .wb-pages{overflow-x:auto;flex-wrap:nowrap;padding-bottom:2px}
+  .wb-pm-entry-feedback{padding:6px 10px 0}
+  .wb-inbox .wb-linkrow>.wb-secondary{display:none}
+}
+@container detail (max-width:520px){
+  .wb-list-row{flex-wrap:wrap;align-items:flex-start}
+  .wb-list-actions{margin-left:auto}
+  .wb-work .wb-list-row>span:first-child{flex-basis:100%}
+  .wb-pm-home-actions .wb-btn{flex:1 1 auto}
+}
 `
     function ensureStyle() {
       if (typeof document === 'undefined' || !document.head) return
@@ -401,8 +542,8 @@ window.__ModuleLoader__.load({
       'panel.notInitialized': '未初始化',
       'panel.initialized': '已初始化',
       'panel.workspaceMissing': '工作区目录不存在，请确认工作区仍在。',
-      'panel.init.title': '初始化项目',
-      'panel.init.description': '在该工作区创建 .project/ 项目库（SQLite 唯一事实源）与 7 阶段模板（S1 产品 … S7 复盘）。',
+      'panel.init.title': '把这个工作区变成项目',
+      'panel.init.description': '初始化后，你会得到项目主页和一位项目经理（PM）。你只需要直接向 PM 描述想完成的成果，已有工作区文件不会被删除。',
       'panel.init.action': '初始化项目',
       'panel.init.busy': '初始化中…',
       'panel.init.success': '项目已初始化',
@@ -440,6 +581,22 @@ window.__ModuleLoader__.load({
       'tree.collapse': '收起',
       'tree.truncated': '节点过多，仅显示部分对象（可进入 PM 查询）。',
       'tabs.overview': '概览',
+      'nav.project': '项目', 'nav.delivery': '交付', 'nav.people': '协作', 'nav.records': '资料',
+      'nav.messages': '消息', 'nav.bots': 'Bot', 'nav.peopleLegacy': '协作（旧）',
+      'tabs.messages': '消息', 'tabs.members': '成员与 PM 任职',
+      'messages.pm': '项目经理 PM', 'messages.title': '消息', 'messages.continue': '继续对话', 'messages.settings': '设置',
+      'messages.unbound': '尚未开始对话', 'messages.conflict': '主会话绑定冲突', 'messages.opening': '正在读取…',
+      'messages.empty': '当前项目还没有 Bot 成员', 'messages.loadFailed': '读取消息目录失败',
+      'messages.privateHint': '每个 Bot 只有一条主对话；执行会话不会出现在这里',
+      'nav.tree': '项目树', 'nav.attention': '待处理', 'nav.clear': '暂无待处理事项',
+      'nav.queue': '交付决策', 'nav.issues': '状态异常', 'nav.units': '目标与交付',
+      'nav.details': '项目详情', 'nav.metrics': '用量与质量', 'nav.summary': '交付进度',
+      'tabs.dispatch': '工作项与派单', 'tabs.review': '异常与决策', 'tabs.channels': '频道',
+      'tabs.team': 'Bot 团队', 'tabs.schedule': '日程', 'nav.reviewError': '未能读取交付待办',
+      'unit.rolled_back': '已回滚', 'unit.stale': '证据已失效', 'unit.rejected': '验收未通过',
+      'unit.conflict': '合入冲突', 'unit.blocked': '实现受阻', 'unit.release_verified': '发布已验证',
+      'unit.deployed': '已部署', 'unit.merged': '已合入', 'unit.pr_open': '待合入', 'unit.passed': '验收通过',
+      'unit.complete': '待验收', 'unit.active': '实现中', 'unit.pending': '待开始',
       'tabs.board': '看板',
       'board.col.open': '待开始',
       'board.col.inProgress': '进行中',
@@ -457,6 +614,8 @@ window.__ModuleLoader__.load({
       'tabs.documents': '文档',
       'tabs.decisions': '决策',
       'tabs.timeline': '时间线',
+      'tabs.botmemory': 'Bot记忆',
+      'tabs.control': '控制台',
       'overview.project': '项目概览',
       'overview.counts.slices': '切片',
       'overview.counts.tasks': '任务',
@@ -578,6 +737,7 @@ window.__ModuleLoader__.load({
       'decisions.actionApprove': '批准',
       'decisions.actionReject': '驳回',
       'decisions.confirmIrreversible': '不可逆操作：批准后将冻结相关文档、推进阶段并写入门禁审计，且无法撤销。',
+      'decisions.confirmIrreversibleControl': '不可逆操作：批准后将把所选答案作为人工批准写入控制面账本，生成带期限的批准记录且无法撤销。',
       'decisions.confirmIrreversibleReject': '不可逆决策：驳回同样会写入门禁审计且无法撤销，请确认。',
       'decisions.confirmCheckbox': '我了解此操作不可撤销，确认继续',
       'decisions.rationale': '理由（可选）',
@@ -595,7 +755,7 @@ window.__ModuleLoader__.load({
       'decisions.answeredAs': '选定：{choice}',
       'decisions.noAnswerRecorded': '（历史决策未记录选的是哪一项）',
       'decisions.recommended': '推荐',
-      'decisions.consequences': '不返工的后果',
+      'decisions.consequences': '后果说明',
       'decisions.irreversible': '不可逆',
       'decisions.gate': '门禁 {gate}',
       'decisions.kind.gate': '门禁',
@@ -604,6 +764,7 @@ window.__ModuleLoader__.load({
       'decisions.statusRejected': '已驳回',
       'decisions.pendingBadge': '待拍板',
       'decisions.success': '决策已提交，时间线与门禁已更新。',
+      'decisions.successControl': '控制面决策已记录；已按所选答案保存人工批准与期限。',
       'decisions.successExportPartial': '已批准，但有 {failed} 个文件导出失败。阶段已推进，文件可重新生成。',
       'decisions.exportReplayDone': '导出已补偿：文件全部落盘。',
       'decisions.exportReplayPartial': '已补偿，仍有 {remaining} 个文件失败。',
@@ -714,6 +875,8 @@ window.__ModuleLoader__.load({
       'status.exported': '已导出',
       'status.approved': '已批准',
       'status.rejected': '已驳回',
+      'status.expired': '已过期',
+      'status.cancelled': '已取消',
       'status.ended': '已结束',
       'status.interrupted': '已中断',
       'status.ready': '就绪',
@@ -803,8 +966,8 @@ window.__ModuleLoader__.load({
       'panel.notInitialized': 'Not initialized',
       'panel.initialized': 'Initialized',
       'panel.workspaceMissing': 'The workspace directory is gone; check that the workspace still exists.',
-      'panel.init.title': 'Initialize project',
-      'panel.init.description': 'Create the .project/ project store (SQLite, single source of truth) and the 7-stage template (S1 product … S7 retrospective) in this workspace.',
+      'panel.init.title': 'Turn this workspace into a project',
+      'panel.init.description': 'After setup, you get a project home and a project manager (PM). Just describe the outcome you want to the PM; existing workspace files are not deleted.',
       'panel.init.action': 'Initialize project',
       'panel.init.busy': 'Initializing…',
       'panel.init.success': 'Project initialized',
@@ -841,6 +1004,22 @@ window.__ModuleLoader__.load({
       'tree.collapse': 'Collapse',
       'tree.truncated': 'Too many nodes; only some objects are shown (ask the PM to query).',
       'tabs.overview': 'Overview',
+      'nav.project': 'Project', 'nav.delivery': 'Delivery', 'nav.people': 'Team', 'nav.records': 'Records',
+      'nav.messages': 'Messages', 'nav.bots': 'Bots', 'nav.peopleLegacy': 'Team (legacy)',
+      'tabs.messages': 'Messages', 'tabs.members': 'Members & PM appointment',
+      'messages.pm': 'Project manager (PM)', 'messages.title': 'Messages', 'messages.continue': 'Continue chat', 'messages.settings': 'Settings',
+      'messages.unbound': 'No conversation yet', 'messages.conflict': 'Main-session binding conflict', 'messages.opening': 'Loading…',
+      'messages.empty': 'No bot members in this project yet', 'messages.loadFailed': 'Could not load message directory',
+      'messages.privateHint': 'Each bot has one main conversation; run sessions do not appear here',
+      'nav.tree': 'Project tree', 'nav.attention': 'Needs attention', 'nav.clear': 'Nothing pending',
+      'nav.queue': 'Delivery decisions', 'nav.issues': 'Anomalies', 'nav.units': 'Goals & units',
+      'nav.details': 'Project details', 'nav.metrics': 'Usage & quality', 'nav.summary': 'Delivery progress',
+      'tabs.dispatch': 'Work & dispatch', 'tabs.review': 'Review', 'tabs.channels': 'Channels',
+      'tabs.team': 'Bots', 'tabs.schedule': 'Schedule', 'nav.reviewError': 'Could not load delivery inbox',
+      'unit.rolled_back': 'Rolled back', 'unit.stale': 'Evidence expired', 'unit.rejected': 'Verification failed',
+      'unit.conflict': 'Merge conflict', 'unit.blocked': 'Blocked', 'unit.release_verified': 'Release verified',
+      'unit.deployed': 'Deployed', 'unit.merged': 'Merged', 'unit.pr_open': 'Awaiting merge', 'unit.passed': 'Verified',
+      'unit.complete': 'Awaiting verification', 'unit.active': 'In progress', 'unit.pending': 'Not started',
       'tabs.board': 'Board',
       'board.col.open': 'To do',
       'board.col.inProgress': 'In progress',
@@ -858,6 +1037,8 @@ window.__ModuleLoader__.load({
       'tabs.documents': 'Documents',
       'tabs.decisions': 'Decisions',
       'tabs.timeline': 'Timeline',
+      'tabs.botmemory': 'Bot Memory',
+      'tabs.control': 'Control Room',
       'overview.project': 'Project overview',
       'overview.counts.slices': 'Slices',
       'overview.counts.tasks': 'Tasks',
@@ -977,6 +1158,7 @@ window.__ModuleLoader__.load({
       'decisions.actionApprove': 'approval',
       'decisions.actionReject': 'rejection',
       'decisions.confirmIrreversible': 'Irreversible action: approving freezes related documents, advances the stage and writes gate audit rows; it cannot be undone.',
+      'decisions.confirmIrreversibleControl': 'Irreversible action: approving records the selected answer as a human approval in the control-plane ledger with a validity window; it cannot be undone.',
       'decisions.confirmIrreversibleReject': 'Irreversible decision: rejecting it also writes gate audit rows and cannot be undone. Please confirm.',
       'decisions.confirmCheckbox': 'I understand this action is irreversible and want to continue',
       'decisions.rationale': 'Rationale (optional)',
@@ -998,7 +1180,7 @@ window.__ModuleLoader__.load({
       'decisions.exportReplayPartial': 'Export replayed, {remaining} file(s) still failing.',
       'decisions.exportReplay': 'Regenerate exports',
       'decisions.recommended': 'Recommended',
-      'decisions.consequences': 'Cost of not reworking',
+      'decisions.consequences': 'Consequences',
       'decisions.irreversible': 'Irreversible',
       'decisions.gate': 'Gate {gate}',
       'decisions.kind.gate': 'Gate',
@@ -1007,6 +1189,7 @@ window.__ModuleLoader__.load({
       'decisions.statusRejected': 'Rejected',
       'decisions.pendingBadge': 'Awaiting sign-off',
       'decisions.success': 'Decision submitted; timeline and gate are updated.',
+          'decisions.successControl': 'Control-plane decision recorded with the selected answer, human approval and validity window.',
       'decisions.error': 'Failed to submit the decision',
       'decisions.confirmRequired': 'Irreversible actions need a second confirmation (confirmed=true).',
       'decisions.slice': 'Slice',
@@ -1111,6 +1294,8 @@ window.__ModuleLoader__.load({
       'status.exported': 'Exported',
       'status.approved': 'Approved',
       'status.rejected': 'Rejected',
+      'status.expired': 'Expired',
+      'status.cancelled': 'Cancelled',
       'status.ended': 'Ended',
       'status.interrupted': 'Interrupted',
       'status.ready': 'Ready',
@@ -1332,6 +1517,7 @@ window.__ModuleLoader__.load({
         root: typeof value.root === 'string' ? value.root : null,
         workspaceId: typeof value.workspaceId === 'string' ? value.workspaceId : null,
         pendingDecisions: Array.isArray(value.pendingDecisions) ? value.pendingDecisions : [],
+        resolvedControlDecisions: Array.isArray(value.resolvedControlDecisions) ? value.resolvedControlDecisions : [],
         recentTimeline: Array.isArray(value.recentTimeline) ? value.recentTimeline : [],
         truncated: value.truncated === true,
         degraded: value.degraded === true,
@@ -2057,7 +2243,10 @@ window.__ModuleLoader__.load({
     function errorText(error, t) {
       const info = errorInfo(error)
       if (info.status === 401) return t('error.unauthorized')
-      if (info.status === 403) return t('error.forbidden')
+      // 403 不只代表权限不足：控制面把缺少前置条件（如新 PM 没有主会话）也映射为 403。
+      // 只有真正的权限拒绝才显示统一的“无权限”；有明确业务错误码/消息时必须如实展示，不能误导用户。
+      const genericForbidden = !info.code || info.code === 'UNKNOWN' || info.code === 'PERMISSION_DENIED' || info.code === 'FORBIDDEN' || String(info.code).startsWith('HTTP_')
+      if (info.status === 403 && genericForbidden) return t('error.forbidden')
       if (info.code === 'NETWORK') return t('error.network')
       if (info.status === 404 || info.code === 'NOT_FOUND') return t('error.notFound')
       const base = info.message || t('error.generic')
@@ -2081,14 +2270,367 @@ window.__ModuleLoader__.load({
         lines.push(code + path + message)
       }
       if (info.details) {
-        const keys = ['holder', 'epoch', 'presented', 'gate', 'stage', 'batchId', 'attempt', 'failureCode']
+        const keys = ['holder', 'epoch', 'presented', 'gate', 'stage', 'batchId', 'attempt', 'failureCode', 'reason', 'reasons', 'status', 'requestKey', 'expiresAt', 'renewable']
         for (const key of keys) {
           if (info.details[key] === undefined || info.details[key] === null) continue
           const value = typeof info.details[key] === 'object' ? JSON.stringify(info.details[key]) : String(info.details[key])
-          lines.push(key + ': ' + value.slice(0, 160))
+          lines.push(key + ': ' + value.slice(0, 320))
         }
       }
       return lines
+    }
+
+    // 用户先看懂“发生了什么、已有内容怎样、下一步做什么”；错误码与原始诊断只放在展开详情里。
+    const ERROR_STORIES = {
+      PM_STATUS_READ_FAILED: {
+        title: '暂时无法确认当前 PM 的对话状态',
+        what: '没有读到这个项目当前 PM 的主对话信息。',
+        keep: '没有新建或改动任何会话，已有项目资料仍在。',
+        next: '检查 DSH 连接后重试。',
+      },
+      BOT_SESSION_READ_FAILED: {
+        title: '暂时无法确认这个 Bot 的对话状态',
+        what: '没有读到主对话绑定信息。',
+        keep: '没有新建或改动任何会话，已有项目资料仍在。',
+        next: '检查 DSH 连接后重试；恢复前不会擅自新建第二个主对话。',
+      },
+      BOT_SESSION_CREATE_FAILED: {
+        title: '主对话没有创建成功',
+        what: 'DSH 没有确认这次会话创建。',
+        keep: '本次没有绑定新对话；已有项目资料和旧对话记录仍在。',
+        next: '稍后重试；如果刚遇到断网，先重新检查当前状态，不要连续点击创建。',
+      },
+      BOT_SESSION_RESERVE_FAILED: {
+        title: '现在还不能创建主对话',
+        what: '创建前的占位或成员校验没有通过。',
+        keep: '没有调用宿主创建，也没有改动已有主对话。',
+        next: '重试一次；如果仍失败，请查看技术详情并核对 Bot 是否仍是可用成员。',
+      },
+      BOT_SESSION_COMPLETE_FAILED: {
+        title: '新对话已创建，但还没成功记为当前 Bot 的主对话',
+        what: '绑定回写没有被确认，所以系统没有把这个新对话当作已打开的主对话。',
+        keep: '请不要重复新建；已有项目资料和旧对话记录仍在。',
+        next: '先重新检查当前状态；若仍异常，请运行对账核对本次创建凭据。',
+      },
+      BOT_SESSION_CONFLICT: {
+        title: '发现了多个主对话绑定，系统已停止打开',
+        what: '这个 Bot 同时对应不止一个主对话，无法安全判断该继续哪一个。',
+        keep: '没有新建、改写或删除任何会话，已有记录仍在。',
+        next: '请先运行对账或联系管理员确认唯一主对话，再重新打开。',
+      },
+      BOT_BINDING_INVALID: {
+        title: '主对话绑定不完整，系统没有继续',
+        what: '现有绑定缺少必要的会话信息。',
+        keep: '没有新建或改动任何会话，已有记录仍在。',
+        next: '请运行对账检查绑定；修复后再打开。',
+      },
+      BOT_RESERVATION_INVALID: {
+        title: '主对话状态异常，系统没有创建新会话',
+        what: '服务端返回的会话预留信息不完整。',
+        keep: '没有调用宿主创建，也没有改动已有主对话。',
+        next: '请重新检查当前状态；仍失败时运行对账或联系管理员。',
+      },
+      SPAWN_FAILED: {
+        title: '任务会话没有启动成功',
+        what: 'DSH 没有成功启动这次任务。',
+        keep: '已有项目资料、文档和证据仍在；这次启动没有确认成功。',
+        next: '检查 DSH 连接和工作区后，回到「交付 → 工作项与派单」重试或改派。',
+      },
+      WORKSPACE_UNCONFIRMED: {
+        title: '任务工作区没有通过核验，启动已停止',
+        what: '工作树路径、授权范围或 Git 状态未满足启动条件。',
+        keep: '已有项目资料仍在；本次任务没有确认产生新成果。',
+        next: '到「交付 → 工作项与派单」的高级详情核对工作树路径、授权范围与 Git 状态，修正后再试。',
+      },
+      HOST_START_UNKNOWN: {
+        title: '暂时无法确认任务是否已经启动',
+        what: '宿主没有给出明确的启动结果，系统保留了任务占位。',
+        keep: '没有自动重派，避免重复执行；已有项目资料不受影响。',
+        next: '在任务详情先点「重新核对宿主」；只有确认未启动才释放占用，再重试。',
+      },
+      HOST_CONFIRMED_PENDING: {
+        title: '任务已经在 DSH 启动，但还没接上项目记录',
+        what: '宿主已确认启动，关联信息回填中断。',
+        keep: '任务可能已经在执行，占位仍保留；不会自动重派。',
+        next: '先点「重新核对宿主」；确认宿主已启动后，再点「确认已启动，恢复关联」。核对本身不会改状态，无法确认时请不要新建第二个任务。',
+      },
+      HOST_RESTART: {
+        title: 'DSH 重启后，任务会话中断了',
+        what: '应用重启对账时发现这个任务已没有正在运行的会话。',
+        keep: '已保存的文档、证据和项目记录仍在；中断时没来得及保存的输出无法确认保留。',
+        next: '先查看任务当前结果与证据，确认没有在跑的任务后，再到「交付 → 工作项与派单」重试。',
+      },
+      HEARTBEAT_TIMEOUT: {
+        title: '任务会话长时间没有响应，已中断',
+        what: '会话心跳超时，系统停止把它当作正在执行。',
+        keep: '已保存的文档、证据和项目记录仍在；未保存的输出无法确认保留。',
+        next: '先查看任务结果与证据，再让 PM 安排重试；不要直接改原始会话。',
+      },
+      SUPERSEDED_UNREACHABLE: {
+        title: '原任务会话已失联，已被中断',
+        what: '系统无法再联系原来的执行会话。',
+        keep: '已保存的文档、证据和项目记录仍在；未保存的输出无法确认保留。',
+        next: '查看已有结果与证据，确认下一步后再让 PM 重试。',
+      },
+      INTERRUPTED: {
+        title: '任务被中断了',
+        what: '执行会话在完成前停止。',
+        keep: '已保存的文档、证据和项目记录仍在；未保存的输出无法确认保留。',
+        next: '查看任务结果与证据，确认没有在跑的任务后再重试。',
+      },
+      FAILED_UNSPECIFIED: {
+        title: '任务没有完成',
+        what: '执行会话以失败状态结束，但没有记录更具体的原因。',
+        keep: '已写入的文档和证据不会自动删除。',
+        next: '查看任务证据与详情，再让 PM 判断是否重试或改派。',
+      },
+      TASK_REPORTED_FAILED: {
+        title: '任务报告失败',
+        what: '执行方没有完成这次任务。',
+        keep: '已写入的文档和证据不会自动删除，但这次任务不计入完成。',
+        next: '查看任务证据和失败原因；确认后续步骤后再让 PM 重试或改派。',
+      },
+      QA_REJECTED: {
+        title: '独立验收没有通过',
+        what: '验收方拒绝了这次交付。',
+        keep: '已有实现和证据保留，但不计入已验收。',
+        next: '查看验收证据，让 PM 安排修复后再验收。',
+      },
+      BLOCKED_DEPENDENCY: {
+        title: '任务被依赖阻塞',
+        what: '所需的前置工作还没有完成。',
+        keep: '已有记录保留；本次任务没有完成。',
+        next: '查看阻塞原因，先处理依赖，再让 PM 继续。',
+      },
+      LEASE_ACQUIRE_FAILED: {
+        title: '任务没有拿到执行占用，尚未开始',
+        what: '同一工作项或资源正在被其他执行占用。',
+        keep: '本次任务没有确认产生新成果。',
+        next: '等当前占用释放或换一个工作项后再试。',
+      },
+      RELEASED_NOT_STARTED: {
+        title: '已确认任务没有启动，本次占用已释放',
+        what: '人工核对后释放了那次没有启动的派单。',
+        keep: '旧记录和旧会话引用仍保留；这次没有产生新成果。',
+        next: '确认工作项与负责人后，再发起一次新的派单。',
+      },
+      NETWORK: {
+        title: '连接中断，操作结果还没有确认',
+        what: '没有收到服务端的明确答复。',
+        keep: '页面里已有的项目记录没有被删除；这次操作是否已写入尚未确认。',
+        next: '检查连接后刷新当前状态，再决定是否重试。',
+      },
+    }
+
+    /** 把异常翻译成用户可读且不过度承诺的说明。原始 message/code 仍由 UI 的展开详情呈现。 */
+    function errorStory(error) {
+      const info = errorInfo(error)
+      const known = ERROR_STORIES[info.code]
+      if (known) return Object.assign({ code: info.code, status: info.status }, known)
+      if (info.status === 401) {
+        return { code: info.code, status: info.status, title: '登录状态已失效', what: '当前页面无法再访问项目。', keep: '已有记录没有被删除。', next: '重新登录 DSH 后再试。' }
+      }
+      if (info.status === 403 && (!info.code || info.code === 'UNKNOWN' || info.code === 'PERMISSION_DENIED' || info.code === 'FORBIDDEN' || String(info.code).startsWith('HTTP_'))) {
+        return { code: info.code, status: info.status, title: '当前身份不能执行这个操作', what: '服务端拒绝了这次操作。', keep: '原有记录没有被改动。', next: '换用有权限的项目成员或管理员账号后再试。' }
+      }
+      if (info.code === 'NETWORK' || (!info.status && /fetch|network|offline|timeout|连接/i.test(String(info.message || '')))) {
+        return Object.assign({ code: info.code || 'NETWORK', status: info.status }, ERROR_STORIES.NETWORK)
+      }
+      return {
+        code: info.code, status: info.status,
+        title: '操作没有完成',
+        what: info.message || '服务端没有完成这次操作。',
+        keep: '页面里已有的项目记录没有被删除；这次操作是否已写入尚未确认。',
+        next: '请重试并查看当前状态；如果仍失败，展开技术详情核对原因。',
+      }
+    }
+
+    /** 会话失败/中断的用户说明（SessionsTab 与默认项目进展共用）。 */
+    function sessionFailureStory(row) {
+      if (!row || (row.status !== 'failed' && row.status !== 'interrupted')) return null
+      const code = row.failureCode || (row.status === 'interrupted' ? 'INTERRUPTED' : 'FAILED_UNSPECIFIED')
+      return errorStory({ code, message: row.failureDetail || '' })
+    }
+
+    /** 异常派单（unknown / host_confirmed）的用户说明。 */
+    function abnormalDispatchStory(item) {
+      if (!item) return null
+      if (item.status === 'host_confirmed') return errorStory({ code: 'HOST_CONFIRMED_PENDING' })
+      if (item.status === 'unknown') return errorStory({ code: 'HOST_START_UNKNOWN' })
+      return errorStory({ code: item.errorCode || 'UNKNOWN', message: item.errorMessage || item.occupancyReason || '' })
+    }
+
+    /** 把控制面数据折叠成四类以用户为中心的状态，供默认消息页一屏查看。 */
+    function projectPulse(data, norm) {
+      const source = data && typeof data === 'object' ? data : {}
+      const units = Array.isArray(source.units) ? source.units : []
+      const runs = Array.isArray(source.runs) ? source.runs : []
+      const workItems = Array.isArray(source.workItems) ? source.workItems : []
+      const bots = Array.isArray(source.bots) ? source.bots : []
+      const view = source.view && typeof source.view === 'object' ? source.view : {}
+      const abnormal = Array.isArray(source.abnormalDispatches) ? source.abnormalDispatches : []
+      const buckets = { attention: [], running: [], review: [], done: [] }
+      const seen = new Set()
+      const decisionSeen = new Set()
+      const push = (bucket, item) => {
+        if (!item || !item.id || seen.has(item.id)) return
+        seen.add(item.id)
+        buckets[bucket].push(item)
+      }
+      const botName = (id) => {
+        const bot = bots.find((item) => item && item.id === id)
+        return bot && (bot.displayName || bot.name) ? String(bot.displayName || bot.name) : (id || '项目成员')
+      }
+      const unitById = new Map(units.map((unit) => [String(unit.id || ''), unit]))
+      const workById = new Map(workItems.map((item) => [String(item.id || ''), item]))
+      const short = (text, max) => {
+        const value = String(text === undefined || text === null ? '' : text).replace(/\s+/g, ' ').trim()
+        const limit = max || 120
+        return value.length > limit ? value.slice(0, limit - 1) + '…' : value
+      }
+      const runInfo = (run) => {
+        const work = workById.get(String(run.workItemId || run.work_item_id || '')) || null
+        return { work, title: work && work.title ? String(work.title) : '项目任务' }
+      }
+      const addDecision = (bucket, decision, projectDecision) => {
+        if (!decision) return
+        const id = String(decision.id || '')
+        if (!id || decisionSeen.has(id)) return
+        decisionSeen.add(id)
+        const title = decision.title || decision.question || '有一项决定需要你确认'
+        const detail = decision.consequences || decision.impact || decision.recommended
+          ? short(decision.consequences || decision.impact || ('推荐：' + decision.recommended))
+          : '查看影响后，由你批准或驳回。'
+        push(bucket, {
+          id: (projectDecision ? 'project-decision:' : 'control-decision:') + id,
+          kind: 'decision', title: short(title, 100), detail,
+          actionLabel: '去处理', page: projectDecision ? 'decisions' : 'review', tone: 'warn',
+        })
+      }
+      // 1) 需要我处理：待拍板、异常/失败、阻塞与等待人工的任务。
+      for (const decision of Array.isArray(view.decisionQueue) ? view.decisionQueue : []) addDecision('attention', decision, false)
+      for (const decision of norm && Array.isArray(norm.pendingDecisions) ? norm.pendingDecisions : []) addDecision('attention', decision, true)
+      for (const anomaly of Array.isArray(view.anomalies) ? view.anomalies : []) {
+        if (!anomaly) continue
+        push('attention', {
+          id: 'anomaly:' + String(anomaly.id || anomaly.check || ''),
+          kind: 'anomaly', title: short('需要核对：' + (anomaly.impact || anomaly.check || '状态异常'), 100),
+          detail: short(anomaly.suggestion || '打开异常详情，确认影响后再标记已处理。'),
+          actionLabel: '查看', page: 'review', tone: 'warn',
+        })
+      }
+      for (const item of abnormal) {
+        const story = abnormalDispatchStory(item)
+        const work = item && item.workItemId ? workById.get(String(item.workItemId)) : null
+        push('attention', {
+          id: 'dispatch:' + String(item && (item.requestKey || item.id) || ''),
+          kind: 'dispatch', title: short((work && work.title ? work.title + '：' : '') + story.title, 110),
+          detail: story.next, actionLabel: '核对处理', page: 'dispatch', tone: 'warn',
+          story,
+        })
+      }
+      for (const ws of Array.isArray(source.orphanedWorkspaces) ? source.orphanedWorkspaces : []) {
+        if (!ws || !ws.id) continue
+        const folder = String(ws.path || '工作树').split(/[\\/]/).filter(Boolean).slice(-1)[0] || '工作树'
+        push('attention', {
+          id: 'orphan-workspace:' + String(ws.id), kind: 'orphan-workspace',
+          title: short('工作树占用待确认：' + folder, 110),
+          detail: '系统无法确认旧执行是否已停止，已保留写锁和工作树文件。到宿主确认旧执行停止后，才可人工释放占用。',
+          actionLabel: '核对并恢复', page: 'dispatch', tone: 'warn',
+        })
+      }
+      for (const item of Array.isArray(source.failedDispatches) ? source.failedDispatches : []) {
+        if (!item || item.status !== 'failed') continue
+        const story = errorStory({ code: item.errorCode || 'SPAWN_FAILED', message: item.errorMessage || '' })
+        const label = item.workItemTitle || (workById.get(String(item.workItemId || '')) || {}).title || '项目任务'
+        push('attention', {
+          id: 'failed-dispatch:' + String(item.requestKey || item.id || ''),
+          kind: 'failed-dispatch', title: short(label + '：派单失败 · ' + story.title, 120),
+          detail: story.next + ' 失败记录已保留；可发起新尝试，旧记录不会被覆盖。',
+          actionLabel: '查看失败记录', page: 'dispatch', tone: 'danger', story,
+          requestKey: item.requestKey || '',
+        })
+      }
+      for (const run of runs) {
+        if (!run) continue
+        const info = runInfo(run)
+        if (run.status === 'failed' || run.status === 'interrupted') {
+          const story = errorStory({ code: run.failureCode || (run.status === 'interrupted' ? 'INTERRUPTED' : 'FAILED_UNSPECIFIED'), message: run.failureDetail || '' })
+          push('attention', { id: 'run:' + String(run.id), kind: 'run', title: short(info.title + '：' + story.title, 110), detail: story.next, actionLabel: '查看任务', page: 'dispatch', tone: 'danger', story })
+        } else if (run.status === 'waiting_human' || run.status === 'paused') {
+          push('attention', {
+            id: 'run:' + String(run.id), kind: 'run', title: short(info.title + '：任务在等你处理', 110),
+            detail: '打开任务查看它在等待什么，处理后继续。', actionLabel: '查看任务', page: 'dispatch', tone: 'warn',
+          })
+        } else if (['queued', 'claimed', 'running'].includes(run.status)) {
+          push('running', {
+            id: 'run:' + String(run.id), kind: 'run', title: short(info.title, 100),
+            detail: botName(run.botId || run.ownerBotId) + ' 正在处理' + (run.status === 'queued' ? '（排队中）' : run.status === 'claimed' ? '（已领取）' : ''),
+            actionLabel: '查看进度', page: 'dispatch', tone: 'busy',
+          })
+        }
+      }
+      for (const session of norm && Array.isArray(norm.sessions) ? norm.sessions : []) {
+        if (!session || (session.status !== 'failed' && session.status !== 'interrupted')) continue
+        const story = sessionFailureStory(session)
+        push('attention', {
+          id: 'session:' + String(session.id || session.dshSessionId || ''),
+          kind: 'session', title: short('执行中断：' + (session.name || '任务会话') + ' · ' + story.title, 110),
+          detail: story.next, actionLabel: '查看恢复方法', page: 'sessions', tone: 'danger', story,
+        })
+      }
+      for (const unit of units) {
+        if (!unit) continue
+        const state = unit.state && typeof unit.state === 'object' ? unit.state : {}
+        const verification = unit.effectiveVerification || state.verification || 'unknown'
+        const implementation = state.implementation || 'pending'
+        const unitId = String(unit.id || '')
+        const unitWork = workItems.filter((item) => item && item.deliveryUnitId === unitId)
+        const unitRuns = runs.filter((run) => {
+          if (!run) return false
+          if (run.deliveryUnitId && run.deliveryUnitId === unitId) return true
+          const work = workById.get(String(run.workItemId || run.work_item_id || ''))
+          return Boolean(work && work.deliveryUnitId === unitId)
+        })
+        const hasActiveRun = unitRuns.some((run) => ['queued', 'claimed', 'running'].includes(run.status))
+        const workDelivered = unitWork.some((item) => ['done', 'review', 'in_review', 'completed', 'verified'].includes(String(item.status || '').toLowerCase()))
+        const runDelivered = unitRuns.some((run) => ['succeeded', 'completed', 'done'].includes(String(run.status || '').toLowerCase()))
+        if (verification === 'passed') {
+          push('done', {
+            id: 'unit:' + unitId, kind: 'unit', title: short(unit.title || unitId || '交付单元', 100),
+            detail: '已通过独立验收' + (unit.verifiedBy ? ' · 验收人 ' + unit.verifiedBy : ''),
+            actionLabel: '查看结果', page: 'control', tone: 'success',
+          })
+        } else if (verification === 'rejected' || verification === 'stale' || implementation === 'blocked' || state.integration === 'conflict' || state.release === 'rolled_back') {
+          const code = verification === 'rejected' ? 'QA_REJECTED' : verification === 'stale' ? 'STALE_EVIDENCE' : implementation === 'blocked' ? 'UNIT_BLOCKED' : 'UNIT_CONFLICT'
+          const story = verification === 'rejected' ? errorStory({ code: 'QA_REJECTED' }) : {
+            title: verification === 'stale' ? '验收证据已失效，需要重新处理' : implementation === 'blocked' ? '这项工作被阻塞了' : '交付或发布遇到了问题',
+            what: verification === 'stale' ? '支撑验收的上下文已经变化，旧验收不再计入当前进度。' : implementation === 'blocked' ? '负责人报告当前无法继续。' : '合入、发布或回滚状态需要人工确认。',
+            keep: '已有记录和证据保留，但不会按“已完成”展示。',
+            next: '打开交付单元查看原因，让 PM 确认修复或重试。',
+          }
+          push('attention', {
+            id: 'unit:' + unitId, kind: 'unit', title: short((unit.title || unitId || '交付单元') + '：' + story.title, 110),
+            detail: story.next, actionLabel: '查看并处理', page: 'control', tone: 'warn', story,
+          })
+        } else if (workDelivered || runDelivered || implementation === 'complete') {
+          push('review', {
+            id: 'unit:' + unitId, kind: 'unit', title: short(unit.title || unitId || '交付单元', 100),
+            detail: '实现已交付，等待独立验收；验收通过前不计入进度。',
+            actionLabel: '查看验收', page: 'control', tone: 'warn',
+          })
+        } else if (implementation === 'active' && !hasActiveRun) {
+          push('running', {
+            id: 'unit:' + unitId, kind: 'unit', title: short(unit.title || unitId || '交付单元', 100),
+            detail: '正在实现中。', actionLabel: '查看进度', page: 'control', tone: 'busy',
+          })
+        }
+      }
+      return {
+        buckets,
+        counts: { attention: buckets.attention.length, running: buckets.running.length, review: buckets.review.length, done: buckets.done.length },
+        total: buckets.attention.length + buckets.running.length + buckets.review.length + buckets.done.length,
+      }
     }
 
     /** Project choice list for the switcher: initialized projects first, then by title. */
@@ -2215,6 +2757,211 @@ window.__ModuleLoader__.load({
       return result
     }
 
+    /**
+     * Resolve one Bot's main-session binding from the Control Room read model.
+     * Multiple active rows are a conflict, never an invitation to pick one or create another.
+     */
+    function resolveBotBinding(botSessions, botId) {
+      if (!Array.isArray(botSessions)) return { ok: false, reason: 'invalid-read' }
+      const wanted = String(botId || '')
+      const matches = botSessions.filter((row) => row && String(row.botId || '') === wanted)
+      if (matches.length === 0) return { ok: true, state: 'unbound', session: null }
+      if (matches.length > 1) return { ok: false, reason: 'multiple-active', sessions: matches }
+      const row = matches[0]
+      if (typeof row.dshSessionId !== 'string' || row.dshSessionId === '') {
+        return { ok: true, state: 'invalid-binding', session: row }
+      }
+      return { ok: true, state: 'bound', session: row }
+    }
+
+    /** P0 自动派单 payload：不含任何指定成员字段，也不由面板写死项目归属。 */
+    function autoDispatchPayload(draft) {
+      const input = draft || {}
+      const workItem = input.workItem || {}
+      const unitId = String(input.deliveryUnitId || '').trim()
+      const workItemId = String(input.workItemId || '').trim()
+      const sessionId = String(input.sessionId || '').trim()
+      return {
+        mode: 'auto',
+        deliveryUnitId: unitId,
+        workItemId,
+        taskType: workItem.type || 'implement',
+        risk: input.risk || 'quick',
+        dshSessionId: sessionId,
+        idempotencyKey: input.idempotencyKey || ('ui-' + unitId + '-' + workItemId + '-' + sessionId),
+      }
+    }
+
+    /**
+     * I2 统一派单 payload：模式、工作项、风险、请求键；direct 才带 targetBotId。
+     * 不收集 DSH Session ID，不写死 projectId；真实会话由宿主启动后回填。
+     */
+    function unifiedDispatchPayload(draft) {
+      const input = draft || {}
+      const workItem = input.workItem || {}
+      const unitId = String(input.deliveryUnitId || '').trim()
+      const workItemId = String(input.workItemId || '').trim()
+      const risk = input.risk || 'standard'
+      const mode = input.mode === 'direct' ? 'direct' : 'auto'
+      const targetBotId = mode === 'direct' ? String(input.targetBotId || '').trim() : ''
+      const payload = {
+        mode, deliveryUnitId: unitId, workItemId, taskType: workItem.type || input.taskType || 'implement', risk,
+        requestKey: input.requestKey || ('ui:' + unitId + ':' + workItemId + ':' + mode + ':' + (targetBotId || 'auto') + ':' + risk),
+      }
+      if (mode === 'direct') payload.targetBotId = targetBotId
+      if (input.action) payload.action = input.action
+      if (input.brief) payload.brief = input.brief
+      if (input.provider) payload.provider = input.provider
+      if (input.model) payload.model = input.model
+      if (input.retryOf) payload.retryOf = String(input.retryOf)
+      return payload
+    }
+
+    /** 每次显式派单都是独立 attempt；同一次尝试的重复点击复用同一个 requestKey，失败后的新尝试关联 retryOf。 */
+    function newDispatchAttempt(draft, retryOf) {
+      const base = unifiedDispatchPayload(Object.assign({}, draft || {}, { requestKey: undefined, retryOf: undefined })).requestKey
+      const nonce = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)
+      return { requestKey: base + ':try:' + nonce, retryOf: retryOf ? String(retryOf) : undefined }
+    }
+
+    /** Submit either auto or direct through the same panel gateway; the displayed owner is always the server response. */
+    async function submitUnifiedDispatch(act, draft) {
+      const input = draft || {}
+      const task = unifiedDispatchPayload(input)
+      if (!task.deliveryUnitId || !task.workItemId) return null
+      if (task.mode === 'direct' && !task.targetBotId) return null
+      const result = await act({ action: 'dispatch', task })
+      if (!result || result.ok === false) return null
+      const view = describeDispatchOutcome(result, input.bots)
+      if (!view) return null
+      return Object.assign({
+        workItemId: task.workItemId, mode: task.mode, targetBotId: task.targetBotId || null,
+        created: result.created === false ? false : result.run ? true : false,
+        runId: result.run && result.run.id ? result.run.id : null,
+        assignmentId: result.assignment && result.assignment.id ? result.assignment.id : null,
+        dshSessionId: result.run && result.run.dshSessionId ? result.run.dshSessionId : null,
+      }, view)
+    }
+
+    /** Turn the dispatch response into the owner the user actually sees; never infer from local ranking. */
+    function describeDispatchOutcome(result, bots) {
+      if (!result || typeof result !== 'object') return null
+      const chosen = result.chosen && typeof result.chosen === 'object' ? result.chosen : null
+      const botId = chosen && typeof chosen.botId === 'string' && chosen.botId !== '' ? chosen.botId : null
+      if (!botId) {
+        return { botId: null, label: '', text: '服务端没有返回实际负责人；请勿视为已指派。', tone: 'warn' }
+      }
+      const bot = (Array.isArray(bots) ? bots : []).find((item) => item && item.id === botId)
+      const name = bot && (bot.displayName || bot.name) ? String(bot.displayName || bot.name) : ''
+      const label = name && name !== botId ? name + '（' + botId + '）' : botId
+      // 只有服务端返回了本次 Run 才能说“已进入执行”；仅选到负责人时不应显示成功色。
+      if (!result.run || !(result.run.id || result.run.runId)) {
+        return { botId, label, text: '已选定负责人：' + label + '；尚未确认执行已启动，请勿视为已开始。', tone: 'warn' }
+      }
+      const prefix = result.created === false ? '该请求此前已派单，实际负责人：' : '实际负责人：'
+      return { botId, label, text: prefix + label, tone: 'success' }
+    }
+
+    /** Submit an auto-only dispatch through the page's action gateway and normalize what is shown. */
+    async function submitAutoDispatch(act, draft) {
+      const input = draft || {}
+      const task = autoDispatchPayload(input)
+      const result = await act({ action: 'dispatch', task })
+      if (!result || result.ok === false) return null
+      const view = describeDispatchOutcome(result, input.bots)
+      if (!view) return null
+      return Object.assign({
+        workItemId: task.workItemId,
+        created: result.created !== false,
+        runId: result.run && result.run.id ? result.run.id : null,
+      }, view)
+    }
+
+    /**
+     * I3 消息目录：当前项目的 PM Bot 永远置顶，其余 Bot 只出现一次；
+     * 旧 PM 尚未映射时用快照里的 norm.pm.botId 补一条合成身份（不写库、不新建会话）。
+     */
+    function messageDirectory(data, norm, projectId) {
+      const bots = data && Array.isArray(data.bots) ? data.bots : []
+      const appointments = data && Array.isArray(data.appointments) ? data.appointments : []
+      const active = appointments.filter((item) => item && item.status === 'active')
+      const sessions = data && Array.isArray(data.botSessions) ? data.botSessions : []
+      const pmBotId = norm && norm.pm && norm.pm.botId ? norm.pm.botId : null
+      const rows = bots.filter((bot) => bot && (bot.projectMember !== false || active.some((a) => a.botId === bot.id))).map((bot) => {
+        const roles = active.filter((a) => a.botId === bot.id).map((a) => a.role)
+        let matches = sessions.filter((s) => s && s.botId === bot.id)
+        if (matches.length === 0 && pmBotId === bot.id && norm && norm.pm && norm.pm.dshSessionId) matches = [{ dshSessionId: norm.pm.dshSessionId }]
+        const state = matches.length === 0 ? 'unbound' : matches.length > 1 ? 'conflict' : 'bound'
+        return {
+          id: bot.id, displayName: bot.displayName || bot.id, status: bot.status || 'active',
+          roles, isPm: roles.includes('PM'), sessionState: state,
+          dshSessionId: matches.length === 1 ? matches[0].dshSessionId : null,
+          source: bot.source || 'project', legacy: bot.source === 'legacy-pm',
+        }
+      })
+      if (!rows.some((row) => row.isPm)) {
+        const appt = active.find((a) => a.role === 'PM')
+        const hasPmHistory = appointments.some((item) => item && item.role === 'PM')
+        // 只有完全没有任职记录时才允许用旧快照作只读兼容；有过任职但当前无 active 时不能回填旧 PM。
+        const fallbackId = appt ? appt.botId : (hasPmHistory ? null : pmBotId)
+        if (fallbackId) {
+          const matches = sessions.filter((s) => s && s.botId === fallbackId)
+          const fromSnapshot = !appt && norm && norm.pm && norm.pm.dshSessionId ? [{ dshSessionId: norm.pm.dshSessionId }] : matches
+          rows.push({
+            id: fallbackId, displayName: '项目经理', status: 'active', roles: ['PM'], isPm: true,
+            sessionState: fromSnapshot.length === 0 ? 'unbound' : fromSnapshot.length > 1 ? 'conflict' : 'bound',
+            dshSessionId: fromSnapshot.length === 1 ? fromSnapshot[0].dshSessionId : null, source: 'legacy-pm', legacy: true,
+          })
+        }
+      }
+      const seen = new Set()
+      return rows.filter((row) => { if (seen.has(row.id)) return false; seen.add(row.id); return true })
+        .sort((a, b) => Number(b.isPm) - Number(a.isPm) || String(a.displayName).localeCompare(String(b.displayName)))
+    }
+
+    /** I3 设置草稿转换：只发送宿主实际读取的字段，稳定 botId 不在可编辑 payload 里。 */
+    function botSettingsDraft(bot) {
+      const source = bot || {}
+      const config = source.config && typeof source.config === 'object' ? source.config : source
+      const caps = Array.isArray(source.capabilities) ? source.capabilities : Array.isArray(config.capabilities) ? config.capabilities : []
+      const primary = caps[0] || {}
+      const plan = source.modelPlan && typeof source.modelPlan === 'object' ? source.modelPlan : (config.modelPlan || {})
+      const policy = source.globalPolicy && typeof source.globalPolicy === 'object' ? source.globalPolicy : (config.globalPolicy || {})
+      return {
+        botId: source.id || source.botId || '', displayName: source.displayName || source.id || '',
+        rolePrompt: source.rolePrompt !== undefined ? source.rolePrompt : (config.rolePrompt || ''),
+        provider: plan.provider || plan.providerId || '', model: plan.model || plan.modelId || '', reasoningEffort: plan.reasoningEffort || '',
+        domain: primary.domain || 'general', taskTypes: Array.isArray(primary.taskTypes) ? primary.taskTypes.join(', ') : '',
+        maxRisk: primary.maxRisk || 'standard', tools: Array.isArray(primary.tools) ? primary.tools.join(', ') : '*',
+        deniedTools: Array.isArray(policy.deniedTools) ? policy.deniedTools.join(', ') : '',
+        status: source.status || 'active',
+      }
+    }
+
+    /** I3 保存 Bot 设置：校验并构造 update-bot 的 profile；模型必须成对给出。 */
+    function buildBotSettingsProfile(draft) {
+      const value = draft || {}
+      const botId = String(value.botId || '').trim()
+      if (!botId) return { ok: false, error: '缺少 Bot ID' }
+      const displayName = String(value.displayName || '').trim()
+      if (!displayName) return { ok: false, error: '显示名不能为空' }
+      const split = (text) => String(text || '').split(',').map((item) => item.trim()).filter(Boolean)
+      const provider = String(value.provider || '').trim()
+      const model = String(value.model || '').trim()
+      if ((provider && !model) || (!provider && model)) return { ok: false, error: '供应商与模型必须成对填写' }
+      const tools = split(value.tools)
+      const taskTypes = split(value.taskTypes)
+      const deniedTools = split(value.deniedTools)
+      const modelPlan = provider || model ? { provider, model, ...(value.reasoningEffort ? { reasoningEffort: String(value.reasoningEffort).trim() } : {}) } : {}
+      return {
+        ok: true, profile: {
+          displayName, rolePrompt: String(value.rolePrompt || ''), modelPlan, status: value.status === 'disabled' ? 'disabled' : 'active',
+          capabilities: [{ domain: String(value.domain || '').trim() || 'general', taskTypes: taskTypes.length ? taskTypes : ['implement'], tools: tools.length ? tools : ['*'], maxRisk: ['quick', 'standard', 'strict'].includes(value.maxRisk) ? value.maxRisk : 'standard' }],
+          globalPolicy: { ...(deniedTools.length ? { deniedTools } : {}) },
+        },
+      }
+    }
+
     /** Test seam: every pure transform worth exercising without a browser. */
     const PURE = {
       interpolate, normalizePath, samePath, matchProjectByCwd, matchProjectByWorkspace,
@@ -2232,6 +2979,9 @@ window.__ModuleLoader__.load({
       // 仪表盘树的计数口径（2026-12-09 修复：分组行走 counts 而不是空数组长度）
       countsSummary, countsSummaryTitle, mergeSliceDetails, livenessOfSession, sessionUsageRows, channelUsageRows, formatCount,
       isRecommendedOption, defaultAnswerOf, decisionOptions,
+      resolveBotBinding, autoDispatchPayload, unifiedDispatchPayload, describeDispatchOutcome, submitAutoDispatch, submitUnifiedDispatch,
+      messageDirectory, botSettingsDraft, buildBotSettingsProfile, projectPmState,
+      errorStory, sessionFailureStory, abnormalDispatchStory, projectPulse, newDispatchAttempt,
     }
 
 
@@ -2243,11 +2993,18 @@ window.__ModuleLoader__.load({
     // HTTP client for /project-workbench/api (same-origin cookies; JSON errors normalized).
     // =============================================================================================
     class ApiError extends Error {
-      constructor(code, message, status) {
+      constructor(code, message, status, extra) {
         super(message || code)
         this.name = 'ApiError'
         this.code = code || 'UNKNOWN'
         this.status = Number.isFinite(status) ? status : 0
+        if (extra && typeof extra === 'object') {
+          // 保留服务端给出的可操作信息，供 ErrorBanner 的“查看技术详情”使用；不丢 hints/issues/details。
+          if (Array.isArray(extra.issues)) this.issues = extra.issues
+          if (Array.isArray(extra.hints)) this.hints = extra.hints
+          if (extra.details && typeof extra.details === 'object') this.details = extra.details
+          if (extra.plan && typeof extra.plan === 'object') this.plan = extra.plan
+        }
       }
     }
 
@@ -2295,7 +3052,7 @@ window.__ModuleLoader__.load({
         const payload = data && data.error && typeof data.error === 'object' ? data.error : {}
         const code = payload.code || 'HTTP_' + String(response.status)
         const message = payload.message || response.statusText || ('HTTP ' + String(response.status))
-        throw new ApiError(code, message, response.status)
+        throw new ApiError(code, message, response.status, payload)
       }
       return data === null ? {} : data
     }
@@ -2321,6 +3078,14 @@ window.__ModuleLoader__.load({
         rotatePm: (payload) => requestJson('/rotate-pm', { method: 'POST', body: payload }),
         // ADR-0007：项目指令（用户在面板直接维护，不依赖模型记得）。
         notes: (payload) => requestJson('/notes', { method: 'POST', body: payload }),
+        // ADR-0009 §9：Bot 记忆（面板人入口）。
+        botMemory: (root, params) => requestJson('/bot-memory' + queryString(Object.assign({ root }, params || {}))),
+        botMemoryWrite: (payload) => requestJson('/bot-memory', { method: 'POST', body: payload }),
+        // ADR-0009 §11：工程控制平面。
+        controlRoom: (root) => requestJson('/control-room' + queryString({ root })),
+        anomalies: (root, status) => requestJson('/anomalies' + queryString({ root, status })),
+        deliveries: (root) => requestJson('/deliveries' + queryString({ root })),
+        control: (payload) => requestJson('/control', { method: 'POST', body: payload }),
       }
     }
 
@@ -2774,44 +3539,296 @@ window.__ModuleLoader__.load({
         return waitForNewPMSession(sessions, workspaceId)
       }
 
+      /** 创建 Bot 主会话（复用工作区会话创建 API；绑定动作由后端 bind-bot-session 完成）。 */
+      async function createBotSession(workspaceId) {
+        if (typeof workspaceId !== 'string' || workspaceId === '') {
+          throw new ApiError('BOT_WORKSPACE_MISSING', 'the project workspace id is missing')
+        }
+        const sessions = getSessions()
+        // 真机回归：uiWorkspace.connectWorkspace 会复用当前工作区里的任意 eligible blank 会话，
+        // 可能把另一个 Bot 的未发言主会话当成新会话返回（complete 回写时 CONFLICT）。
+        // Bot 主会话必须由宿主 sessions.create 显式创建全新的 DSH 会话，不复用任何 UI 草稿/其他 Bot 会话。
+        if (sessions && typeof sessions.create === 'function') {
+          const sessionId = await sessions.create({ workspaceId, agentPreset: 'project-task' })
+          if (typeof sessionId === 'string' && sessionId !== '') return sessionId
+        }
+        // 兼容旧客户端服务接口（没有 sessions.create 时）；返回值仍由服务端凭据回写校验，复用他人会话会被明确拒绝。
+        const ui = ctx.uiWorkspace
+        if (ui && typeof ui.connectWorkspace === 'function') {
+          const sessionId = await ui.connectWorkspace(workspaceId, { agentPreset: 'project-task' })
+          if (typeof sessionId === 'string' && sessionId !== '') return sessionId
+        }
+        throw new ApiError('BOT_SESSION_CREATE_FAILED', '无法创建 Bot 会话（宿主会话 API 不可用）')
+      }
+
+      // 页签记忆按项目隔离：第一次进入新项目仍落在“消息”，不会沿用另一个项目的交付技术页。
+      function tabStorageKey(root) {
+        return 'project-workbench.tab:' + encodeURIComponent(String(root || ''))
+      }
+      function lastTab(root) {
+        if (!root) return ''
+        try { return typeof localStorage !== 'undefined' ? (localStorage.getItem(tabStorageKey(root)) || '') : '' } catch (e) { return '' }
+      }
+      function rememberTab(id, root) {
+        if (!root) return
+        try { if (typeof localStorage !== 'undefined') localStorage.setItem(tabStorageKey(root), String(id || '')) } catch (e) { /* 无本地存储时只在本次会话内记住 */ }
+      }
       return {
         getSessions, getWorkspaces,
         sessionSummary, subscribeSessions, workspaceIdForSession, currentSessionCwd, sessionExists,
-        openSession, openPanel, openSlice, uiLang, notify, createPMSession,
+        openSession, openPanel, openSlice, uiLang, notify, createPMSession, createBotSession, lastTab, rememberTab,
+      }
+    }
+
+    /** 当前项目的在任 PM（任职是权威；只读兼容尚未迁移的唯一旧 PM 行）。 */
+    function projectPmState(data, snapshot) {
+      const value = data && typeof data === 'object' ? data : {}
+      if (!Array.isArray(value.appointments) || !Array.isArray(value.bots) || !Array.isArray(value.botSessions)) {
+        return { ok: false, status: 'invalid-read', reason: 'control-room-incomplete' }
+      }
+      const active = value.appointments.filter((item) => item && item.status === 'active' && item.role === 'PM')
+      if (active.length > 1) {
+        return { ok: false, status: 'conflict', reason: 'multiple-active-pm', botIds: active.map((item) => item.botId).filter(Boolean) }
+      }
+      let botId = ''
+      let displayName = ''
+      let legacy = false
+      if (active.length === 1) {
+        botId = String(active[0].botId || '')
+        if (!botId) return { ok: false, status: 'no-pm', reason: 'empty-appointment' }
+        const bot = value.bots.find((item) => item && item.id === botId)
+        displayName = bot && (bot.displayName || bot.name) ? String(bot.displayName || bot.name) : '项目经理'
+        if (!bot || bot.projectMember === false) return { ok: false, status: 'pm-unavailable', reason: 'pm-not-member', botId, displayName }
+        if (bot.status === 'disabled') return { ok: false, status: 'pm-unavailable', reason: 'pm-disabled', botId, displayName }
+      } else {
+        // 有过任职但当前没有 active：不能拿旧会话回填，必须由用户重新任命 PM。
+        if (value.appointments.some((item) => item && item.role === 'PM')) {
+          return { ok: false, status: 'no-pm', reason: 'appointment-ended' }
+        }
+        const pm = snapshot && snapshot.pm
+        if (pm && pm.kind === 'pm' && (pm.status === undefined || pm.status === 'active') && pm.botId && pm.dshSessionId) {
+          botId = String(pm.botId)
+          displayName = String(pm.name || '项目经理')
+          legacy = true
+        } else {
+          return { ok: false, status: 'no-pm', reason: 'no-appointment' }
+        }
+      }
+      const matches = value.botSessions.filter((item) => item && String(item.botId || '') === botId)
+      if (matches.length > 1) return { ok: false, status: 'conflict', reason: 'multiple-main-sessions', botId, displayName, legacy }
+      let dshSessionId = ''
+      if (matches.length === 1 && typeof matches[0].dshSessionId === 'string') dshSessionId = matches[0].dshSessionId
+      if (!dshSessionId && legacy && snapshot && snapshot.pm && snapshot.pm.dshSessionId) dshSessionId = String(snapshot.pm.dshSessionId)
+      const hasSession = dshSessionId !== ''
+      return {
+        ok: true, status: 'ready', botId, displayName, legacy,
+        hasSession, sessionState: hasSession ? 'bound' : 'unbound', dshSessionId,
       }
     }
 
     /**
-     * Open the project PM session: reuse the active PM row when its DSH session still exists,
-     * otherwise create a blank project-office session, register it through POST /pm and open it.
+     * 所有“和项目 PM 对话”入口的唯一流程：
+     * 当前项目 → 当前在任 PM Bot → 该 Bot 的主会话绑定 → 打开/安全创建。
+     * 旧 PM 行不会与任职竞争；读取/绑定异常时不新建，返回可解释状态交给界面提示下一步。
      */
-    async function enterProjectPM(ctx, api, hub, runtime, options) {
+    async function openProjectPMFlow(api, hub, runtime, options) {
+      const settings = options || {}
+      const { root, workspaceId } = settings
+      const snapshot = normalizeSnapshot(settings.snapshot)
+      if (!root || !workspaceId) {
+        throw new ApiError('PM_ENTRY_ARGS', '打开 PM 对话需要当前项目和它的工作区。')
+      }
+      let data
+      try {
+        data = await api.controlRoom(root)
+      } catch (error) {
+        throw new ApiError('PM_STATUS_READ_FAILED', '无法读取当前 PM 与对话状态，未新建或改动任何会话。请检查连接后重试。', error && error.status,
+          error ? { issues: error.issues, hints: error.hints, details: error.details, plan: error.plan } : undefined)
+      }
+      const state = projectPmState(data, snapshot)
+      if (!state.ok) return state
+      if (settings.botId && settings.botId !== state.botId) {
+        return Object.assign({}, state, { status: 'changed', reason: 'pm-changed' })
+      }
+      try {
+        const result = await openBotChatFlow(api, hub, runtime, {
+          root, workspaceId, botId: state.botId,
+          rebuild: settings.rebuild === true || settings.forceRebuild === true,
+          forceRebuild: settings.forceRebuild === true,
+          expectedDshSessionId: settings.expectedDshSessionId,
+          controlData: data,
+        })
+        return Object.assign({}, result, { botId: state.botId, displayName: state.displayName, legacy: state.legacy === true })
+      } catch (error) {
+        if (error && (error.code === 'BOT_BINDING_CHANGED' || error.code === 'BOT_BINDING_MISSING')) {
+          return Object.assign({}, state, { status: 'changed', reason: error.code })
+        }
+        throw error
+      }
+    }
+
+    /**
+     * I1.3：首次创建/显式重建的唯一宿主创建路径。
+     * 先向服务端预留（服务端保证同一 Bot 同时只有一个创建者），再调用 DSH；
+     * 创建成功后用 credential 回写真实 DSH ID。失败时释放本次预留，绝不伪造 Session ID。
+     */
+    async function provisionBotChatSession(api, runtime, settings) {
+      const { root, workspaceId, botId, rebuildExisting, expectedDshSessionId } = settings || {}
+      let reserved
+      try {
+        reserved = await api.control({
+          root, action: 'reserve-bot-session', botId,
+          ...(rebuildExisting ? { rebuildExisting: true, expectedDshSessionId } : {}),
+        })
+      } catch (error) {
+        throw new ApiError(error && error.code ? error.code : 'BOT_SESSION_RESERVE_FAILED',
+          '未能预留 Bot 主会话，未调用宿主创建：' + String(error && error.message ? error.message : error),
+          error && error.status)
+      }
+      const reservation = reserved && reserved.reservation
+      if (!reservation || (reservation.mode !== 'provisioning' && reservation.mode !== 'existing')) {
+        throw new ApiError('BOT_RESERVATION_INVALID', 'Bot 主会话预留响应不完整，未调用宿主创建')
+      }
+      if (reservation.mode === 'existing') {
+        const existingId = (reservation.session && (reservation.session.dshSessionId || reservation.session.dsh_session_id))
+          || (reservation.binding && reservation.binding.dshSessionId) || ''
+        if (!existingId) throw new ApiError('BOT_RESERVATION_INVALID', '已有主会话缺少 DSH ID，未调用宿主创建')
+        let exists
+        try { exists = runtime.sessionExists(existingId) } catch (error) { exists = undefined }
+        if (exists === true) {
+          runtime.openSession(existingId)
+          return { status: 'opened', sessionId: existingId, created: false, reused: true, rebuilt: false, botId }
+        }
+        if (exists !== false) return { status: 'unknown', botId, dshSessionId: existingId, reason: 'host-status-unavailable' }
+        return { status: 'rebuild-required', botId, dshSessionId: existingId, reason: 'host-session-missing' }
+      }
+      // 同一 Bot 已有其他请求正在创建：只允许 created=true 的预留持有者调用宿主。
+      // 非创建者若也做一次“新建”，会留下第二个未绑定的 DSH 会话；这里只等待/提示重查。
+      if (reservation.created !== true) {
+        return {
+          status: 'provisioning', botId, reason: 'reservation-in-progress',
+          bindingId: (reservation.binding && reservation.binding.id) || '',
+          stale: reservation.stale === true, expiresAt: reservation.expiresAt || '',
+          createdAt: (reservation.binding && reservation.binding.createdAt) || '',
+        }
+      }
+      const credential = reservation.credential || (reservation.binding && reservation.binding.credential)
+      if (!credential) throw new ApiError('BOT_RESERVATION_INVALID', '主会话预留缺少创建凭据，未调用宿主创建')
+      let newSessionId
+      try {
+        newSessionId = await runtime.createBotSession(workspaceId)
+      } catch (error) {
+        try { await api.control({ root, action: 'abort-bot-session', botId, credential, reason: 'host-create-failed' }) } catch (abortError) { /* 预留随后可对账释放 */ }
+        throw new ApiError('BOT_SESSION_CREATE_FAILED',
+          '宿主创建 Bot 会话失败，未绑定任何 DSH 会话：' + String(error && error.message ? error.message : error),
+          error && error.status)
+      }
+      let completed
+      try {
+        completed = await api.control({ root, action: 'complete-bot-session', botId, credential, dshSessionId: newSessionId })
+      } catch (error) {
+        // 明确 4xx 说明本次回写未受理，可安全释放；网络不确定时保留预留，交给服务端对账。
+        if (error && error.status >= 400 && error.status < 500) {
+          try { await api.control({ root, action: 'abort-bot-session', botId, credential, reason: 'complete-rejected' }) } catch (abortError) { /* 保留原始错误 */ }
+        }
+        throw new ApiError(error && error.code ? error.code : 'BOT_SESSION_COMPLETE_FAILED',
+          '宿主会话已创建，但绑定回写未确认：' + String(error && error.message ? error.message : error),
+          error && error.status)
+      }
+      const actualId = completed && completed.session && (completed.session.dshSessionId || completed.session.dsh_session_id)
+        ? String(completed.session.dshSessionId || completed.session.dsh_session_id) : newSessionId
+      runtime.openSession(actualId)
+      return { status: 'opened', sessionId: actualId, created: completed.reused !== true, reused: completed.reused === true, botId }
+    }
+
+    /**
+     * P0「先查再建」：普通 Bot 主会话的唯一打开流程。
+     *
+     * - 读取失败与「没有绑定」分开：读取异常直接抛错，不创建、不改写；
+     * - 已绑定且宿主确认存活：只打开，不调用任何创建/绑定 API；
+     * - 宿主状态未知：返回 unknown 供界面提示恢复，绝不当作已失效；
+     * - 宿主确认旧会话不在：返回 rebuild-required，只有显式 rebuild + 旧 ID 才建新行；
+     * - 从未绑定：首次创建后绑定；已有绑定被替换时后端仍会二次校验旧 ID。
+     */
+    async function openBotChatFlow(api, hub, runtime, options) {
       const settings = options || {}
       const root = settings.root
       const workspaceId = settings.workspaceId
-      const snapshot = normalizeSnapshot(settings.snapshot)
-      const pm = findPMSession(snapshot)
-      if (pm && pm.dshSessionId) {
-        const exists = runtime.sessionExists(pm.dshSessionId)
-        if (exists !== false) {
-          runtime.openSession(pm.dshSessionId)
-          return { sessionId: pm.dshSessionId, created: false }
+      const botId = typeof settings.botId === 'string' ? settings.botId.trim() : ''
+      const rebuild = settings.rebuild === true
+      const forceRebuild = settings.forceRebuild === true
+      if (!root || !workspaceId || !botId) {
+        throw new ApiError('BOT_CHAT_ARGS', 'openBotChat 需要 root / workspaceId / botId')
+      }
+      const expectedDshSessionId = typeof settings.expectedDshSessionId === 'string'
+        ? settings.expectedDshSessionId.trim() : ''
+      if (rebuild && !expectedDshSessionId) {
+        throw new ApiError('BOT_REBUILD_ARGS', '显式重建 Bot 会话需要 expectedDshSessionId')
+      }
+
+      let data = settings.controlData && typeof settings.controlData === 'object' ? settings.controlData : null
+      if (!data) {
+        try {
+          data = await api.controlRoom(root)
+        } catch (error) {
+          throw new ApiError('BOT_SESSION_READ_FAILED',
+            '无法读取 Bot 会话绑定，未新建或改写任何会话：' + String(error && error.message ? error.message : error),
+            error && error.status,
+            error ? { issues: error.issues, hints: error.hints, details: error.details, plan: error.plan } : undefined)
         }
       }
-      const sessionId = await runtime.createPMSession(workspaceId)
-      let registrationError = null
+      if (!data || !Array.isArray(data.botSessions)) {
+        throw new ApiError('BOT_SESSION_READ_FAILED', 'Bot 会话绑定响应不完整，未新建或改写任何会话')
+      }
+      const resolved = resolveBotBinding(data.botSessions, botId)
+      if (!resolved.ok) {
+        if (resolved.reason === 'multiple-active') {
+          throw new ApiError('BOT_SESSION_CONFLICT', 'Bot ' + botId + ' 存在多个 active 主会话绑定，需先对账；未新建会话')
+        }
+        throw new ApiError('BOT_SESSION_READ_FAILED', 'Bot 会话绑定响应不完整，未新建或改写任何会话')
+      }
+
+      if (resolved.state === 'invalid-binding') {
+        throw new ApiError('BOT_SESSION_BINDING_INVALID', 'Bot ' + botId + ' 的主会话绑定缺少 DSH ID，未新建会话；请先修复绑定')
+      }
+
+      if (resolved.state === 'unbound') {
+        if (rebuild) {
+          throw new ApiError('BOT_BINDING_CHANGED', 'Bot ' + botId + ' 已没有可重建的原绑定；未新建会话')
+        }
+        // 首次显式打开：服务端先核验项目成员并预留唯一创建权；只有预留成功才调用宿主。
+        return provisionBotChatSession(api, runtime, { root, workspaceId, botId })
+      }
+
+      const oldDshSessionId = resolved.session.dshSessionId
+      if (rebuild && expectedDshSessionId !== oldDshSessionId) {
+        throw new ApiError('BOT_BINDING_CHANGED', 'Bot ' + botId + ' 的主会话绑定已变化，拒绝按旧状态重建；未新建会话')
+      }
+      let exists
       try {
-        await api.pm(root, sessionId)
+        exists = runtime.sessionExists(oldDshSessionId)
       } catch (error) {
-        registrationError = error
+        exists = undefined
       }
-      if (root) {
-        hub.selectProject(root)
-        hub.refreshSnapshot(root, true)
+      if (exists === true && !forceRebuild) {
+        runtime.openSession(oldDshSessionId)
+        return { status: 'opened', sessionId: oldDshSessionId, created: false, reused: true, rebuilt: false, botId }
       }
-      runtime.openSession(sessionId)
-      if (registrationError !== null) throw registrationError
-      return { sessionId, created: true }
+      if (exists !== true && exists !== false) {
+        return { status: 'unknown', botId, dshSessionId: oldDshSessionId, reason: 'host-status-unavailable' }
+      }
+      if (!rebuild && !forceRebuild) {
+        return { status: 'rebuild-required', botId, dshSessionId: oldDshSessionId, reason: 'host-session-missing' }
+      }
+
+      const provisioned = await provisionBotChatSession(api, runtime, {
+        root, workspaceId, botId, rebuildExisting: true, expectedDshSessionId: oldDshSessionId,
+      })
+      if (provisioned.status !== 'opened') return provisioned
+      return Object.assign({}, provisioned, {
+        rebuilt: true, created: provisioned.created === true, reused: provisioned.reused === true,
+        previousDshSessionId: oldDshSessionId,
+      })
     }
 
     // =============================================================================================
@@ -2883,7 +3900,7 @@ window.__ModuleLoader__.load({
       const entry = root ? state.snapshots[root] : undefined
       const snapshot = entry && entry.data ? normalizeSnapshot(entry.data) : null
       const pm = snapshot ? findPMSession(snapshot) : undefined
-      const isPM = (pm !== undefined && isPMSessionRow(pm, sessionId)) || sessionPreset(summary) === PM_PRESET
+      const isPM = (pm !== undefined && (pm.dshSessionId === sessionId || isPMSessionRow(pm, sessionId))) || sessionPreset(summary) === PM_PRESET
       return { state, summary, project, root, entry, snapshot, pm, isPM }
     }
 
@@ -2924,10 +3941,24 @@ window.__ModuleLoader__.load({
 
     function ErrorBanner(props) {
       const t = props.t
-      const message = errorText(props.error, t)
-      return h('div', { className: 'wb-banner', 'data-tone': 'error', role: 'alert' },
-        h('span', { className: 'wb-banner-grow' }, (props.title ? props.title + ': ' : '') + message),
-        props.onRetry ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: props.onRetry }, t('panel.retry')) : null,
+      const info = errorInfo(props.error)
+      const story = errorStory(props.error)
+      const raw = [
+        '错误码：' + (info.code || 'UNKNOWN') + (info.status ? ' · HTTP ' + String(info.status) : ''),
+        info.message ? '原始信息：' + info.message : '',
+      ].concat(info.hints.slice(0, 4).map((hint) => '提示：' + (hint && typeof hint === 'object' ? (hint.hint || JSON.stringify(hint)) : String(hint))))
+        .concat(errorDetailLines(props.error)).filter(Boolean)
+      return h('div', { className: 'wb-banner wb-error-banner', 'data-tone': 'error', role: 'alert', 'data-error-code': info.code || 'UNKNOWN' },
+        h('div', { className: 'wb-banner-grow wb-story' },
+          h('strong', { className: 'wb-story-title' }, props.title || story.title || '操作没有完成'),
+          h('span', null, '发生了什么：' + story.what),
+          h('span', null, '已有内容：' + story.keep),
+          h('span', null, '下一步：' + story.next),
+        ),
+        props.onRetry ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: props.onRetry }, props.retryLabel || t('panel.retry')) : null,
+        h('details', { className: 'wb-error-details' },
+          h('summary', null, '查看技术详情'),
+          h('pre', { className: 'wb-event-raw' }, raw.join('\n'))),
       )
     }
 
@@ -3053,15 +4084,50 @@ window.__ModuleLoader__.load({
         || pickDefaultProject(projects, selectedRoot, runtime.currentSessionCwd())
     }
 
+    function WorkNavigation({ t, tab, navigate, treeOpen, toggleTree, pendingCount }) {
+      const area = WORK_AREAS.find((item) => item.pages.includes(tab)) || WORK_AREAS[0]
+      return h('nav', { className: 'wb-navigation', 'aria-label': t('panel.title') },
+        h('div', { className: 'wb-areas' },
+          WORK_AREAS.map((item) => h('button', {
+            key: item.label, type: 'button', className: 'wb-area',
+            'aria-pressed': area === item, onClick: () => navigate(item.pages[0]),
+          }, t(item.label))),
+          h('button', { type: 'button', className: 'wb-tree-switch', title: t('tree.title'),
+            'aria-expanded': treeOpen, 'aria-label': t('nav.tree'), onClick: toggleTree,
+          }, h(ProjectIcon, { size: 16 }), h('span', null, t('nav.tree'))),
+        ),
+        h('div', { className: 'wb-pages', 'aria-label': t(area.label) },
+          area.pages.map((id) => h('button', {
+            key: id, type: 'button', className: 'wb-page', 'aria-current': id === tab ? 'page' : undefined,
+            onClick: () => navigate(id),
+          }, t(id === 'control' ? 'nav.units' : 'tabs.' + id),
+          id === 'decisions' && pendingCount > 0 ? h('span', { className: 'wb-tab-count' }, String(pendingCount)) : null)),
+        ),
+      )
+    }
+
     function WorkbenchPanel(props) {
       const t = pickT(props)
       const { hub, actions, runtime } = props
       const state = useHubState(hub)
       const [expanded, setExpanded] = React.useState(() => new Set())
       const [selected, setSelected] = React.useState(null)
-      const [tab, setTab] = React.useState('overview')
+      // I3：首次进入任意项目都先到消息；各项目自己的上次页签在 root 确定后再恢复。
+      const [tab, setTabState] = React.useState('messages')
+      const [settingsBotId, setSettingsBotId] = React.useState('')
+      const rootRef = React.useRef('')
+      const setTab = React.useCallback((id) => {
+        const next = WORK_AREAS.some((area) => area.pages.includes(id)) ? id : (LEGACY_ROUTES[id] || 'overview')
+        setTabState(next)
+        try { if (runtime && typeof runtime.rememberTab === 'function') runtime.rememberTab(next, rootRef.current) } catch (e) { /* 本地记忆失败不影响导航 */ }
+      }, [runtime])
+      const [treeOpen, setTreeOpen] = React.useState(false)
+      const [refreshToken, setRefreshToken] = React.useState(0)
+      const detailScroll = React.useRef(null)
+      React.useEffect(() => {
+        if (detailScroll.current) detailScroll.current.scrollTop = 0
+      }, [tab, selected && selected.key])
       const [docState, setDocState] = React.useState({ id: null, version: null, phase: 'idle', data: null, error: null })
-      const enterAction = useAsyncAction()
       const initAction = useAsyncAction()
 
       const projects = state.projects.items
@@ -3069,6 +4135,24 @@ window.__ModuleLoader__.load({
       const defaultRoot = project ? project.root : undefined
       const root = project ? project.root : undefined
       const live = !!(project && project.exists && project.initialized)
+      rootRef.current = root || ''
+
+      // 切项目先清掉上一项目的局部选择；首次进入该项目恢复它自己的页签，或落在消息引导。
+      const tabRootRef = React.useRef('')
+      React.useEffect(() => {
+        if (!root) { tabRootRef.current = ''; return }
+        if (tabRootRef.current === root) return
+        tabRootRef.current = root
+        let saved = ''
+        try { saved = runtime && runtime.lastTab ? runtime.lastTab(root) : '' } catch (e) { saved = '' }
+        const next = WORK_AREAS.some((area) => area.pages.includes(saved)) ? saved : (LEGACY_ROUTES[saved] || 'messages')
+        setTabState(next)
+        setExpanded(new Set())
+        setSelected(null)
+        setSettingsBotId('')
+        setTreeOpen(false)
+        setDocState({ id: null, version: null, phase: 'idle', data: null, error: null })
+      }, [root, runtime])
 
       React.useEffect(() => {
         hub.ensureProjects()
@@ -3084,6 +4168,116 @@ window.__ModuleLoader__.load({
       const entry = root ? state.snapshots[root] : undefined
       const snapshotData = entry ? entry.data : null
       const norm = React.useMemo(() => normalizeSnapshot(snapshotData), [snapshotData])
+
+      // 当前 PM 与主对话状态只认当前项目的 Control Room 读模型（带 root 防旧请求串项目）。
+      const [projectControl, setProjectControl] = React.useState({ root: null, phase: 'idle', data: null, error: null })
+      const [pmAction, setPmAction] = React.useState({ root: null, busy: false, notice: null, error: null })
+      const [pmReload, setPmReload] = React.useState(0)
+      const pmEntryInFlight = React.useRef(new Map())
+      const activeRootRef = React.useRef(root)
+      activeRootRef.current = root
+      React.useEffect(() => {
+        if (!root || !live) {
+          setProjectControl({ root: root || null, phase: 'idle', data: null, error: null })
+          setPmAction({ root: root || null, busy: false, notice: null, error: null })
+          return undefined
+        }
+        let cancelled = false
+        setProjectControl((previous) => previous.root === root
+          ? { root, phase: 'loading', data: previous.data, error: null }
+          : { root, phase: 'loading', data: null, error: null })
+        Promise.resolve()
+          .then(() => actions.loadControlRoom(root))
+          .then((data) => { if (!cancelled) setProjectControl({ root, phase: 'ready', data: data || null, error: null }) })
+          .catch((error) => { if (!cancelled) setProjectControl({ root, phase: 'error', data: null, error }) })
+        return () => { cancelled = true }
+      }, [root, live, refreshToken, pmReload, actions])
+
+      const pmState = React.useMemo(() => {
+        if (!root || !live) return { ok: false, status: 'unavailable' }
+        if (projectControl.root !== root || projectControl.phase === 'idle' || projectControl.phase === 'loading') return { ok: false, status: 'loading' }
+        if (projectControl.phase === 'error') return { ok: false, status: 'load-error', error: projectControl.error }
+        return projectPmState(projectControl.data, norm)
+      }, [root, live, projectControl, norm])
+
+      const refreshPmContext = React.useCallback(() => {
+        setPmAction({ root: root || null, busy: false, notice: null, error: null })
+        setPmReload((value) => value + 1)
+      }, [root])
+
+      // 所有 PM 入口共用这个单飞流程；同一项目重复点击只发一次，后端再用唯一预留防跨窗口并发。
+      const enterProjectPM = React.useCallback((options) => {
+        if (!project || !live) return Promise.resolve(null)
+        const targetRoot = project.root
+        const workspaceId = (norm && norm.workspaceId) || project.workspaceId
+        if (!workspaceId) {
+          const error = new ApiError('PM_ENTRY_ARGS', '这个项目还没有可用的工作区，无法打开 PM 对话。')
+          if (activeRootRef.current === targetRoot) setPmAction({ root: targetRoot, busy: false, notice: null, error })
+          return Promise.resolve(null)
+        }
+        const inflight = pmEntryInFlight.current
+        if (inflight.has(targetRoot)) return inflight.get(targetRoot)
+        if (activeRootRef.current === targetRoot) setPmAction({ root: targetRoot, busy: true, notice: null, error: null })
+        let settle
+        const promise = new Promise((resolve) => { settle = resolve })
+        inflight.set(targetRoot, promise)
+        Promise.resolve()
+          .then(() => actions.enterPM(Object.assign({ root: targetRoot, workspaceId, snapshot: norm }, options || {})))
+          .then((result) => {
+            if (activeRootRef.current === targetRoot) {
+              if (result && result.status === 'opened') {
+                setPmAction({ root: targetRoot, busy: false, notice: null, error: null })
+                if (hub) hub.refreshSnapshot(targetRoot, true)
+              } else {
+                setPmAction({ root: targetRoot, busy: false, notice: result || { status: 'invalid-read' }, error: null })
+              }
+              setPmReload((value) => value + 1)
+            }
+            settle(result)
+          })
+          .catch((error) => {
+            if (activeRootRef.current === targetRoot) {
+              setPmAction({ root: targetRoot, busy: false, notice: null, error })
+              setPmReload((value) => value + 1)
+            }
+            settle(undefined)
+          })
+          .finally(() => { if (inflight.get(targetRoot) === promise) inflight.delete(targetRoot) })
+        return promise
+      }, [project, live, norm, actions, hub])
+
+      const pmVisibleAction = pmAction.root === root ? pmAction : { root, busy: false, notice: null, error: null }
+      const pmBusy = pmVisibleAction.busy || pmState.status === 'loading'
+      const onEnterPM = React.useCallback(() => enterProjectPM(), [enterProjectPM])
+      const retryPmEntry = React.useCallback(() => enterProjectPM(), [enterProjectPM])
+      const rebuildPmEntry = React.useCallback(() => {
+        const notice = pmVisibleAction.notice
+        if (!notice || notice.status !== 'rebuild-required' || !notice.dshSessionId) return Promise.resolve(null)
+        return enterProjectPM({ rebuild: true, expectedDshSessionId: notice.dshSessionId, botId: notice.botId })
+      }, [enterProjectPM, pmVisibleAction.notice])
+      const abandonPmProvisioning = React.useCallback(async () => {
+        const notice = pmVisibleAction.notice
+        if (pmVisibleAction.busy || !notice || notice.status !== 'provisioning' || notice.stale !== true || !notice.bindingId) return
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function'
+          && !window.confirm('请先确认已在 DSH 核对过：宿主没有为这次预留创建会话。\n释放后再次创建会是一个新尝试；如果宿主其实已经创建，请不要确认释放，改为联系管理员对账。')) return
+        const targetRoot = root
+        setPmAction({ root: targetRoot, busy: true, notice: null, error: null })
+        try {
+          await actions.controlAction({
+            root: targetRoot, action: 'abandon-bot-provisioning', botId: notice.botId,
+            expectedBindingId: notice.bindingId, confirmedNotCreated: true,
+            reason: 'panel-owner-confirmed-host-not-created',
+          })
+          if (activeRootRef.current === targetRoot) {
+            setPmAction({ root: targetRoot, busy: false, notice: null, error: null })
+            setPmReload((value) => value + 1)
+            if (hub) hub.refreshSnapshot(targetRoot, true)
+          }
+        } catch (error) {
+          if (activeRootRef.current === targetRoot) setPmAction({ root: targetRoot, busy: false, notice: null, error })
+        }
+      }, [actions, hub, pmVisibleAction, root])
+      const openPmMembers = React.useCallback(() => { setSettingsBotId(''); setTab('members') }, [setTab])
       // 快照里的 tree 只有 counts（体积考虑）；展开某个切片时按需取 /slice 明细再合并，
       // 否则「摘要说有 16 条证据、展开却是 0」这种自相矛盾会一直存在。
       const [sliceDetails, setSliceDetails] = React.useState(() => new Map())
@@ -3152,6 +4346,7 @@ window.__ModuleLoader__.load({
         if (!found) return
         setExpanded((previous) => withKeys(previous, [found.stageKey, found.sliceKey]))
         setSelected(found.row)
+        setTreeOpen(false)
         setTab('sessions')
       }, [focusRequest, snapshotData, root, norm.tree, hub])
 
@@ -3194,21 +4389,13 @@ window.__ModuleLoader__.load({
         setExpanded((previous) => toggleSet(previous, row.key))
       }, [])
 
-      const onEnterPM = React.useCallback(() => {
-        if (!project) return
-        enterAction.run(() => actions.enterPM({
-          root: project.root,
-          workspaceId: project.workspaceId,
-          snapshot: norm,
-        }))
-      }, [project, norm, enterAction.run, actions])
-
       const onInit = React.useCallback(() => {
         if (!project) return
         initAction.run(() => actions.initProject(project.root))
       }, [project, initAction.run, actions])
 
       const onRefresh = React.useCallback(() => {
+        setRefreshToken((v) => v + 1)
         hub.refreshProjects(true)
         if (root) hub.refreshSnapshot(root, true)
       }, [hub, root])
@@ -3216,12 +4403,46 @@ window.__ModuleLoader__.load({
       const pendingCount = norm.pendingDecisions.length || (project ? project.pendingDecisions || 0 : 0)
       const stageRecord = currentStage(norm.stages, norm.project && norm.project.stage)
       const headTitle = project ? projectDisplayName(project) : t('panel.title')
+      const stageTitle = stageLabel(stageRecord) || (norm.project && norm.project.stage)
       const lang = uiLang(runtime)
+
+      const pmLabel = pmState.ok
+        ? pmState.displayName
+        : pmState.status === 'loading' ? '正在确认…'
+          : pmState.status === 'load-error' ? '暂时无法确认'
+            : pmState.status === 'conflict' ? '需要核对'
+              : pmState.status === 'pm-unavailable' ? (pmState.displayName || '当前不可用')
+                : '尚未任命'
+      const pmEntryLabel = pmState.ok
+        ? (pmBusy ? (pmState.hasSession ? '正在打开 PM 对话…' : '正在准备 PM 对话…') : (pmState.hasSession ? '继续和项目 PM 对话' : '开始和项目 PM 对话'))
+        : pmState.status === 'loading' ? '正在确认当前 PM…'
+          : pmState.status === 'load-error' ? '重试确认当前 PM'
+            : '查看项目成员'
+      const headerEntry = live
+        ? h('button', {
+            type: 'button', className: 'wb-btn', 'data-variant': pmState.ok || pmState.status === 'load-error' ? 'primary' : undefined,
+            'data-pm-entry': pmState.ok ? 'header' : 'resolve',
+            'data-pm-session-state': pmState.ok ? pmState.sessionState : pmState.status,
+            onClick: pmState.ok ? onEnterPM : pmState.status === 'load-error' ? refreshPmContext : pmState.status === 'loading' ? undefined : openPmMembers,
+            disabled: pmBusy || pmState.status === 'loading',
+            title: pmState.ok ? pmEntryLabel : '处理当前项目的 PM 任职',
+          }, pmBusy ? h(Spinner) : null, pmEntryLabel)
+        : project
+          ? h('button', {
+              type: 'button', className: 'wb-btn', 'data-variant': 'primary',
+              onClick: onInit, disabled: initAction.busy,
+            }, initAction.busy ? h(Spinner) : null, t(initAction.busy ? 'panel.init.busy' : 'panel.init.action'))
+          : null
 
       const header = h('header', { className: 'wb-header' },
         h('div', { className: 'wb-title-block' },
           h('h1', { className: 'wb-title' }, headTitle || t('panel.title')),
-          h('p', { className: 'wb-subtitle' }, t('panel.subtitle')),
+          h('p', {
+            className: 'wb-subtitle wb-project-context',
+            'data-current-project': project ? project.root : '',
+            'data-pm-id': pmState.ok ? pmState.botId : '',
+            'data-pm-state': pmState.ok ? 'ready' : pmState.status,
+          }, '当前项目：' + (headTitle || '未选择') + ' · 当前 PM：' + pmLabel),
         ),
         h('div', { className: 'wb-controls' },
           projects.length > 1
@@ -3233,6 +4454,7 @@ window.__ModuleLoader__.load({
                   'aria-label': t('panel.switchProject'),
                   onChange: (event) => {
                     setSelected(null)
+                    setTreeOpen(false)
                     setDocState({ id: null, version: null, phase: 'idle', data: null, error: null })
                     hub.selectProject(event.target.value)
                   },
@@ -3241,30 +4463,16 @@ window.__ModuleLoader__.load({
                 ))),
               )
             : null,
-          project
-            ? h(Badge, { tone: 'busy', title: t('panel.header.stage') }, stageLabel(stageRecord) || (norm.project && norm.project.stage) || '—')
+          stageTitle
+            ? h(Badge, { tone: 'busy', title: t('panel.header.stage') }, stageTitle)
             : null,
           project && norm.project
             ? h(Badge, { tone: toneOfStatus((norm.project.health && typeof norm.project.health === 'object') ? norm.project.health.status : norm.project.health) },
                 t('panel.header.health') + ': ' + healthLabel(norm.project.health, t))
             : null,
-          norm.project && norm.project.period ? h(Badge, null, t('panel.header.period') + ': ' + truncate(norm.project.period, 40)) : null,
-          pendingCount > 0 ? h(Badge, { tone: 'warn' }, t('panel.header.pending') + ' ' + String(pendingCount)) : null,
           entry && entry.phase === 'loading' ? h(Spinner) : null,
-          h('button', { type: 'button', className: 'wb-btn', 'data-variant': 'ghost', onClick: onRefresh, title: t('panel.refresh') },
-            h(RefreshIcon), h('span', null, t('panel.refresh'))),
-          live
-            ? h('button', {
-                type: 'button', className: 'wb-btn', 'data-variant': 'primary',
-                onClick: onEnterPM, disabled: enterAction.busy,
-                title: t('panel.header.enterPM'),
-              }, enterAction.busy ? h(Spinner) : null, t(enterAction.busy ? 'panel.header.enterPMBusy' : 'panel.header.enterPM'))
-            : project
-              ? h('button', {
-                  type: 'button', className: 'wb-btn', 'data-variant': 'primary',
-                  onClick: onInit, disabled: initAction.busy,
-                }, initAction.busy ? h(Spinner) : null, t(initAction.busy ? 'panel.init.busy' : 'panel.init.action'))
-              : null,
+          h('button', { type: 'button', className: 'wb-icb', onClick: onRefresh, title: t('panel.refresh'), 'aria-label': t('panel.refresh') }, h(RefreshIcon)),
+          headerEntry,
         ),
       )
 
@@ -3324,11 +4532,23 @@ window.__ModuleLoader__.load({
               }, t('panel.header.reconnect')))
           : null
         const activeTab = (() => {
+          if (tab === 'messages') {
+            return h(MessagesTab, {
+              key: root, t, actions, hub, root, lang, refreshToken, pmReload, project, norm,
+              workspaceId: (norm && norm.workspaceId) || (project && project.workspaceId),
+              onEnterPM, pmBusy,
+              onOpenSettings: (botId) => { setSettingsBotId(botId); setTab('team') },
+              onNavigate: (id) => setTab(id),
+            })
+          }
           if (tab === 'board') {
             return h(BoardTab, { t, runtime, norm, treeData, maps, selected, onSelectRow: selectRow, project, root, lang })
           }
           if (tab === 'sessions') {
-            return h(SessionsTab, { t, runtime, norm, treeData, maps, selected, onOpenDocument: openDocument, project, root, lang })
+            return h(SessionsTab, {
+              t, runtime, norm, treeData, maps, selected, onOpenDocument: openDocument, project, root, lang,
+              onEnterPM, pmBusy, currentPmDshSessionId: pmState.ok ? pmState.dshSessionId : '',
+            })
           }
           if (tab === 'documents') {
             return h(DocumentsTab, {
@@ -3342,16 +4562,43 @@ window.__ModuleLoader__.load({
           if (tab === 'timeline') {
             return h(TimelineTab, { t, actions, hub, norm, treeData, maps, root, selected, lang })
           }
+          if (tab === 'botmemory') {
+            return h(BotMemoryTab, { key: root, t, actions, hub, root, lang })
+          }
+          if (['control', 'dispatch', 'review', 'team', 'channels', 'schedule', 'members'].includes(tab)) {
+            return h(ControlTab, {
+              key: root, page: tab, refreshToken, t, actions, hub, root, lang,
+              focusBotId: tab === 'team' ? settingsBotId : '',
+              onNavigate: (id) => setTab(id),
+              onEnterPM, pmBusy, onPmChanged: refreshPmContext,
+              workspaceId: (norm && norm.workspaceId) || (project && project.workspaceId),
+            })
+          }
           return h(OverviewTab, {
+            refreshToken,
             t, actions, hub, runtime, norm, treeData, maps, rows, selected, setSelected, setTab, project, root, lang,
-            onEnterPM, enterBusy: enterAction.busy, enterError: enterAction.error,
+            onEnterPM, enterBusy: pmBusy,
+            currentPmDshSessionId: pmState.ok ? pmState.dshSessionId : '',
             onOpenDocument: openDocument, onSelectRow: selectRow, pendingCount,
           })
         })()
+        const pmFeedback = pmVisibleAction.error
+          ? h(ErrorBanner, { t, error: pmVisibleAction.error, title: 'PM 对话没有打开', onRetry: retryPmEntry })
+          : pmVisibleAction.notice
+            ? h(PmEntryNotice, {
+                notice: pmVisibleAction.notice, loading: pmVisibleAction.busy,
+                onRetry: retryPmEntry, onRebuild: rebuildPmEntry, onAbandon: abandonPmProvisioning, onOpenMembers: openPmMembers,
+              })
+            : null
         return h(Fragment, null,
           degradedBanner,
+          pmFeedback ? h('div', { className: 'wb-pm-entry-feedback' }, pmFeedback) : null,
+          h(WorkNavigation, { t, tab, pendingCount, treeOpen,
+            toggleTree: () => setTreeOpen((open) => !open),
+            navigate: (id) => { setTreeOpen(false); if (id === 'overview') setSelected(null); setTab(id) },
+          }),
           h('div', { className: 'wb-cockpit' },
-            h('aside', { className: 'wb-tree-pane' },
+            treeOpen ? h('aside', { className: 'wb-tree-pane' },
               h('div', { className: 'wb-tree-head' },
                 h('span', { className: 'wb-tree-title' }, t('tree.title')),
                 norm.truncated ? h('span', { className: 'wb-muted', title: t('tree.truncated') }, '…') : null,
@@ -3361,30 +4608,14 @@ window.__ModuleLoader__.load({
                   ? h(EmptyState, { title: t('tree.empty') })
                   : rows.map((row) => h(TreeRow, {
                       key: row.key, row, t, selected, lang,
-                      onSelect: selectRow, onToggle: toggleRow,
+                      onSelect: (item) => { selectRow(item); if (item.kind !== 'group') setTreeOpen(false) }, onToggle: toggleRow,
                     })),
               ),
-              h('div', { className: 'wb-tree-footer' },
-                h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => setTab('timeline') }, t('tabs.timeline')),
-                h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => setTab('decisions') },
-                  t('decisions.title') + (pendingCount > 0 ? ' (' + String(pendingCount) + ')' : '')),
-              ),
-            ),
+            ) : null,
             h('section', { className: 'wb-detail' },
-              h('div', { className: 'wb-tabs', role: 'tablist', 'aria-label': t('panel.title') },
-                TABS.map((item) => h('button', {
-                  key: item.id, type: 'button', role: 'tab',
-                  className: 'wb-tab', 'data-active': tab === item.id ? 'true' : 'false',
-                  'aria-selected': tab === item.id,
-                  onClick: () => setTab(item.id),
-                }, t(item.label),
-                  item.id === 'decisions' && pendingCount > 0 ? h('span', { className: 'wb-tab-count' }, String(pendingCount)) : null,
-                )),
-              ),
-              h('div', { className: 'wb-detail-scroll' }, activeTab),
+              h('div', { className: 'wb-detail-scroll', ref: detailScroll, key: root, 'data-page': tab }, activeTab),
             ),
           ),
-          enterAction.error ? h(ErrorBanner, { t, error: enterAction.error, title: t('panel.header.enterPMError') }) : null,
         )
       })()
 
@@ -3656,6 +4887,12 @@ window.__ModuleLoader__.load({
       const slices = (maps && maps.sliceTitles) || new Map()
       const sliceTitle = event.sliceId && slices.has(event.sliceId) ? slices.get(event.sliceId) : ''
       const detail = eventDetail(event)
+      if (props.compact) {
+        const text = detail || sliceTitle || eventLabel(event.kind, t)
+        return h('li', { className: 'wb-event' },
+          h('time', { className: 'wb-event-time', dateTime: event.at || undefined }, formatTime(event.at, lang)),
+          h('span', { className: 'wb-recent', title: text }, text))
+      }
       return h('li', { className: 'wb-event' },
         h('time', { className: 'wb-event-time', dateTime: event.at || undefined }, formatTime(event.at, lang)),
         h('div', { className: 'wb-event-body' },
@@ -3782,115 +5019,109 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // Project decisions and delivery decisions use separate actions. Keep their destinations explicit.
+    function AttentionInbox({ t, root, actions, refreshToken, norm, pendingCount, progress, setTab }) {
+      const canLoad = !!(root && actions && typeof actions.loadControlRoom === 'function')
+      const [inbox, setInbox] = React.useState(null)
+      const [retry, setRetry] = React.useState(0)
+      React.useEffect(() => {
+        if (!canLoad) return
+        let current = true
+        setInbox(null)
+        const read = async () => {
+          try {
+            const result = await actions.loadControlRoom(root)
+            if (!current) return
+            const view = result && result.view
+            setInbox(view && Array.isArray(view.decisionQueue) && Array.isArray(view.anomalies)
+              ? { queue: view.decisionQueue, issues: view.anomalies } : { failed: true })
+          } catch { if (current) setInbox({ failed: true }) }
+        }
+        read()
+        return () => { current = false }
+      }, [root, actions, canLoad, refreshToken, retry])
+
+      const rows = []
+      const add = (label, count, page, preview) => {
+        if (!count) return
+        rows.push(h('li', { key: label },
+          h('button', { className: 'wb-linkrow', type: 'button', onClick: () => setTab(page) },
+            h(Badge, { tone: 'warn' }, String(count)),
+            h('span', { className: 'wb-list-main' },
+              h('span', { className: 'wb-list-title' }, t(label)),
+              preview ? h('span', { className: 'wb-list-sub', title: preview }, preview) : null),
+            h('span', { className: 'wb-secondary' }, t('tabs.' + page)), h(Chevron, { open: false }))))
+      }
+      const first = norm.pendingDecisions[0]
+      add('overview.pendingInbox', pendingCount || norm.pendingDecisions.length, 'decisions', first && (first.title || first.question))
+      if (inbox && !inbox.failed) {
+        const question = inbox.queue[0]
+        const issue = inbox.issues[0]
+        add('nav.queue', inbox.queue.length, 'review', question && question.question)
+        add('nav.issues', inbox.issues.length, 'review', issue && (issue.impact || issue.check))
+      }
+      if (progress) {
+        add('overview.counts.blocked', progress.blocked, 'board')
+        add('overview.counts.doneUnverified', progress.doneUnverified, 'board')
+      }
+      return h('section', { className: 'wb-inbox' },
+        h('h3', { className: 'wb-card-title' }, t('nav.attention')),
+        rows.length ? h('ul', { className: 'wb-list' }, rows) : null,
+        canLoad && !inbox ? h(LoadingRow, { label: t('panel.loading') })
+          : inbox && inbox.failed ? h('div', { className: 'wb-row', role: 'status' }, t('nav.reviewError'),
+              h('button', { className: 'wb-btn', type: 'button', 'data-size': 'sm', onClick: () => setRetry((n) => n + 1) }, t('panel.retry')))
+          : !rows.length ? h('span', { className: 'wb-secondary' }, t('nav.clear')) : null,
+      )
+    }
+
     function OverviewTab(props) {
-      // actions 是必须的：概览页底部的 NotesCard（项目指令卡片）要它写 saveNote。
-      // 2026-12-09 白屏事故：这里漏了 actions，而下面 h(NotesCard, { …, actions }) 用了裸变量 ——
-      // 概览是默认 tab，于是面板一打开就 ReferenceError，整个 main 槽位被吞成白屏。
       const {
-        t, runtime, norm, treeData, maps, selected, setSelected, setTab, project, root, lang, actions,
-        onEnterPM, enterBusy, enterError, onOpenDocument, onSelectRow, pendingCount,
+        t, runtime, norm, treeData, maps, selected, setSelected, setTab, root, lang, actions, refreshToken,
+        onEnterPM, enterBusy, onOpenDocument, onSelectRow, pendingCount, currentPmDshSessionId,
       } = props
       const counts = projectCounts(norm)
       const progress = projectProgress(norm)
       const pm = findPMSession(norm)
-      const slices = maps && maps.sliceTitles ? maps.sliceTitles : new Map()
-      const recent = norm.recentTimeline.slice().sort((left, right) => Number(right.seq || 0) - Number(left.seq || 0)).slice(0, 8)
-      return h('div', { className: 'wb-stack' },
-        enterError ? h(ErrorBanner, { t, error: enterError, title: t('panel.header.enterPMError') }) : null,
+      const recent = norm.recentTimeline.slice().sort((a, b) => Number(b.seq || 0) - Number(a.seq || 0)).slice(0, 3)
+      return h('div', { className: 'wb-home' },
         selected ? h(NodeDetail, {
           t, runtime, norm, treeData, maps, selected, setSelected, setTab, language: lang,
-          onEnterPM, enterBusy, onOpenDocument, onSelectRow,
-        }) : h('p', { className: 'wb-muted' }, t('overview.noSelection')),
-        h(SectionCard, {
-          title: t('overview.project'),
-          subtitle: project ? projectDisplayName(project) : undefined,
-          actions: h('button', {
-            type: 'button', className: 'wb-btn', 'data-size': 'sm', 'data-variant': 'primary',
-            onClick: onEnterPM, disabled: enterBusy,
-          }, enterBusy ? h(Spinner) : null, t('panel.header.enterPM')),
-        },
-          // v5：进度只报 verified 口径（设计 §6.2）。done 单独一行标出来，避免"看起来做完了"。
-          progress ? h('div', { className: 'wb-progress' },
-            h('div', { className: 'wb-progress-head' },
-              h('span', { className: 'wb-progress-label' }, t('overview.progress')),
-              h('strong', { className: 'wb-progress-value' }, String(progress.percent) + '%'),
-              h('span', { className: 'wb-progress-sub' }, t('overview.progressDetail', {
-                verified: String(progress.verified), total: String(progress.total),
-              })),
-            ),
-            h('div', { className: 'wb-progress-bar', role: 'progressbar', 'aria-valuenow': progress.percent, 'aria-valuemin': 0, 'aria-valuemax': 100 },
-              h('span', { className: 'wb-progress-fill', style: { width: Math.max(0, Math.min(100, progress.percent)) + '%' } }),
-            ),
-            progress.doneUnverified > 0
-              ? h('p', { className: 'wb-progress-warn' }, t('overview.progressDoneUnverified', { count: String(progress.doneUnverified) }))
-              : null,
-            h('div', { className: 'wb-counts' },
-              h(CountCard, { value: progress.verified, label: t('overview.counts.verified') }),
-              h(CountCard, { value: progress.inFlight, label: t('overview.counts.inFlight') }),
-              h(CountCard, { value: progress.blocked, label: t('overview.counts.blocked') }),
-              h(CountCard, { value: progress.doneUnverified, label: t('overview.counts.doneUnverified') }),
-            ),
-          ) : h('div', { className: 'wb-counts' },
-            h(CountCard, { value: counts.slices, label: t('overview.counts.slices') }),
-            h(CountCard, { value: counts.tasks, label: t('overview.counts.tasks') }),
-            h(CountCard, { value: counts.sessions, label: t('overview.counts.sessions') }),
-            h(CountCard, { value: counts.documents, label: t('overview.counts.documents') }),
-            h(CountCard, { value: counts.pendingDecisions, label: t('overview.counts.pendingDecisions') }),
+          onEnterPM, enterBusy, onOpenDocument, onSelectRow, currentPmDshSessionId,
+        }) : null,
+        progress ? h('section', { className: 'wb-progress' },
+          h('div', { className: 'wb-progress-head' },
+            h('strong', { className: 'wb-progress-value' }, String(progress.percent) + '%'),
+            h('span', { className: 'wb-progress-label' }, t('overview.progressDetail', {
+              verified: String(progress.verified), total: String(progress.total),
+            })),
+            h('span', { className: 'wb-progress-sub' }, t('overview.counts.inFlight') + ' ' + progress.inFlight),
           ),
-          h('hr', { className: 'wb-sep' }),
-          h('h4', { className: 'wb-section-title' }, t('overview.stages')),
-          h(StageList, { t, norm, treeData, onSelectRow }),
-        ),
-        h(NotesCard, { t, norm, root, actions }),
-        h(SectionCard, {
-          title: t('overview.pm'),
-          actions: pm && pm.dshSessionId
-            ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: onEnterPM, disabled: enterBusy }, t('sessions.enterPM'))
-            : h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', 'data-variant': 'primary', onClick: onEnterPM, disabled: enterBusy }, t('panel.header.createPM')),
-        },
-          pm
-            ? h('dl', { className: 'wb-kv' },
-                h(Field, { label: t('node.fields.kind') }, t('sessions.kind.pm')),
-                h(Field, { label: t('node.fields.status') }, h(StatusBadge, { t, status: pm.status })),
-                h(Field, { label: t('node.fields.provider') }, pm.provider),
-                h(Field, { label: t('node.fields.model') }, pm.model),
-                h(Field, { label: t('node.fields.created') }, formatFullTime(pm.startedAt, lang)),
-              )
-            : h(Fragment, null,
-                h('p', { className: 'wb-muted' }, t('overview.pmNone')),
-                h('p', { className: 'wb-muted' }, t('overview.pmHint')),
-              ),
-        ),
-        h(SectionCard, {
-          title: t('overview.pendingInbox'),
-          actions: h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => setTab('decisions') }, t('tabs.decisions')),
-        },
-          norm.pendingDecisions.length === 0
-            ? h('p', { className: 'wb-muted' }, t('overview.noPending'))
-            : h('ul', { className: 'wb-list' }, norm.pendingDecisions.slice(0, 5).map((decision) => h('li', { key: decision.id },
-                h('button', {
-                  type: 'button', className: 'wb-linkrow',
-                  onClick: () => setTab('decisions'),
-                },
-                  h('span', { className: 'wb-list-main' },
-                    h('span', { className: 'wb-list-title' }, decision.title || decision.id),
-                    h('span', { className: 'wb-list-sub' }, truncate(decision.question, 120)),
-                  ),
-                  decision.irreversible ? h(Badge, { tone: 'warn' }, t('decisions.irreversible')) : null,
-                  h(Badge, { tone: 'warn' }, t('decisions.pendingBadge')),
-                ),
-              ))),
-        ),
+          h('div', { className: 'wb-progress-bar', role: 'progressbar', 'aria-label': t('overview.progress'), 'aria-valuenow': progress.percent, 'aria-valuemin': 0, 'aria-valuemax': 100 },
+            h('span', { className: 'wb-progress-fill', style: { width: progress.percent + '%' } })),
+        ) : h('div', { className: 'wb-counts' }, ['slices', 'tasks', 'sessions', 'documents'].map((id) =>
+          h(CountCard, { key: id, value: counts[id], label: t('overview.counts.' + id) }))),
+        h(AttentionInbox, { t, root, actions, refreshToken, norm, pendingCount, progress, setTab }),
         h(SectionCard, {
           title: t('overview.recent'),
-          actions: h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => setTab('timeline') }, t('tabs.timeline')),
+          actions: h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', 'data-variant': 'ghost', onClick: () => setTab('timeline') }, t('overview.openTimeline'), h(Chevron, { open: false })),
         },
-          recent.length === 0
-            ? h('p', { className: 'wb-muted' }, t('timeline.empty'))
+          recent.length === 0 ? h('span', { className: 'wb-muted' }, t('timeline.empty'))
             : h('ul', { className: 'wb-events' }, recent.map((event) => h(EventRowItem, {
-                key: String(event.seq), t, event, maps, lang, raw: false,
+                key: String(event.seq), t, event, maps, lang, compact: true,
               }))),
         ),
+        h('details', { className: 'wb-fold' }, h('summary', null, t('overview.stages')),
+          h(StageList, { t, norm, treeData, onSelectRow })),
+        h('details', { className: 'wb-fold' }, h('summary', null, t('notes.title')),
+          h(NotesCard, { t, norm, root, actions })),
+        h('details', { className: 'wb-fold' }, h('summary', null, t('nav.details')),
+          h('dl', { className: 'wb-kv' },
+            norm.project && norm.project.period ? h(Field, { label: t('panel.header.period') }, norm.project.period) : null,
+            h(Field, { label: t('overview.pm') }, pm ? h(StatusBadge, { t, status: pm.status }) : t('overview.pmNone')),
+            pm ? h(Field, { label: t('node.fields.provider') }, pm.provider) : null,
+            pm ? h(Field, { label: t('node.fields.model') }, pm.model) : null,
+            pm ? h(Field, { label: t('node.fields.created') }, formatFullTime(pm.startedAt, lang)) : null,
+          )),
       )
     }
 
@@ -3922,7 +5153,7 @@ window.__ModuleLoader__.load({
     function NodeDetail(props) {
       const {
         t, norm, treeData, maps, selected, setTab, language, onEnterPM, enterBusy,
-        onOpenDocument, onSelectRow, runtime,
+        onOpenDocument, onSelectRow, runtime, currentPmDshSessionId,
       } = props
       if (!selected || !selected.kind) return null
       const kind = selected.kind
@@ -3945,17 +5176,18 @@ window.__ModuleLoader__.load({
         }, t('node.openDoc')))
       }
       if (kind === 'session') {
-        if (node.kind === 'pm') {
+        const isCurrentPm = Boolean(node.status === 'active' && currentPmDshSessionId && node.dshSessionId === currentPmDshSessionId)
+        if (isCurrentPm) {
           actions.push(h('button', {
             type: 'button', className: 'wb-btn', 'data-size': 'sm', 'data-variant': 'primary',
-            onClick: onEnterPM, disabled: enterBusy,
-          }, t('sessions.enterPM')))
+            'data-pm-entry': 'overview-node', onClick: onEnterPM, disabled: enterBusy,
+          }, '和项目 PM 对话'))
         } else if (node.dshSessionId && runtime) {
           actions.push(h('button', {
             type: 'button', className: 'wb-btn', 'data-size': 'sm',
-            title: t('sessions.openHint'),
+            title: node.kind === 'pm' ? '查看已归档的旧对话；不会切换当前 PM' : t('sessions.openHint'),
             onClick: () => runtime.openSession(node.dshSessionId),
-          }, t('node.openSession')))
+          }, node.kind === 'pm' ? '查看历史对话' : t('node.openSession')))
         }
         if (node.handoffId) {
           const handoff = findDocumentById(norm.tree, node.handoffId)
@@ -4131,7 +5363,10 @@ window.__ModuleLoader__.load({
 
     /** Read-only session roster (Team transcript is deliberately deferred by the UI architecture). */
     function SessionsTab(props) {
-      const { t, runtime, norm, treeData, maps, selected, onOpenDocument, project, lang } = props
+      const {
+        t, runtime, norm, treeData, maps, selected, onOpenDocument, project, lang,
+        onEnterPM, pmBusy, currentPmDshSessionId,
+      } = props
       const [sliceOnly, setSliceOnly] = React.useState(true)
       const selectedSliceId = selected && selected.slice
         ? selected.slice.id
@@ -4142,21 +5377,25 @@ window.__ModuleLoader__.load({
       const all = norm.sessions.length > 0 ? norm.sessions : treeData.sessions
       const rows = sortSessions(all.filter((row) => !filterId || row.sliceId === filterId))
       const sliceTitles = (maps && maps.sliceTitles) || new Map()
-      const pm = findPMSession(norm)
+      const isCurrentPmRow = (row) => Boolean(row && row.status === 'active' && currentPmDshSessionId && row.dshSessionId === currentPmDshSessionId)
       const openRow = (row) => {
         if (!row || !row.dshSessionId) return
-        // pm / task / qa 都是项目会话；此前漏了 qa（验收），按钮点了像没反应。
-        if (row.kind === 'pm' || row.kind === 'task' || row.kind === 'qa') runtime.openSession(row.dshSessionId)
+        if (isCurrentPmRow(row)) {
+          if (typeof onEnterPM === 'function') return onEnterPM()
+          return
+        }
+        // 历史 PM、task、qa、bot 主会话都只是查看既有会话；不会新建或改写绑定。
+        runtime.openSession(row.dshSessionId)
       }
       return h('div', { className: 'wb-stack' },
         h('div', { className: 'wb-banner' },
           h('span', { className: 'wb-banner-grow' },
-            t('sessions.readonlyNotice') + ' ' + t('sessions.teamDeferred')),
+            '这里用于回看项目会话。想继续推进工作，请回到消息页或点右侧按钮找当前 PM。'),
           h('button', {
-            type: 'button', className: 'wb-btn', 'data-size': 'sm',
-            onClick: () => pm && pm.dshSessionId ? runtime.openSession(pm.dshSessionId) : undefined,
-            disabled: !pm || !pm.dshSessionId,
-          }, t('sessions.enterPM')),
+            type: 'button', className: 'wb-btn', 'data-size': 'sm', 'data-pm-entry': 'sessions-banner',
+            onClick: () => onEnterPM && onEnterPM(),
+            disabled: pmBusy === true || typeof onEnterPM !== 'function',
+          }, pmBusy ? '正在打开 PM 对话…' : '和项目 PM 对话'),
         ),
         h('div', { className: 'wb-filters' },
           filterId
@@ -4172,29 +5411,27 @@ window.__ModuleLoader__.load({
         rows.length === 0
           ? h(EmptyState, { title: filterId ? t('sessions.emptySlice') : t('sessions.empty') })
           : h('ul', { className: 'wb-list' }, rows.map((row) => {
-              const isPm = row.kind === 'pm'
+              const currentPm = isCurrentPmRow(row)
+              const isPmLike = row.kind === 'pm' || currentPm
+              const historyPm = row.kind === 'pm' && !currentPm
               const handoff = row.handoffId ? findDocumentById(norm.tree, row.handoffId) : undefined
               const started = row.startedAt ? formatTime(row.startedAt, lang) : ''
+              const story = sessionFailureStory(row)
               return h('li', { key: row.id, className: 'wb-list-row' },
                 h('div', { className: 'wb-list-main' },
                   h('span', { className: 'wb-list-title' },
                     row.name || row.id,
                     ' ',
-                    h(Badge, { tone: isPm ? 'busy' : 'neutral' }, t(sessionKindKey(row.kind))),
+                    h(Badge, { tone: isPmLike ? 'busy' : 'neutral' }, currentPm ? '当前 PM' : t(sessionKindKey(row.kind))),
+                    historyPm ? h(Badge, { tone: 'neutral' }, '历史') : null,
                     row.role ? h(Badge, null, row.role) : null,
                   ),
                   (() => {
-                    // 2026-12-09：把「心跳」和「为什么结束」放到人眼前。
-                    // 以前只显示 status —— active 与「还活着」被混为一谈，interrupted 与「失败」也看不出区别。
-                    const live = livenessOfSession(row, t)
-                    const ended = row.status !== 'active'
-                    const failure = ended && row.failureCode ? t('sessions.failure', { code: String(row.failureCode) }) : ''
                     return h('span', { className: 'wb-list-sub' },
                       [
                         row.sliceId ? (sliceTitles.get(row.sliceId) || row.sliceId) : '',
                         row.provider || row.model ? [row.provider, row.model].filter(Boolean).join('/') : '',
                         statusLabel(row.status, t),
-                        failure,
                         started ? t('sessions.started', { time: started }) : '',
                       ].filter(Boolean).join(' · '),
                     )
@@ -4207,9 +5444,18 @@ window.__ModuleLoader__.load({
                       h(Badge, { tone: live.tone }, live.label),
                     )
                   })(),
-                  row.failureDetail
-                    ? h('span', { className: 'wb-list-sub wb-muted', title: String(row.failureDetail) }, truncate(String(row.failureDetail), 120))
-                    : null,
+                  story ? h('div', { className: 'wb-recovery', 'data-session-failure': row.failureCode || row.status },
+                    h('strong', null, story.title),
+                    h('span', null, '已有内容：' + story.keep),
+                    h('span', null, '下一步：' + story.next),
+                    h('details', { className: 'wb-error-details' },
+                      h('summary', null, '查看技术详情'),
+                      h('pre', { className: 'wb-event-raw' }, [
+                        '状态：' + String(row.status || '') + ' · 错误码：' + String(row.failureCode || '—'),
+                        row.failureDetail ? '原始信息：' + String(row.failureDetail) : '',
+                        row.failureAt ? '发生时间：' + String(row.failureAt) : '',
+                      ].filter(Boolean).join('\n'))),
+                  ) : null,
                   h('span', { className: 'wb-list-sub' },
                     row.dshSessionId ? h('span', { className: 'wb-mono' }, row.dshSessionId) : t('sessions.noDshSession'),
                   ),
@@ -4218,9 +5464,11 @@ window.__ModuleLoader__.load({
                   row.dshSessionId
                     ? h('button', {
                         type: 'button', className: 'wb-btn', 'data-size': 'sm',
-                        title: t('sessions.openHint'),
+                        'data-pm-entry': currentPm ? 'sessions-row' : undefined,
+                        title: currentPm ? '打开当前 PM 的主对话' : historyPm ? '查看已归档的旧对话；不会切换当前 PM' : t('sessions.openHint'),
+                        disabled: currentPm && pmBusy === true,
                         onClick: () => openRow(row),
-                      }, isPm ? t('sessions.enterPM') : t('sessions.open'))
+                      }, currentPm ? '和项目 PM 对话' : historyPm ? '查看历史对话' : '查看会话')
                     : null,
                   handoff
                     ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => onOpenDocument(handoff.id) }, t('sessions.handoff'))
@@ -4442,7 +5690,8 @@ window.__ModuleLoader__.load({
           }, mustChoose
             ? t('decisions.approve')
             : t('decisions.approveChoice', { choice: chosenOption.value })),
-          h('button', { type: 'button', className: 'wb-btn', 'data-variant': 'danger', onClick: () => onReject(decision, chosen) }, t('decisions.reject')),
+          // 控制面账本当前裁决 API 只有「选定答案并确认批准」，没有等价的驳回动作；不展示会误发成批准的按钮。
+          decision._ledger === 'control' ? null : h('button', { type: 'button', className: 'wb-btn', 'data-variant': 'danger', onClick: () => onReject(decision, chosen) }, t('decisions.reject')),
           h('span', { className: 'wb-muted' }, formatTime(decision.createdAt, lang)),
         ),
       )
@@ -4467,9 +5716,9 @@ window.__ModuleLoader__.load({
           ? selected.node.sliceId
           : undefined
       const pending = norm.pendingDecisions.filter((decision) => !selectedSliceId || !decision.sliceId || decision.sliceId === selectedSliceId)
-      const allDecisions = treeData.decisions.length > 0 ? treeData.decisions : []
+      const allDecisions = [...(treeData.decisions.length > 0 ? treeData.decisions : []), ...(norm.resolvedControlDecisions || [])]
       const resolved = allDecisions
-        .filter((decision) => decision.status === 'approved' || decision.status === 'rejected')
+        .filter((decision) => ['approved', 'rejected', 'expired', 'cancelled'].includes(decision.status))
         .filter((decision) => !selectedSliceId || !decision.sliceId || decision.sliceId === selectedSliceId)
         .slice()
         .sort((left, right) => String(right.decidedAt || right.createdAt || '').localeCompare(String(left.decidedAt || left.createdAt || '')))
@@ -4491,15 +5740,25 @@ window.__ModuleLoader__.load({
         setBusy(true)
         setFailure(null)
         try {
-          const outcome = await actions.submitDecision({
-            root,
-            id: confirm.decision.id,
-            status: confirm.action,
-            // answer 只有在「有选项且选了」时才发；门禁这类无选项决策保持 undefined。
-            answer: confirm.answer,
-            rationale: rationale.trim(),
-            confirmed: confirm.decision.irreversible ? irreversibleChecked : false,
-          })
+          if (confirm.decision._ledger === 'control' && confirm.action !== 'approved') throw new Error('控制面决策当前只支持确认批准；驳回必须走对应受控 API，不能把驳回误发成批准')
+          // 两套账本同一人工入口、不同裁决路径：控制面走 /control decide（服务端期限/revision/CAS/confirmed 守卫），
+          // 旧文档级决策保持 /decision。界面不能把控制决策偷偷发到 legacy 账本。
+          const outcome = confirm.decision._ledger === 'control'
+            ? await actions.controlAction({
+                root, action: 'decide', id: confirm.decision.id, answer: confirm.answer,
+                // 控制面 decide 要求高影响/批准类动作必须带 confirmed=true；用户已通过“批准 A → 确认批准”的显式二次确认。
+                decidedBy: 'panel', rationale: rationale.trim(), confirmed: true,
+                expectedRevision: confirm.decision.revision,
+              })
+            : await actions.submitDecision({
+                root,
+                id: confirm.decision.id,
+                status: confirm.action,
+                // answer 只有在「有选项且选了」时才发；门禁这类无选项决策保持 undefined。
+                answer: confirm.answer,
+                rationale: rationale.trim(),
+                confirmed: confirm.decision.irreversible ? irreversibleChecked : false,
+              })
           setConfirm(null)
           // 导出失败不能显示成「一切成功」：阶段已推进，但文件没导全。
           // 如实告诉人「可补偿」，并给出可点的重放动作（而不是让人去翻日志）。
@@ -4508,7 +5767,7 @@ window.__ModuleLoader__.load({
             setNotice(t('decisions.successExportPartial', { failed: exportResult.failed }))
             setExportReplay(exportResult.batchId ? { batchId: exportResult.batchId, failed: exportResult.failed } : null)
           } else {
-            setNotice(t('decisions.success'))
+            setNotice(t(confirm.decision && confirm.decision._ledger === 'control' ? 'decisions.successControl' : 'decisions.success'))
             setExportReplay(null)
           }
           if (root) hub.refreshSnapshot(root, true)
@@ -4558,7 +5817,7 @@ window.__ModuleLoader__.load({
                   ? h('div', { className: 'wb-warnbox' },
                       h(Dot, { tone: 'warn' }),
                       h('span', null, t(confirm.action === 'approved'
-                        ? 'decisions.confirmIrreversible'
+                        ? (confirm.decision._ledger === 'control' ? 'decisions.confirmIrreversibleControl' : 'decisions.confirmIrreversible')
                         : 'decisions.confirmIrreversibleReject')),
                     )
                   : null,
@@ -4722,6 +5981,1421 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'wb-banner' },
               h('span', { className: 'wb-banner-grow' }, t('board.unknownStatus', { count: String(other.length) })))
           : null,
+      )
+    }
+
+    // ADR-0009 §10 / §11：工程控制控制台（目标进度 / 对账异常 / 待决策 / 交付状态）。
+    const CONTROL_AXIS_VALUES = {
+      implementation: ['pending', 'active', 'complete', 'blocked'],
+      verification: ['pending', 'passed', 'rejected'],
+      integration: ['not_started', 'pr_open', 'merged', 'conflict'],
+      release: ['not_released', 'deployed', 'release_verified', 'rolled_back'],
+    }
+
+    // Lead with exceptions even if a later axis has already advanced.
+    function unitStatus(unit, t) {
+      const state = unit.state || {}
+      const values = [state.release, unit.effectiveVerification || state.verification, state.integration, state.implementation]
+      const issues = ['rolled_back', 'stale', 'rejected', 'conflict', 'blocked'].filter((value) => values.includes(value))
+      const status = issues[0] || ['release_verified', 'deployed', 'merged', 'pr_open', 'passed', 'complete', 'active', 'pending'].find((value) => values.includes(value))
+      const label = status ? t('unit.' + status) : t('common.unknown')
+      const tone = issues.length ? 'warn' : ['release_verified', 'passed', 'merged'].includes(status) ? 'success' : 'neutral'
+      return h(Badge, { tone, title: issues.length ? issues.map((key) => t('unit.' + key)).join(' · ') : label },
+        label + (issues.length > 1 ? ' +' + (issues.length - 1) : ''))
+    }
+
+    /** Bot 主对话打开异常时的恢复提示：未知只重查；确认失效才显式新建；创建中也绝不重复创建。 */
+    function BotChatRecoveryNotice(props) {
+      const { notice, loading, onRebuild, onRetry, onAbandon } = props || {}
+      if (!notice) return null
+      const missing = notice.status === 'rebuild-required'
+      const pending = notice.status === 'provisioning'
+      const stale = pending && notice.stale === true
+      const name = notice.displayName || '这个 Bot'
+      const text = missing
+        ? '原会话已确认失效：' + name + '。未自动新建；项目里的旧会话条目会保留为归档，原 DSH 对话内容是否还在未确认。确认后才会新建一条主对话。'
+        : pending
+          ? stale
+            ? name + ' 的主对话预留已超时，系统没有重复创建，也没有自动释放。'
+            : name + ' 的主对话正在创建中，系统没有重复创建。请稍等片刻后重新检查。'
+          : '暂时无法确认 ' + name + ' 的原会话是否还在。未新建会话；请确认 DSH 已连接后重新检查。'
+      return h('div', { className: 'wb-banner', role: 'status', 'data-tone': missing || stale ? 'warn' : undefined, 'data-bot-chat-status': notice.status, 'data-provisioning-stale': stale ? 'true' : undefined },
+        h('div', { className: 'wb-banner-grow wb-story' },
+          h('span', { className: 'wb-story-title' }, text),
+          pending ? h('span', null, stale
+            ? '接下来：先重新检查；若仍是预留状态，请到 DSH 核对是否已生成未绑定的主对话。只有确认宿主没有创建会话，才能释放本次预留，再发起新尝试。原主会话（如有）不会被改动。'
+            : '如果创建请求刚刚失败，旧记录仍保留；不要在状态未确认时连续新建。') : null,
+        ),
+        h('button', {
+          type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading === true,
+          onClick: missing ? onRebuild : onRetry,
+        }, missing ? (props.rebuildLabel || '重建会话') : '重新检查'),
+        stale && typeof onAbandon === 'function' ? h('button', {
+          type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading === true,
+          'data-bot-provisioning-abandon': notice.bindingId || '',
+          onClick: onAbandon,
+        }, '已确认未创建，释放预留') : null,
+        h('details', { className: 'wb-error-details' },
+          h('summary', null, '查看技术详情'),
+          h('div', { className: 'wb-muted' }, '状态：' + String(notice.status) + ' · Bot：' + String(notice.botId || '—') + ' · 原绑定：' + String(notice.dshSessionId || '—') + ' · 预留：' + String(notice.bindingId || '—') + (notice.expiresAt ? ' · 核对时间：' + String(notice.expiresAt) : ''))),
+      )
+    }
+
+    /** 当前项目 PM 的入口级提示：不要求用户理解 Bot ID / Session ID；下一步可执行。 */
+    function PmEntryNotice(props) {
+      const { notice, loading, onRetry, onRebuild, onAbandon, onOpenMembers } = props || {}
+      if (!notice) return null
+      if (notice.status === 'rebuild-required' || notice.status === 'unknown' || notice.status === 'provisioning') {
+        return h(BotChatRecoveryNotice, { notice, loading, onRetry, onRebuild, onAbandon, rebuildLabel: '新建 PM 对话' })
+      }
+      const name = notice.displayName || '项目经理'
+      const copy = notice.status === 'no-pm'
+        ? {
+            title: '这个项目还没有在任 PM',
+            what: '项目已存在，但当前没有负责组织团队的 PM。',
+            keep: '项目记录和已有对话不会被删除。',
+            next: '请到「项目 → 成员与 PM 任职」任命一位可用成员；之后这里会出现与 PM 对话的入口。',
+          }
+        : notice.status === 'pm-unavailable'
+          ? {
+              title: '当前 PM「' + name + '」现在不能对话',
+              what: notice.reason === 'pm-disabled' ? '这位 PM 已被停用。' : '这位 PM 已不在项目成员中，或成员资料暂时不可用。',
+              keep: '项目记录和已有对话不会被删除。',
+              next: '到「项目 → 成员与 PM 任职」核对成员状态，并重新任命一位可用 PM。',
+            }
+          : notice.status === 'conflict'
+            ? {
+                title: 'PM 的任职或主对话有冲突，系统没有继续',
+                what: notice.reason === 'multiple-active-pm' ? '发现不止一位在任 PM，无法判断该找谁。' : '同一位 PM 同时对应多个主对话，无法判断该继续哪一个。',
+                keep: '没有新建、改写或删除任何会话；原有记录仍在。',
+                next: '先到成员页核对唯一在任 PM；若任职正确，请运行对账确认唯一主对话后再试。',
+              }
+            : notice.status === 'changed'
+              ? {
+                  title: '当前 PM 或对话状态刚刚发生变化',
+                  what: '刚才页面上的状态已经过期。',
+                  keep: '没有新建或改动任何会话。',
+                  next: '重新检查当前 PM 后再打开。',
+                }
+              : {
+                  title: '暂时读不到当前 PM 的状态',
+                  what: '没有读到完整的 PM 任职或主对话信息。',
+                  keep: '没有新建或改动任何会话；已有项目记录仍在。',
+                  next: '检查 DSH 连接后重试；若仍失败，请稍后再试并查看技术详情。',
+                }
+      const needsMembers = notice.status === 'no-pm' || notice.status === 'pm-unavailable' || notice.status === 'conflict' || notice.reason === 'pm-not-member'
+      const canRetry = notice.status === 'invalid-read' || notice.status === 'changed' || notice.status === 'conflict'
+      return h('div', {
+        className: 'wb-banner', role: 'status', 'data-tone': needsMembers ? 'warn' : undefined,
+        'data-pm-entry-status': String(notice.status || 'invalid-read'),
+      },
+        h('div', { className: 'wb-banner-grow wb-story' },
+          h('strong', { className: 'wb-story-title' }, copy.title),
+          h('span', null, '发生了什么：' + copy.what),
+          h('span', null, '已有内容：' + copy.keep),
+          h('span', null, '下一步：' + copy.next),
+        ),
+        needsMembers && onOpenMembers
+          ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading === true, onClick: onOpenMembers }, '查看项目成员')
+          : null,
+        canRetry && onRetry
+          ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading === true, onClick: onRetry }, '重新检查')
+          : null,
+      )
+    }
+
+    /** 默认页的四类状态：不打开技术页也能看见“需要我处理 / 执行中 / 待验收 / 已完成”。 */
+    function ProjectPulse(props) {
+      const { pulse, onNavigate } = props || {}
+      if (!pulse) return null
+      const columns = [
+        { id: 'attention', label: '需要我处理' },
+        { id: 'running', label: '执行中' },
+        { id: 'review', label: '待验收' },
+        { id: 'done', label: '已完成' },
+      ]
+      return h('section', { className: 'wb-pulse', 'aria-label': '项目进展', 'data-project-pulse': 'true' },
+        columns.map((column) => {
+          const items = pulse.buckets && Array.isArray(pulse.buckets[column.id]) ? pulse.buckets[column.id] : []
+          return h('div', { key: column.id, className: 'wb-pulse-col', 'data-pulse-column': column.id },
+            h('div', { className: 'wb-pulse-head' },
+              h('h4', { className: 'wb-pulse-title' }, column.label),
+              h('span', { className: 'wb-pulse-count', 'aria-label': column.label + ' ' + String(items.length) + ' 项' }, String(items.length))),
+            items.length === 0
+              ? h('p', { className: 'wb-pulse-empty' }, '暂无')
+              : h('ul', { className: 'wb-pulse-list' }, items.map((item) => h('li', { key: item.id },
+                  h('button', {
+                    type: 'button', className: 'wb-pulse-item', 'data-pulse-kind': item.kind || '',
+                    onClick: () => onNavigate && onNavigate(item.page),
+                  },
+                    h('span', { className: 'wb-pulse-item-title' }, item.title),
+                    item.detail ? h('span', { className: 'wb-pulse-item-detail' }, item.detail) : null,
+                    h('span', { className: 'wb-pulse-item-action' }, item.actionLabel || '查看', ' ›'),
+                  ),
+                ))),
+          )
+        }),
+      )
+    }
+
+    /**
+     * 默认入口「消息」：先给出当前项目与当前 PM，再让用户直接开始/继续对话。
+     * 同一屏展示四类项目进展；其他 Bot 仍可继续各自的主对话。首次加载只定位，不自动发消息。
+     */
+    function MessagesTab(props) {
+      const {
+        t, actions, hub, root, workspaceId, project, norm, refreshToken, pmReload,
+        onOpenSettings, onNavigate, onEnterPM, pmBusy,
+      } = props
+      const [data, setData] = React.useState(null)
+      const [loading, setLoading] = React.useState(false)
+      const [failure, setFailure] = React.useState(null)
+      const [notice, setNotice] = React.useState(null)
+      const mounted = React.useRef(true)
+      React.useEffect(() => () => { mounted.current = false }, [])
+      const load = React.useCallback(async () => {
+        if (!root) return
+        setLoading(true); setFailure(null)
+        try {
+          const res = await actions.loadControlRoom(root)
+          if (mounted.current) setData(res || null)
+        } catch (error) { if (mounted.current) setFailure(error) } finally { if (mounted.current) setLoading(false) }
+      }, [root, actions])
+      React.useEffect(() => { load() }, [load, refreshToken, pmReload])
+      const entries = messageDirectory(data, norm, project && project.projectId)
+      const pmResolved = projectPmState(data, norm)
+      const otherEntries = entries.filter((row) => !row.isPm)
+      const pulse = projectPulse(data, norm)
+      const projectName = projectDisplayName(project) || (norm && norm.project && norm.project.name) || '当前项目'
+      const pendingProvisioning = Array.isArray(data && data.pendingBotProvisioning) ? data.pendingBotProvisioning : []
+      const pmPending = pmResolved.ok ? pendingProvisioning.find((item) => item && item.botId === pmResolved.botId) : null
+      const otherPending = pendingProvisioning.filter((item) => item && (!pmResolved.ok || item.botId !== pmResolved.botId))
+      const busy = loading || pmBusy === true
+      const openPm = async () => {
+        if (busy || typeof onEnterPM !== 'function') return
+        const result = await onEnterPM()
+        if (result && result.status === 'opened' && mounted.current) await load()
+      }
+      const openChat = async (bot) => {
+        setNotice(null); setLoading(true); setFailure(null)
+        try {
+          const result = await actions.openBotChat({ root, workspaceId, botId: bot.id })
+          if (result && (result.status === 'rebuild-required' || result.status === 'unknown' || result.status === 'provisioning')) {
+            setNotice({
+              status: result.status, botId: bot.id, displayName: bot.displayName, dshSessionId: result.dshSessionId || '',
+              bindingId: result.bindingId || '', stale: result.stale === true, expiresAt: result.expiresAt || '',
+            })
+          }
+          if (result && result.status === 'opened' && hub) hub.refreshSnapshot(root, true)
+          return result
+        } catch (error) { setFailure(error) } finally { setLoading(false) }
+      }
+      const rebuild = async (item) => {
+        if (!item || item.status !== 'rebuild-required' || !item.dshSessionId) return
+        setLoading(true); setFailure(null)
+        try {
+          const result = await actions.openBotChat({ root, workspaceId, botId: item.botId, rebuild: true, expectedDshSessionId: item.dshSessionId })
+          if (result && result.status === 'opened') setNotice(null)
+          else if (result) setNotice({
+            ...item, status: result.status || item.status, bindingId: result.bindingId || item.bindingId || '',
+            stale: result.stale === true, expiresAt: result.expiresAt || '',
+          })
+          if (hub) hub.refreshSnapshot(root, true)
+        } catch (error) { setFailure(error) } finally { setLoading(false) }
+      }
+      const abandonProvisioning = async (item) => {
+        const reservationId = item && (item.bindingId || item.id)
+        if (!item || item.status !== 'provisioning' || item.stale !== true || !reservationId || busy) return
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function'
+          && !window.confirm('请先确认已在 DSH 核对过：宿主没有为这次预留创建会话。\n释放后再次创建会是一个新尝试；如果宿主其实已经创建，请不要确认释放，改为联系管理员对账。')) return
+        setLoading(true); setFailure(null); setNotice(null)
+        try {
+          await actions.controlAction({
+            root, action: 'abandon-bot-provisioning', botId: item.botId,
+            expectedBindingId: reservationId, confirmedNotCreated: true, reason: 'panel-owner-confirmed-host-not-created',
+          })
+          if (mounted.current) await load()
+          if (hub) hub.refreshSnapshot(root, true)
+        } catch (error) { if (mounted.current) setFailure(error) } finally { if (mounted.current) setLoading(false) }
+      }
+
+      const heroText = pmResolved.ok
+        ? (pmResolved.hasSession ? '继续和项目 PM 对话' : '开始和项目 PM 对话')
+        : ''
+      const hero = pmResolved.ok
+        ? h('section', {
+            className: 'wb-pm-home', 'data-message-bot': pmResolved.botId, 'data-pm': 'true',
+            'data-session-state': pmResolved.sessionState, 'data-current-project': root || '',
+          },
+            h('p', { className: 'wb-pm-context' }, '当前项目：' + projectName + ' · 当前 PM：' + pmResolved.displayName),
+            h('h2', { className: 'wb-pm-home-title' }, heroText),
+            h('p', { className: 'wb-pm-home-desc' }, '直接说说你想完成什么。PM 会理解需求、组织团队，并在需要你决定时来问你。'),
+            h('div', { className: 'wb-pm-home-actions' },
+              h('button', {
+                type: 'button', className: 'wb-btn', 'data-variant': 'primary', 'data-size': 'lg',
+                'data-pm-entry': 'messages-hero', disabled: busy, onClick: openPm,
+              }, busy ? h(Spinner) : null, busy ? '正在打开 PM 对话…' : heroText),
+              h('button', { type: 'button', className: 'wb-btn', onClick: () => onOpenSettings(pmResolved.botId) }, '查看 PM 设置'),
+            ),
+            h('details', { className: 'wb-error-details wb-pm-tech' },
+              h('summary', null, '查看当前对话信息'),
+              h('div', { className: 'wb-muted' }, 'PM：' + pmResolved.displayName + ' · 标识：' + pmResolved.botId + ' · 主对话：' + (pmResolved.dshSessionId || '尚未开始'))),
+          )
+        : null
+
+      return h('div', { className: 'wb-stack wb-work', 'data-page': 'messages' },
+        h('div', { className: 'wb-row' },
+          h('h4', null, t('messages.title')),
+          loading && data ? h(Spinner) : null,
+          h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: load, disabled: loading }, t('common.refresh'))),
+        h('div', { className: 'wb-muted' }, '先看当前 PM 和项目进展；每个 Bot 只有一条主对话，执行会话不会出现在这里。'),
+        failure ? h(ErrorBanner, { t, error: failure, title: '读取当前项目状态失败', onRetry: load }) : null,
+        loading && !data ? h(LoadingRow, { label: t('messages.opening') }) : null,
+        data && !pmResolved.ok
+          ? h(PmEntryNotice, {
+              notice: pmResolved, loading: busy, onRetry: load,
+              onOpenMembers: () => onNavigate && onNavigate('members'),
+            })
+          : null,
+        pmPending ? h(BotChatRecoveryNotice, {
+          notice: Object.assign({}, pmPending, { bindingId: pmPending.bindingId || pmPending.id, displayName: (pmResolved.ok && pmResolved.displayName) || '项目经理' }),
+          loading: busy, onRetry: load, onAbandon: () => abandonProvisioning(pmPending),
+        }) : null,
+        hero,
+        data ? h('section', { className: 'wb-pulse-section' },
+          h('div', { className: 'wb-pulse-intro' },
+            h('h4', null, '项目进展'),
+            h('span', { className: 'wb-muted' }, '需要你处理的、正在跑的、等待验收的和已经验收的，都在这里。')),
+          h(ProjectPulse, { pulse, onNavigate }),
+        ) : null,
+        otherEntries.length > 0 ? h('section', null,
+          h('h5', { className: 'wb-section-title' }, '其他 Bot'),
+          otherPending.map((item) => {
+            const bot = otherEntries.find((row) => row.id === item.botId)
+            return h(BotChatRecoveryNotice, {
+              key: 'pending:' + item.id, notice: Object.assign({}, item, { bindingId: item.bindingId || item.id, displayName: bot ? bot.displayName : '这个 Bot' }),
+              loading: busy, onRetry: load, onAbandon: () => abandonProvisioning(item),
+            })
+          }),
+          notice ? h(BotChatRecoveryNotice, {
+            notice, loading, onRebuild: () => rebuild(notice), onRetry: () => openChat({ id: notice.botId, displayName: notice.displayName }),
+            onAbandon: () => abandonProvisioning(notice),
+          }) : null,
+          otherEntries.map((bot) => h('div', {
+            key: bot.id, className: 'wb-list-row', 'data-message-bot': bot.id, 'data-pm': 'false',
+            'data-session-state': bot.sessionState,
+          },
+            h('div', { className: 'wb-list-main' },
+              h('span', { className: 'wb-list-title' }, bot.displayName + (bot.status === 'disabled' ? '（已停用）' : '')),
+              h('span', { className: 'wb-list-sub wb-muted' },
+                (bot.source === 'global' ? '共享模板 · 仅本项目可用' : '仅本项目可见') + ' · '
+                + (bot.sessionState === 'bound' ? '已有主对话' : bot.sessionState === 'conflict' ? '主对话绑定需要核对' : '尚未开始对话')),
+            ),
+            h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: busy || bot.status === 'disabled',
+              onClick: () => openChat(bot) }, bot.sessionState === 'unbound' ? '开始对话' : '继续对话'),
+            h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', 'data-variant': 'ghost',
+              onClick: () => onOpenSettings(bot.id) }, '设置'),
+          )),
+        ) : null,
+        h('div', { className: 'wb-row' },
+          onNavigate ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => onNavigate('channels') }, t('tabs.channels')) : null,
+          onNavigate ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => onNavigate('sessions') }, t('tabs.sessions')) : null),
+      )
+    }
+
+    /** I3 Bot 设置表单：先展示用户能理解的角色、模型、权限与共享范围；底层字段留在高级设置，保存能力不变。 */
+    function BotSettingsForm(props) {
+      const { t, bot, loading, onCancel, onSave, onImpact } = props
+      const [draft, setDraft] = React.useState(() => botSettingsDraft(bot))
+      const [error, setError] = React.useState(null)
+      React.useEffect(() => { setDraft(botSettingsDraft(bot)); setError(null) }, [bot && bot.id])
+      const setField = (key, value) => setDraft((previous) => Object.assign({}, previous, { [key]: value }))
+      const submit = () => {
+        const built = buildBotSettingsProfile(draft)
+        if (!built.ok) { setError(built.error); return }
+        setError(null)
+        onSave(bot.id, built.profile)
+      }
+      const field = (label, key, placeholder, kind) => h('label', { className: 'wb-filter' },
+        h('span', null, label),
+        kind === 'textarea'
+          ? h('textarea', { className: 'wb-textarea', value: draft[key] || '', placeholder: placeholder || '', rows: kind === 'textarea' ? 3 : undefined, onChange: (e) => setField(key, e.target.value) })
+          : h('input', { className: 'wb-input', value: draft[key] || '', placeholder: placeholder || '', onChange: (e) => setField(key, e.target.value) }),
+      )
+      const roleLabel = (Array.isArray(bot.appointments) && bot.appointments.includes('PM')) ? '项目 PM（组织团队与交付）' : '项目成员'
+      const scopeLabel = bot.projectMember === false
+        ? '模板尚未加入本项目'
+        : (bot.source === 'global' || bot.source === 'global-template')
+          ? '来自共享模板；会话和项目记忆仍只属于本项目'
+          : '仅本项目可见'
+      const riskLabel = draft.maxRisk === 'quick' ? '快速、低风险' : draft.maxRisk === 'strict' ? '严格' : '标准'
+      const toolText = String(draft.tools || '*').trim() === '*' ? '全部工具' : '仅允许指定工具（' + String(draft.tools || '') + '）'
+      const denyText = String(draft.deniedTools || '').trim() ? '；明确禁止 ' + String(draft.deniedTools).trim() : ''
+      return h('section', { className: 'wb-card', 'data-bot-settings': bot.id },
+        h('div', { className: 'wb-card-head' }, h('h3', { className: 'wb-card-title' }, 'Bot 设置 · ' + (bot.displayName || bot.id)), h('span', { className: 'wb-muted' }, bot.id)),
+        h('div', { className: 'wb-muted' }, '身份 ID 不可改；模型与角色改动在下一个安全边界生效，停用/撤权立即生效。当前配置版本 v' + String(bot.configVersion || 1)),
+        h('dl', { className: 'wb-kv wb-settings-summary' },
+          h('dt', null, '项目角色'), h('dd', null, roleLabel),
+          h('dt', null, '模型'), h('dd', null, draft.model ? [draft.provider, draft.model].filter(Boolean).join(' / ') : '使用默认模型'),
+          h('dt', null, '权限'), h('dd', null, '风险上限：' + riskLabel + ' · 工具范围：' + toolText + denyText),
+          h('dt', null, '共享范围'), h('dd', null, scopeLabel),
+        ),
+        h('div', { className: 'wb-row' },
+          h('label', { className: 'wb-filter' }, h('span', null, '显示名称'), h('input', { className: 'wb-input', value: draft.displayName, onChange: (e) => setField('displayName', e.target.value) })),
+          h('label', { className: 'wb-filter' }, h('span', null, '状态'),
+            h('select', { className: 'wb-select', value: draft.status, onChange: (e) => setField('status', e.target.value) }, h('option', { value: 'active' }, '启用'), h('option', { value: 'disabled' }, '停用'))),
+        ),
+        field('角色说明（这个 Bot 应如何工作）', 'rolePrompt', '例如：先给结论，改动前核对范围…', 'textarea'),
+        h('div', { className: 'wb-row' },
+          field('模型服务商（可留空沿用默认）', 'provider', '留空使用默认配置'),
+          field('模型名称（可留空沿用默认）', 'model', '与模型服务商成对填写'),
+        ),
+        h('details', { className: 'wb-fold', 'data-bot-advanced': 'true' },
+          h('summary', null, '高级设置 · 工具权限、任务类型与推理强度'),
+          h('div', { className: 'wb-row' }, field('推理强度', 'reasoningEffort', '可选')),
+          h('div', { className: 'wb-row' },
+            field('能力领域（domain）', 'domain', 'general'),
+            field('任务类型（taskTypes，逗号分隔）', 'taskTypes', 'implement, qa'),
+            field('最高风险（maxRisk）', 'maxRisk', 'quick / standard / strict'),
+          ),
+          h('div', { className: 'wb-row' },
+            field('允许工具（tools，逗号分隔，支持 *）', 'tools', '*'),
+            field('明确禁止工具（deniedTools，逗号分隔，优先）', 'deniedTools', 'bash, terminal_*'),
+          ),
+          h('div', { className: 'wb-muted' }, '这些是底层执行约束；上面的权限摘要会随修改更新，保存后仍写入同一份 Bot 配置。'),
+        ),
+        error ? h('div', { className: 'wb-banner', role: 'alert' }, h('span', { className: 'wb-banner-grow' }, error)) : null,
+        h('div', { className: 'wb-row' },
+          h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading, onClick: submit }, '保存设置'),
+          h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading, onClick: () => onImpact && onImpact(bot.id) }, '查看停用影响'),
+          h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', 'data-variant': 'ghost', onClick: onCancel }, t('common.cancel')),
+        ),
+      )
+    }
+
+    /** Only the owner returned by the dispatch response is shown here — never a locally predicted winner. */
+    function DispatchOutcome(props) {
+      const outcome = props && props.outcome
+      if (!outcome) return null
+      return h('div', {
+        className: 'wb-banner', role: 'status',
+        'data-dispatch-owner': outcome.botId || 'unknown', 'data-tone': outcome.tone || undefined,
+      }, h('span', { className: 'wb-banner-grow' }, outcome.text))
+    }
+
+    /**
+     * I2 统一派单表单。auto 由项目成员中确定性匹配；direct 只能提交所选成员，后端拒绝时不会换人。
+     * 用户不再填写 DSH Session ID；真实执行会话由宿主创建后回填到 Run。
+     */
+    function DispatchForm(props) {
+      const { loading, act, units = [], bots = [], workItems = [], schedulerMode = 'unified', failure, t, failedDispatches = [] } = props
+      const [unitId, setUnitId] = React.useState('')
+      const [workItemId, setWorkItemId] = React.useState('')
+      const [mode, setMode] = React.useState('auto')
+      const [targetBotId, setTargetBotId] = React.useState('')
+      const [risk, setRisk] = React.useState('standard')
+      const [outcome, setOutcome] = React.useState(null)
+      const [notice, setNotice] = React.useState(null)
+      const [attempt, setAttempt] = React.useState(null)
+      const inFlight = React.useRef(false)
+      const selectedWork = workItems.find((item) => item && item.id === workItemId)
+      const members = bots.filter((bot) => bot && (bot.projectMember !== false))
+      const visibleOutcome = outcome && outcome.workItemId === workItemId ? outcome : null
+      const failedForItem = (Array.isArray(failedDispatches) ? failedDispatches : []).find((item) => item && item.status === 'failed' && item.workItemId === workItemId) || null
+      const signature = [unitId, workItemId, mode, targetBotId, risk].join('|')
+      const previousAttemptKey = attempt && attempt.signature === signature ? attempt.requestKey : (failedForItem ? failedForItem.requestKey : null)
+      const clear = () => { setOutcome(null); setNotice(null); setAttempt(null) }
+      const submit = async () => {
+        if (loading || inFlight.current) return
+        setNotice(null)
+        if (schedulerMode !== 'unified') {
+          setNotice('当前项目仍是旧调度模式。请由项目负责人在「交付 → 目标与交付」里先启用统一调度；不会同时走两条派单路径。')
+          return
+        }
+        if (mode === 'direct' && !targetBotId) {
+          setNotice('指定成员派单必须先选择一位项目成员；不会改成自动匹配。')
+          return
+        }
+        // 同一 attempt 的双击/重定位复用 requestKey；失败后的再次显式提交才生成新 attempt 并关联旧失败。
+        const next = attempt && attempt.signature === signature && !failure
+          ? attempt
+          : Object.assign({ signature }, newDispatchAttempt({
+              deliveryUnitId: unitId, workItemId, workItem: selectedWork, mode, targetBotId, risk,
+            }, previousAttemptKey))
+        if (next !== attempt) setAttempt(next)
+        inFlight.current = true
+        try {
+          const result = await submitUnifiedDispatch(act, {
+            deliveryUnitId: unitId, workItemId, workItem: selectedWork, mode, targetBotId, risk, bots,
+            requestKey: next.requestKey, retryOf: next.retryOf,
+          })
+          if (result) { setOutcome(result); setNotice(null) }
+        } finally { inFlight.current = false }
+      }
+      const disabled = loading || !unitId || !workItemId || (mode === 'direct' && !targetBotId)
+      const failedStory = failedForItem ? errorStory({ code: failedForItem.errorCode || 'SPAWN_FAILED', message: failedForItem.errorMessage || '' }) : null
+      return h('details', { className: 'wb-fold', 'data-dispatch-advanced': 'true' },
+        h('summary', null, '手动派单（高级）'),
+        h('div', { className: 'wb-muted' }, '日常只需要在消息页告诉 PM 要做什么。这里保留手动派单，供需要指定交付单元、风险或执行成员时使用。'),
+        h('div', { className: 'wb-row' },
+          h('select', { className: 'wb-select', value: unitId, 'aria-label': '交付单元', onChange: (e) => { setUnitId(e.target.value); clear() } },
+            [{ value: '', label: '选择交付单元' }].concat(units.map((u) => ({ value: u.id, label: u.title || u.id }))).map((o) => h('option', { key: o.value, value: o.value }, o.label))),
+          h('select', { className: 'wb-select', value: workItemId, 'aria-label': '工作项', onChange: (e) => { setWorkItemId(e.target.value); clear() } },
+            [{ value: '', label: '选择工作项' }].concat(workItems.map((w) => ({ value: w.id, label: w.title || w.id }))).map((o) => h('option', { key: o.value, value: o.value }, o.label))),
+          h('button', {
+            type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled, onClick: submit,
+            'data-dispatch-attempt': attempt ? attempt.requestKey : '',
+          }, (failure || failedForItem) ? (mode === 'direct' ? '再次尝试指定派单（新尝试）' : '再次尝试派单（新尝试）') : (mode === 'direct' ? '指定派单' : '按匹配规则派单'))),
+        h('div', { className: 'wb-muted', 'data-dispatch-mode': mode },
+          '当前设置：' + (risk === 'quick' ? '快速' : risk === 'strict' ? '严格' : '标准') + '风险 · ' + (mode === 'direct' ? '指定成员' : '自动匹配') + '（以下高级选项可调整）'),
+        h('details', { className: 'wb-fold', 'data-dispatch-options': 'true' },
+          h('summary', null, '高级选项 · 指定 Bot、风险等级'),
+          h('div', { className: 'wb-row' },
+            h('select', { className: 'wb-select', value: mode, 'aria-label': '匹配方式', onChange: (e) => { setMode(e.target.value); setTargetBotId(''); clear() } },
+              h('option', { value: 'auto' }, '自动匹配'),
+              h('option', { value: 'direct' }, '指定成员')),
+            h('select', { className: 'wb-select', value: risk, 'aria-label': '风险档位', onChange: (e) => { setRisk(e.target.value); clear() } },
+              [['quick', '快速（quick）'], ['standard', '标准（standard）'], ['strict', '严格（strict）']].map(([value, label]) => h('option', { key: value, value }, label))),
+            mode === 'direct' ? h('select', { className: 'wb-select', value: targetBotId, 'aria-label': '指定执行 Bot', onChange: (e) => { setTargetBotId(e.target.value); clear() } },
+              [{ value: '', label: '选择指定成员' }].concat(members.map((b) => ({ value: b.id, label: (b.displayName || b.id) + (b.status === 'disabled' ? '（已停用）' : '') }))).map((o) => h('option', { key: o.value, value: o.value }, o.label))) : null,
+          ),
+          h('div', { className: 'wb-muted' },
+            mode === 'direct'
+              ? '只由所选项目成员执行；能力、风险或可用性不合格时会明确拒绝，不会改派。'
+              : '提交后由项目成员按能力、风险和可用性匹配；实际负责人以提交结果为准。没有合适成员时会明确拒绝，不会改成指定其他人。'),
+          h('div', { className: 'wb-muted' }, '执行会话由宿主为本次任务单独创建。标准或严格风险需要已验证的工作树；未满足条件时不会启动。'),
+        ),
+        notice ? h('div', { className: 'wb-banner', role: 'status' }, h('span', { className: 'wb-banner-grow' }, notice)) : null,
+        failedForItem && !failure ? h('div', { className: 'wb-banner', role: 'status', 'data-prev-dispatch-failed': failedForItem.requestKey || '' },
+          h('div', { className: 'wb-banner-grow wb-story' },
+            h('strong', { className: 'wb-story-title' }, '上次派单失败：' + (failedStory ? failedStory.title : '任务没有启动成功')),
+            h('span', null, '已有内容：' + (failedStory ? failedStory.keep : '失败记录已保留。')),
+            h('span', null, '下一步：' + (failedStory ? failedStory.next : '核对原因后再次尝试。') + ' 再次点击派单会记为一次新尝试，不会覆盖旧记录。'),
+          )) : null,
+        failure ? h('details', { className: 'wb-error-details', 'data-dispatch-failure': 'true', open: true },
+          h('summary', null, '本次派单没有完成 · 查看原因与技术详情'),
+          h(ErrorBanner, { t: t || ((key) => key), error: failure, title: '派单没有完成' }),
+          h('p', { className: 'wb-muted' }, '这次失败会保留为历史。核对原因后再次点击派单，会记为一次新尝试；同一次尝试的重复点击不会重复启动。'),
+        ) : null,
+        h(DispatchOutcome, { outcome: visibleOutcome }),
+      )
+    }
+
+    function ControlTab(props) {
+      const {
+        t, actions, hub, root, workspaceId, page = 'control', refreshToken, focusBotId,
+        onEnterPM, pmBusy, onPmChanged,
+      } = props
+      const [data, setData] = React.useState(null)
+      const [loading, setLoading] = React.useState(false)
+      const [failure, setFailure] = React.useState(null)
+      const [failureTitle, setFailureTitle] = React.useState('操作没有完成')
+      const [editingBotId, setEditingBotId] = React.useState(focusBotId || '')
+      const [impactNotice, setImpactNotice] = React.useState(null)
+      const [botId, setBotId] = React.useState('')
+      const [botDomain, setBotDomain] = React.useState('general')
+      const [botTaskType, setBotTaskType] = React.useState('implement')
+      const [botRisk, setBotRisk] = React.useState('standard')
+      const [botGlobal, setBotGlobal] = React.useState(false)
+      const [wtUnit, setWtUnit] = React.useState('')
+      const [wtPath, setWtPath] = React.useState('')
+      const [wtBranch, setWtBranch] = React.useState('')
+      const [wtBaseline, setWtBaseline] = React.useState('')
+      const [wtGranted, setWtGranted] = React.useState('')
+      const [unitTitle, setUnitTitle] = React.useState('')
+      const [unitGoal, setUnitGoal] = React.useState('')
+      const [advanceDraft, setAdvanceDraft] = React.useState({})
+      const [factsDraft, setFactsDraft] = React.useState({})
+      const [goalTitle, setGoalTitle] = React.useState('')
+      const [workTitle, setWorkTitle] = React.useState('')
+      const [workUnit, setWorkUnit] = React.useState('')
+      const [workType, setWorkType] = React.useState('implement')
+      const [botChatNotice, setBotChatNotice] = React.useState(null)
+      const [dispatchRecheck, setDispatchRecheck] = React.useState({})
+      const [worktreeNotice, setWorktreeNotice] = React.useState(null)
+      const [channelName, setChannelName] = React.useState('')
+      const [channelKind, setChannelKind] = React.useState('group')
+      const [activeChannel, setActiveChannel] = React.useState('')
+      const [messages, setMessages] = React.useState([])
+      const [messageText, setMessageText] = React.useState('')
+      const [replyTo, setReplyTo] = React.useState('')
+      const [reads, setReads] = React.useState([])
+      const [mentionBotId, setMentionBotId] = React.useState('')
+      const [memberBotId, setMemberBotId] = React.useState('')
+      const [scheduleName, setScheduleName] = React.useState('')
+      const [scheduleBot, setScheduleBot] = React.useState('')
+      const [scheduleChannel, setScheduleChannel] = React.useState('')
+      const [schedulePrompt, setSchedulePrompt] = React.useState('')
+      const [scheduleKind, setScheduleKind] = React.useState('once')
+      const [scheduleWhen, setScheduleWhen] = React.useState('')
+
+      const load = React.useCallback(async () => {
+        if (!root) return
+        setLoading(true); setFailure(null); setFailureTitle('读取项目状态失败')
+        try {
+          const res = await actions.loadControlRoom(root)
+          setData(res || null)
+        } catch (error) { setFailure(error); setFailureTitle('读取项目状态失败') } finally { setLoading(false) }
+      }, [root, actions])
+      React.useEffect(() => { load() }, [load, refreshToken])
+
+      const actionTitle = (action) => ({
+        dispatch: '派单没有完成',
+        'bind-worktree': '工作树没有绑定成功',
+        advance: '交付状态没有更新',
+        'appoint-pm': 'PM 任职没有更改',
+        'update-bot': 'Bot 设置没有保存',
+        'register-bot': 'Bot 没有注册成功',
+        'register-global-bot': '共享 Bot 模板没有注册成功',
+        'join-bot-from-template': 'Bot 没有加入项目',
+        'recover-orphan-workspace': '工作树占用没有释放',
+        'abandon-bot-provisioning': '预留没有释放',
+      }[action] || '操作没有完成')
+      const act = async (payload) => {
+        setLoading(true); setFailure(null); setFailureTitle(actionTitle(payload && payload.action))
+        try {
+          const result = await actions.controlAction(Object.assign({ root }, payload))
+          setFailure(null)
+          await load()
+          if (hub && root) hub.refreshSnapshot(root, true)
+          if (payload && payload.action === 'appoint-pm' && result && result.ok && typeof onPmChanged === 'function') onPmChanged()
+          return result || { ok: true }
+        } catch (error) { setFailure(error); setFailureTitle(actionTitle(payload && payload.action)) } finally { setLoading(false) }
+      }
+      const saveBotSettings = async (id, profile) => {
+        const result = await act({ action: 'update-bot', botId: id, profile })
+        if (result && result.ok) { setEditingBotId(''); setImpactNotice(null) }
+        return result
+      }
+      const checkBotImpact = async (id) => {
+        const result = await act({ action: 'bot-disable-impact', botId: id })
+        if (result && result.impact) setImpactNotice(result.impact)
+        return result
+      }
+      const draftOf = (unitId) => advanceDraft[unitId] || { axis: 'implementation', to: 'active' }
+      const setDraft = (unitId, patch) => setAdvanceDraft(Object.assign({}, advanceDraft, { [unitId]: Object.assign({}, draftOf(unitId), patch) }))
+      const applyBotChatResult = (result, bot) => {
+        if (!result || result.status === 'opened') { setBotChatNotice(null); return }
+        if (result.status === 'rebuild-required' || result.status === 'unknown' || result.status === 'provisioning') {
+          setBotChatNotice({
+            status: result.status, botId: bot.id, displayName: bot.displayName || bot.id,
+            dshSessionId: result.dshSessionId || '', bindingId: result.bindingId || '',
+            stale: result.stale === true, expiresAt: result.expiresAt || '',
+          })
+          return
+        }
+        setBotChatNotice(null)
+      }
+      const openChat = async (bot) => {
+        // 当前 PM 的“打开对话”也走统一主会话入口，不在这里另开一条路径。
+        if (Array.isArray(bot.appointments) && bot.appointments.includes('PM') && typeof onEnterPM === 'function') {
+          setBotChatNotice(null)
+          return onEnterPM()
+        }
+        setBotChatNotice(null); setLoading(true); setFailure(null); setFailureTitle('对话没有打开')
+        try {
+          const result = await actions.openBotChat({ root, workspaceId, botId: bot.id })
+          applyBotChatResult(result, bot)
+          return result
+        } catch (error) {
+          setBotChatNotice(null)
+          setFailure(error); setFailureTitle('对话没有打开')
+        } finally { setLoading(false) }
+      }
+      const rebuildChat = async (notice) => {
+        if (!notice || notice.status !== 'rebuild-required' || !notice.dshSessionId) return
+        setLoading(true); setFailure(null); setFailureTitle('对话没有打开')
+        try {
+          const result = await actions.openBotChat({
+            root, workspaceId, botId: notice.botId, rebuild: true,
+            expectedDshSessionId: notice.dshSessionId,
+          })
+          applyBotChatResult(result, { id: notice.botId, displayName: notice.displayName })
+          return result
+        } catch (error) { setFailure(error); setFailureTitle('对话没有打开') } finally { setLoading(false) }
+      }
+      const abandonChatProvisioning = async (notice) => {
+        const reservationId = notice && (notice.bindingId || notice.id)
+        if (!notice || notice.status !== 'provisioning' || notice.stale !== true || !reservationId || loading) return
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function'
+          && !window.confirm('请先确认已在 DSH 核对过：宿主没有为这次预留创建会话。\n释放后再次创建会是一个新尝试；如果宿主其实已经创建，请不要确认释放，改为联系管理员对账。')) return
+        setLoading(true); setFailure(null); setFailureTitle('释放预留没有完成'); setBotChatNotice(null)
+        try {
+          await actions.controlAction({
+            root, action: 'abandon-bot-provisioning', botId: notice.botId,
+            expectedBindingId: reservationId, confirmedNotCreated: true, reason: 'panel-owner-confirmed-host-not-created',
+          })
+          await load()
+          if (hub && root) hub.refreshSnapshot(root, true)
+        } catch (error) { setFailure(error); setFailureTitle('释放预留没有完成') } finally { setLoading(false) }
+      }
+      const requestId = React.useRef(0)
+      const historyRef = React.useRef(null)
+      React.useEffect(() => {
+        const history = historyRef.current
+        if (history) history.scrollTop = history.scrollHeight
+      }, [page, activeChannel, messages.length])
+      const loadMessages = async (channelId) => {
+        const id = ++requestId.current
+        if (!channelId) { setMessages([]); setReads([]); setReplyTo(''); return }
+        try {
+          const res = await actions.controlAction({ root, action: 'list-messages', channelId })
+          if (id !== requestId.current) return
+          setMessages(res && Array.isArray(res.messages) ? res.messages : [])
+          try {
+            await actions.controlAction({ root, action: 'mark-read', channelId, memberType: 'human', memberId: 'panel' })
+            const rd = await actions.controlAction({ root, action: 'list-reads', channelId })
+            if (id !== requestId.current) return
+            setReads(rd && Array.isArray(rd.reads) ? rd.reads : [])
+          } catch { /* 已读失败不影响消息展示 */ }
+        } catch (error) { if (id === requestId.current) setFailure(error) }
+      }
+      const switchChannel = (id) => {
+        if (id !== activeChannel) {
+          setActiveChannel(id); setMessages([]); setReads([]); setReplyTo(''); setMentionBotId(''); setMessageText('')
+        }
+        loadMessages(id)
+      }
+      React.useEffect(() => {
+        if (page === 'channels' && activeChannel) loadMessages(activeChannel)
+      }, [refreshToken, page])
+
+      const view = data && data.view
+      const summary = view && view.summary
+      const units = data && Array.isArray(data.units) ? data.units : []
+      const bots = data && Array.isArray(data.bots) ? data.bots : []
+      const goals = data && Array.isArray(data.goals) ? data.goals : []
+      const workItems = data && Array.isArray(data.workItems) ? data.workItems : []
+      const failedDispatches = data && Array.isArray(data.failedDispatches) ? data.failedDispatches : []
+      const orphanedWorkspaces = data && Array.isArray(data.orphanedWorkspaces) ? data.orphanedWorkspaces : []
+      const dispatchScopedFailure = Boolean(failure) && page === 'dispatch' && (failureTitle === '派单没有完成' || failureTitle === '读取项目状态失败')
+      const decisions = view && Array.isArray(view.decisionQueue) ? view.decisionQueue : []
+      const anomalies = view && Array.isArray(view.anomalies) ? view.anomalies : []
+      const viewGoals = view && Array.isArray(view.goals) ? view.goals : []
+      const channels = data && Array.isArray(data.channels) ? data.channels : []
+      const schedules = data && Array.isArray(data.schedules) ? data.schedules : []
+
+      const verified = units.filter((u) => (u.effectiveVerification || u.state.verification) === 'passed').length
+      return h('div', { className: 'wb-stack wb-work', key: page },
+        failure && !dispatchScopedFailure
+          ? h(ErrorBanner, {
+              t, error: failure, title: failureTitle, onRetry: load,
+              retryLabel: failureTitle === '读取项目状态失败' ? '重试' : '重新读取',
+            })
+          : null,
+        loading ? h(Spinner) : null,
+        page === 'control' && summary ? h('div', { className: 'wb-counts', 'aria-label': t('nav.summary') },
+          h(CountCard, { label: '交付单元', value: summary.total }),
+          h(CountCard, { label: '实现完成', value: summary.implementationComplete }),
+          h(CountCard, { label: '验收通过', value: verified }),
+          h(CountCard, { label: '已合入', value: summary.merged }),
+          h(CountCard, { label: '已发布', value: summary.released })) : null,
+        page === 'control' && data && data.metrics ? h('details', { className: 'wb-fold' },
+          h('summary', null, t('nav.metrics')),
+          h('div', { className: 'wb-muted' },
+            '每验收交付 token ' + (data.metrics.tokens_per_accepted_delivery === null || data.metrics.tokens_per_accepted_delivery === undefined ? '-' : Math.round(data.metrics.tokens_per_accepted_delivery))
+            + ' · 每合入 token ' + (data.metrics.tokens_per_merged_delivery === null || data.metrics.tokens_per_merged_delivery === undefined ? '-' : Math.round(data.metrics.tokens_per_merged_delivery))
+            + ' · 缓存复用率 ' + (data.metrics.context_reuse_rate === null || data.metrics.context_reuse_rate === undefined ? '-' : Math.round(data.metrics.context_reuse_rate * 100) + '%')
+            + ' · 人工介入 ' + data.metrics.human_intervention_count)) : null,
+
+        // 产品目标（ProjectGoal）：新建 + 进度
+        page === 'control' && h('section', null,
+          h('h4', null, '产品目标（' + goals.length + '）'),
+          viewGoals.map((g) => h('div', { key: g.id, className: 'wb-list-row' },
+            h('span', null, g.title),
+            h('span', { className: 'wb-muted' }, '实现 ' + g.implemented + '/' + g.total + ' · 验收 ' + g.verified + ' · 合入 ' + g.merged + ' · 发布 ' + g.released))),
+          h('details', { className: 'wb-fold' }, h('summary', null, '新建目标'), h('div', { className: 'wb-row' },
+            h('input', { className: 'wb-input', value: goalTitle, placeholder: '产品目标标题', onChange: (e) => setGoalTitle(e.target.value) }),
+            h('button', {
+              type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading || !goalTitle.trim(),
+              onClick: async () => { await act({ action: 'create-goal', title: goalTitle.trim() }); setGoalTitle('') },
+            }, '新建目标')))),
+
+        // I3 Bot 管理：先展示名称、角色与共享范围；技术能力与 ID 放入可展开详情。
+        page === 'team' && h('section', null,
+          h('h4', null, '我的 Bot（' + bots.length + '）'),
+          (Array.isArray(data && data.pendingBotProvisioning) ? data.pendingBotProvisioning : []).map((item) => {
+            const bot = bots.find((b) => b.id === item.botId)
+            return h(BotChatRecoveryNotice, {
+              key: 'pending:' + item.id, notice: Object.assign({}, item, { bindingId: item.bindingId || item.id, displayName: bot ? (bot.displayName || bot.id) : '这个 Bot' }),
+              loading, onRetry: load, onAbandon: () => abandonChatProvisioning(item),
+            })
+          }),
+          botChatNotice && !(botChatNotice.status === 'provisioning' && Array.isArray(data && data.pendingBotProvisioning)
+            && data.pendingBotProvisioning.some((p) => p.id === botChatNotice.bindingId)) ? h(BotChatRecoveryNotice, {
+            notice: botChatNotice, loading,
+            onRebuild: () => rebuildChat(botChatNotice),
+            onRetry: () => openChat({ id: botChatNotice.botId, displayName: botChatNotice.displayName }),
+            onAbandon: () => abandonChatProvisioning(botChatNotice),
+          }) : null,
+          impactNotice ? h('div', { className: 'wb-banner', role: 'status', 'data-bot-impact': impactNotice.botId },
+            h('div', { className: 'wb-banner-grow wb-story' },
+              h('strong', null, '停用影响'),
+              h('span', null, (impactNotice.pmAppointment ? '这位 Bot 正在担任项目 PM。' : '')
+                + '活动任务 ' + impactNotice.activeAssignments + ' 项；活动日程 ' + impactNotice.activeSchedules + ' 项；加入频道 ' + impactNotice.channelCount + ' 个；待投递消息 ' + impactNotice.pendingDeliveries + ' 条。'),
+              h('span', null, impactNotice.blocked ? '下一步：先完成交接、移出频道或等活动任务收工，再停用。当前配置未改变。' : '当前没有阻断，可以停用。'))) : null,
+          editingBotId && bots.find((bot) => bot.id === editingBotId) ? h(BotSettingsForm, {
+            t, bot: bots.find((bot) => bot.id === editingBotId), loading,
+            onCancel: () => setEditingBotId(''),
+            onSave: saveBotSettings,
+            onImpact: checkBotImpact,
+          }) : null,
+          bots.length === 0 ? h('div', { className: 'wb-muted' }, '还没有 Bot 成员。可以创建一个项目成员，或从模板加入。') : null,
+          bots.map((b) => {
+            const isPmMember = Array.isArray(b.appointments) && b.appointments.includes('PM')
+            const shared = b.projectMember === false ? '模板（尚未加入本项目）' : (b.source === 'global' || b.source === 'global-template') ? '来自共享模板 · 仅供本项目使用' : '仅本项目可见'
+            return h('div', { key: b.id, className: 'wb-list-row', 'data-bot-id': b.id },
+              h('div', { className: 'wb-list-main' },
+                h('span', { className: 'wb-list-title' }, (b.displayName || b.id) + (b.status === 'disabled' ? '（已停用）' : '')),
+                h('span', { className: 'wb-list-sub wb-muted' }, (isPmMember ? '当前项目 PM' : '项目成员') + ' · ' + shared + ' · 配置版本 v' + String(b.configVersion || 1)),
+                h('details', { className: 'wb-error-details' },
+                  h('summary', null, '查看技术信息'),
+                  h('div', { className: 'wb-muted wb-mono' }, b.id + ((b.capabilities || []).length ? ' · ' + (b.capabilities || []).map((c) => c.domain + ':' + (c.taskTypes || []).join('/')).join(' · ') : '')))),
+              b.projectMember === false
+                ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading,
+                    title: '把这份 Bot 资料加入当前项目；不会自动授予 PM',
+                    onClick: async () => { await act({ action: 'join-bot-from-template', botId: b.id }) } }, '加入项目')
+                : h(Fragment, null,
+                    h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading,
+                      onClick: () => { setImpactNotice(null); setEditingBotId(b.id) } }, '设置'),
+                    h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading || !workspaceId,
+                      title: workspaceId ? '打开这个 Bot 的主对话；从未绑定时才创建' : '缺少 workspaceId，无法建会话',
+                      onClick: () => openChat(b) }, isPmMember ? '和项目 PM 对话' : '打开对话')))
+          }),
+          h('details', { className: 'wb-fold' }, h('summary', null, '创建 Bot（高级）'),
+          h('div', { className: 'wb-row' },
+            h('input', { className: 'wb-input', value: botId, placeholder: 'Bot ID', onChange: (e) => setBotId(e.target.value) }),
+            h('input', { className: 'wb-input', value: botDomain, placeholder: '领域 domain', onChange: (e) => setBotDomain(e.target.value) }),
+            h('input', { className: 'wb-input', value: botTaskType, placeholder: '任务类型 taskType', onChange: (e) => setBotTaskType(e.target.value) }),
+            h('select', { className: 'wb-select', value: botRisk, onChange: (e) => setBotRisk(e.target.value) },
+              ['quick', 'standard', 'strict'].map((r) => h('option', { key: r, value: r }, r))),
+            h('label', { className: 'wb-filter' },
+              h('input', { type: 'checkbox', checked: botGlobal, onChange: (e) => setBotGlobal(e.target.checked) }),
+              h('span', null, '同时写入 profile 全局模板')),
+            h('button', {
+              type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading || !botId.trim(),
+              onClick: async () => {
+                const profile = {
+                  id: botId.trim(),
+                  displayName: botId.trim(),
+                  capabilities: [{ domain: botDomain.trim() || 'general', taskTypes: [botTaskType.trim() || 'implement'], tools: ['*'], maxRisk: botRisk }],
+                }
+                const result = await act({ action: botGlobal ? 'register-global-bot' : 'register-bot', profile })
+                if (result && result.ok) { setEditingBotId(botId.trim()); setBotId('') }
+              },
+            }, '注册 Bot')))),
+          h('div', { className: 'wb-row' },
+            h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => props.onNavigate && props.onNavigate('botmemory') }, '长期记忆'),
+            h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => props.onNavigate && props.onNavigate('schedule') }, '定时任务')),
+
+        // I3 项目成员与 PM 任职：更换 PM Bot 是独立操作，不通过改显示名或换会话完成。
+        page === 'members' && data && h('section', null, (() => {
+          const activePm = (data.appointments || []).find((a) => a.role === 'PM' && a.status === 'active')
+          const activePmBot = activePm && bots.find((b) => b.id === activePm.botId)
+          return h(Fragment, null,
+            h('h4', null, '项目成员与 PM 任职'),
+            h('div', { className: 'wb-muted' }, '在任 PM：' + (activePmBot ? activePmBot.displayName : activePm ? activePm.botId : '尚未任命')),
+            h('div', { className: 'wb-muted' }, '更换 PM 只变更项目任职与授权；原 Bot 保留自己的历史与私人记忆，新 PM 只接获授权的项目资料。新 PM 需要先有自己的主对话，才能被任命。'),
+            bots.filter((b) => b.projectMember !== false).map((b) => {
+              const isPm = (b.appointments || []).includes('PM')
+              return h('div', { key: 'member-' + b.id, className: 'wb-list-row', 'data-member-bot': b.id },
+                h('div', { className: 'wb-list-main' },
+                  h('span', { className: 'wb-list-title' }, b.displayName || b.id),
+                  h('span', { className: 'wb-list-sub wb-muted' }, (isPm ? '当前 PM' : '项目成员') + (b.status === 'disabled' ? ' · 已停用' : ''))),
+                isPm ? h('span', { className: 'wb-muted' }, '在任') : h('button', {
+                  type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading || b.status === 'disabled',
+                  onClick: async () => { await act({ action: 'appoint-pm', botId: b.id }) },
+                }, '任命为 PM'))
+            })
+          )
+        })()),
+
+        // 交付单元：列表 + 新建 + 四轴推进
+        page === 'control' && h('section', null,
+          h('h4', null, '交付单元（' + units.length + '）'),
+          h('details', { className: 'wb-fold' }, h('summary', null, '新建交付单元'),
+          h('div', { className: 'wb-row' },
+            h('input', { className: 'wb-input', value: unitTitle, placeholder: '交付单元标题', onChange: (e) => setUnitTitle(e.target.value) }),
+            h('select', { className: 'wb-select', value: unitGoal, onChange: (e) => setUnitGoal(e.target.value) },
+              [{ value: '', label: '关联目标（可选）' }].concat(goals.map((g) => ({ value: g.id, label: g.title }))).map((o) => h('option', { key: o.value, value: o.value }, o.label))),
+            h('button', {
+              type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading || !unitTitle.trim(),
+              onClick: async () => { await act({ action: 'create-unit', title: unitTitle.trim(), goalId: unitGoal || undefined }); setUnitTitle('') },
+            }, '新建交付单元'))),
+          units.map((u) => {
+            const d = draftOf(u.id)
+            const targets = CONTROL_AXIS_VALUES[d.axis] || []
+            return h('details', { key: u.id, className: 'wb-unit' },
+              h('summary', null, h('span', { className: 'wb-unit-line' },
+                h('strong', { title: u.title || u.id }, u.title || u.id), unitStatus(u, t))),
+              h('div', { className: 'wb-muted' },
+                '实现：' + ({ pending: '待开始', active: '进行中', complete: '已完成', blocked: '受阻' }[u.state.implementation] || u.state.implementation)
+                + ' · 验收：' + ({ pending: '待验收', passed: '已通过', rejected: '未通过', stale: '证据已失效' }[u.effectiveVerification || u.state.verification] || (u.effectiveVerification || u.state.verification))
+                + ' · 合入：' + ({ not_started: '未开始', pr_open: '待合入', merged: '已合入', conflict: '有冲突' }[u.state.integration] || u.state.integration)
+                + ' · 发布：' + ({ not_released: '未发布', deployed: '已部署', release_verified: '已验证', rolled_back: '已回滚' }[u.state.release] || u.state.release)),
+              h('div', { className: 'wb-muted wb-mono' }, u.id),
+              u.worktree ? h('div', { className: 'wb-muted' },
+                u.worktree.verified
+                  ? '工作树已通过核验。'
+                  : '工作树尚未通过核验，不能作为已核验的执行位置；已有记录保留。请检查路径、分支与授权范围后重新绑定。',
+                h('details', { className: 'wb-error-details' },
+                  h('summary', null, '查看工作树详情'),
+                  h('span', null, '路径：' + (u.worktree.absolutePath || '—') + ' · 分支：' + (u.worktree.branch || '—') + ' · 提交：' + String(u.worktree.commitSha || u.worktree.headSha || '—').slice(0, 10)
+                    + (u.worktree.unresolved ? ' · 未解决：' + (Array.isArray(u.worktree.reasons) ? u.worktree.reasons.join('、') : (u.worktree.reason || '需要重新核验')) : '')))) : null,
+              h('details', { className: 'wb-fold', 'data-unit-advanced': u.id },
+                h('summary', null, '高级详情 · 手工调整交付状态'),
+                h('div', { className: 'wb-row' },
+                  h('select', { className: 'wb-select', value: d.axis, onChange: (e) => setDraft(u.id, { axis: e.target.value, to: (CONTROL_AXIS_VALUES[e.target.value] || [])[0] }) },
+                    [['implementation', '实现进度'], ['verification', '独立验收'], ['integration', '合入'], ['release', '发布']].map(([axis, label]) => h('option', { key: axis, value: axis }, label))),
+                  h('select', { className: 'wb-select', value: d.to, onChange: (e) => setDraft(u.id, { to: e.target.value }) },
+                    targets.map((v) => h('option', { key: v, value: v }, v))),
+                  h('input', {
+                    className: 'wb-input',
+                    value: factsDraft[u.id] !== undefined ? factsDraft[u.id] : JSON.stringify(u.facts || {}),
+                    placeholder: '晋级事实 JSON（如 {"currentSha":"...","evidence":[...]}）',
+                    onChange: (e) => setFactsDraft(Object.assign({}, factsDraft, { [u.id]: e.target.value })),
+                  }),
+                  h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading,
+                    onClick: async () => {
+                      let facts = {}
+                      const raw = factsDraft[u.id] !== undefined ? factsDraft[u.id] : JSON.stringify(u.facts || {})
+                      try { facts = raw.trim() ? JSON.parse(raw) : {} } catch (err) { setFailure(err); setFailureTitle('晋级事实不是有效的 JSON'); return }
+                      await act({ action: 'advance', unitId: u.id, axis: d.axis, to: d.to, facts })
+                    } }, '推进'))
+              )
+            )
+          })),
+
+        // Worktree 绑定：属于高级详情；未通过核验时说明原因和下一步，不显示成“已绑定成功”。
+        page === 'dispatch' && h('details', { className: 'wb-fold' },
+          h('summary', null, '高级详情 · 工作树绑定'),
+          h('div', { className: 'wb-muted' }, '给交付单元指定受控工作树。路径、分支与授权范围会由系统核验；未通过时不会当作可用工作树。'),
+          h('div', { className: 'wb-row' },
+            h('select', { className: 'wb-select', value: wtUnit, onChange: (e) => setWtUnit(e.target.value) },
+              [{ value: '', label: '选择交付单元' }].concat(units.map((u) => ({ value: u.id, label: u.title || u.id }))).map((o) => h('option', { key: o.value, value: o.value }, o.label))),
+            h('input', { className: 'wb-input', value: wtPath, placeholder: '工作树绝对路径', onChange: (e) => setWtPath(e.target.value) }),
+            h('input', { className: 'wb-input', value: wtBranch, placeholder: '分支（可选）', onChange: (e) => setWtBranch(e.target.value) }),
+            h('input', { className: 'wb-input', value: wtBaseline, placeholder: '起始提交 SHA（可选）', onChange: (e) => setWtBaseline(e.target.value) }),
+            h('input', { className: 'wb-input', value: wtGranted, placeholder: '授权路径，逗号分隔（如 src/pay/**）', onChange: (e) => setWtGranted(e.target.value) }),
+            h('button', {
+              type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading || !wtUnit || !wtPath.trim(),
+              onClick: async () => {
+                setWorktreeNotice(null)
+                const result = await act({ action: 'bind-worktree', unitId: wtUnit, absolutePath: wtPath.trim(),
+                  branch: wtBranch.trim() || undefined, baselineSha: wtBaseline.trim() || undefined,
+                  grantedPaths: wtGranted.split(',').map((s) => s.trim()).filter(Boolean) })
+                if (result && result.binding) {
+                  const reason = result.binding.reason || (Array.isArray(result.binding.reasons) ? result.binding.reasons.join('、') : '')
+                  setWorktreeNotice(result.binding.verified
+                    ? { tone: 'ok', text: '工作树已通过核验并绑定。' }
+                    : { tone: 'warn', text: '工作树还没有通过核验：' + (reason || '路径、分支或授权范围不符合要求') + '。已有记录保留；请修正后重新绑定，或换一个已核验的工作树。' })
+                }
+                if (result) setWtPath('')
+              },
+            }, '核验并绑定工作树')),
+          worktreeNotice ? h('div', { className: 'wb-banner', role: 'status', 'data-tone': worktreeNotice.tone === 'ok' ? undefined : 'warn' },
+            h('span', { className: 'wb-banner-grow' }, worktreeNotice.text)) : null),
+
+        // 工作项（WorkItem）：新建 + 列表
+        page === 'dispatch' && h('section', null,
+          h('h4', null, '工作项（' + workItems.length + '）'),
+          workItems.length === 0 ? h('div', { className: 'wb-muted' }, '暂无工作项') : null,
+          workItems.map((w) => {
+            const abnormal = (Array.isArray(data.abnormalDispatches) ? data.abnormalDispatches : []).filter((item) => item && item.workItemId === w.id)
+            const detail = data.workItemDetails && data.workItemDetails[w.id] ? data.workItemDetails[w.id] : null
+            return h('div', { key: w.id, className: 'wb-work-item', 'data-work-item': w.id },
+              h('div', { className: 'wb-list-row' },
+                h('span', null, (w.title || w.id) + ' · ' + (w.type || 'implement') + ' · ' + (w.status || 'pending')),
+                h('span', { className: 'wb-muted' }, '单元 ' + (w.deliveryUnitId || '-'))),
+              detail ? h('details', { className: 'wb-fold', 'data-work-detail': w.id },
+                h('summary', null, '预期 / 实际 / 证据 / 下一步'),
+                detail.error ? h('div', { role: 'alert' }, String(detail.error)) : null,
+                h('div', { 'data-detail-section': 'expected' }, h('strong', null, '预期：'), String(detail.expected && detail.expected.title || w.title || w.id) + ' · ' + String(detail.expected && detail.expected.type || w.type || 'implement') + (detail.expected && detail.expected.acceptanceCriteria && detail.expected.acceptanceCriteria.length ? ' · 验收标准 ' + detail.expected.acceptanceCriteria.map((c) => typeof c === 'string' ? c : (c.id || c.title || c.text || JSON.stringify(c))).join('；') : ' · 验收标准未记录') + (detail.expected && detail.expected.criteriaRevision !== null && detail.expected.criteriaRevision !== undefined ? ' · 标准版本 ' + String(detail.expected.criteriaRevision) : ' · 标准版本未知')),
+                h('div', { 'data-detail-section': 'actual' }, h('strong', null, '实际：'), '工作项 ' + String(detail.actual && detail.actual.workItemStatus || 'unknown') + ' · 验收 ' + String(detail.actual && detail.actual.verification || 'unknown') + ' · 合入 ' + String(detail.actual && detail.actual.integration || 'unknown') + ' · 发布 ' + String(detail.actual && detail.actual.release || 'unknown') + (detail.actual && detail.actual.runs && detail.actual.runs.length ? ' · 最近 Run ' + detail.actual.runs.map((r) => String(r.id || '?') + ' / ' + String(r.botId || '?') + ' / ' + String(r.status || 'unknown')).join('；') : ' · 尚无有记录的 Run')),
+                h('div', { 'data-detail-section': 'evidence' }, h('strong', null, '证据：'), detail.evidence && detail.evidence.length ? detail.evidence.map((e) => String(e.kind || '?') + ' ' + String(e.id || '') + ' [' + String(e.source || 'unknown') + '/' + String(e.validity || 'unknown') + '] ' + String(e.summary || '')).join('；') : '暂无可列证据（缺证据不等于通过）'),
+                h('div', { 'data-detail-section': 'next' }, h('strong', null, '下一步：'), String(detail.next || '未知状态先核对原文与外部事实。'))) : null,
+              abnormal.map((item) => {
+                const checked = dispatchRecheck[item.requestKey]
+                const probe = checked && checked.probe
+                const story = abnormalDispatchStory(item)
+                const bot = bots.find((b) => b.id === (item.chosenBotId || item.targetBotId))
+                const probeText = probe
+                  ? probe.live === true ? '宿主有正在运行的会话'
+                    : probe.live === false ? '宿主当前未发现正在运行的会话'
+                      : '暂时无法判断宿主是否已启动'
+                  : ''
+                const probeAdvice = probe
+                  ? probe.live === true
+                    ? '如果确认这是本次任务的会话，请点「确认已启动，恢复关联」；不要释放占用。'
+                    : probe.live === false
+                      ? '这还不能证明任务从未启动。请核对关联会话和宿主记录后再选择；无法确认时保留占用，不要重派。'
+                      : '仍无法判断。请保留占用，核对原始会话和宿主记录后再处置。'
+                  : ''
+                const canConfirmNotStarted = item.status === 'unknown'
+                const canConfirmStarted = Boolean(item.session && item.session.dshSessionId)
+                return h('details', { key: item.requestKey, className: 'wb-fold', 'data-abnormal-dispatch': item.requestKey, open: true },
+                  h('summary', null, '异常任务 · ' + story.title + ' · ' + (bot ? bot.displayName : (item.chosenBotId || item.targetBotId || '尚未确认负责人'))),
+                  h('div', { className: 'wb-story wb-recovery' },
+                    h('span', null, '发生了什么：' + story.what),
+                    h('span', null, '已有内容：' + story.keep),
+                    h('span', null, '下一步：' + story.next),
+                    h('span', { className: 'wb-muted' }, item.session ? '可能关联的会话：' + item.session.name + '（' + statusLabel(item.session.status, t) + '）' : '尚未找到关联会话。'),
+                  ),
+                  checked ? h('div', { className: 'wb-banner', role: 'status', 'data-dispatch-recheck': item.requestKey },
+                    h('div', { className: 'wb-banner-grow wb-story' },
+                      h('span', null, '最近核对：' + probeText + '。'),
+                      h('span', null, '下一步：' + probeAdvice),
+                    )) : null,
+                  h('div', { className: 'wb-row' },
+                    h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading,
+                      onClick: async () => { const r = await act({ action: 'recheck-dispatch', requestKey: item.requestKey }); if (r && r.probe) setDispatchRecheck((prev) => Object.assign({}, prev, { [item.requestKey]: r })) } }, '重新核对宿主'),
+                    canConfirmNotStarted ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading,
+                      onClick: async () => { if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm('确认该任务从未启动？将释放工作项占用并结束预建会话；确认前请先核对宿主记录。')) return; await act({ action: 'resolve-dispatch', requestKey: item.requestKey, decision: 'not_started' }) } }, '确认未启动，释放占用') : null,
+                    canConfirmStarted ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading,
+                      onClick: async () => { if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm('确认宿主已经启动？将恢复该派单与会话、执行记录的关联，不会重新启动任务。')) return; await act({ action: 'resolve-dispatch', requestKey: item.requestKey, decision: 'started' }) } }, '确认已启动，恢复关联') : null),
+                  h('details', { className: 'wb-error-details' },
+                    h('summary', null, '查看技术详情'),
+                    h('pre', { className: 'wb-event-raw' }, [
+                      '请求键：' + String(item.requestKey || '—') + ' · 状态：' + String(item.status || '—') + ' · 错误码：' + String(item.errorCode || '—'),
+                      '占用原因：' + String(item.occupancyReason || item.errorMessage || '—'),
+                      '负责人标识：' + String(item.chosenBotId || item.targetBotId || '—'),
+                      item.session ? '关联会话：' + String(item.session.name || '—') + ' · ' + String(item.session.status || '—') + ' · DSH ' + String(item.session.dshSessionId || '—') : '关联会话：未找到',
+                      checked && checked.probe ? '最近核对：' + String(checked.probe.state || '—') + (checked.probe.note ? ' · ' + checked.probe.note : '') + (checked.probe.reason ? ' · ' + checked.probe.reason : '') : '',
+                      checked && checked.at ? '核对时间：' + String(checked.at) : '',
+                    ].filter(Boolean).join('\n'))))
+              }))
+          }),
+          h('details', { className: 'wb-fold' }, h('summary', null, '新建工作项'),
+          h('div', { className: 'wb-row' },
+            h('select', { className: 'wb-select', value: workUnit, onChange: (e) => setWorkUnit(e.target.value) },
+              [{ value: '', label: '选择交付单元' }].concat(units.map((u) => ({ value: u.id, label: u.title || u.id }))).map((o) => h('option', { key: o.value, value: o.value }, o.label))),
+            h('input', { className: 'wb-input', value: workTitle, placeholder: '工作项标题', onChange: (e) => setWorkTitle(e.target.value) }),
+            h('select', { className: 'wb-select', value: workType, onChange: (e) => setWorkType(e.target.value) },
+              ['implement', 'research', 'design', 'qa', 'security', 'performance', 'review', 'release', 'docs'].map((x) => h('option', { key: x, value: x }, x))),
+            h('button', {
+              type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading || !workUnit || !workTitle.trim(),
+              onClick: async () => { await act({ action: 'create-work-item', deliveryUnitId: workUnit, title: workTitle.trim(), type: workType }); setWorkTitle('') },
+            }, '新建工作项')))),
+
+        // 派单（dispatch）：I2 统一入口；自动/指定都由服务端决定并回传真实负责人。
+        page === 'dispatch' && data && h('div', { className: 'wb-row', 'data-scheduler-mode': data.scheduler ? data.scheduler.mode : 'unified' },
+          h('span', { className: 'wb-muted' }, '项目调度：' + (data.scheduler && data.scheduler.mode === 'legacy' ? 'legacy（旧路径，只读迁移前状态）' : 'unified（统一派单，唯一可写路径）')),
+          data.scheduler && data.scheduler.mode === 'legacy'
+            ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading,
+                onClick: async () => { const result = await act({ action: 'scheduler-mode', mode: 'unified', expectedMode: 'legacy' }); if (result && result.changed) setFailure(null) } }, '启用统一调度')
+            : null),
+        page === 'dispatch' && data && h('div', { className: 'wb-row', 'data-work-policy': data.workPolicy && data.workPolicy.parallelSameBot ? 'parallel' : 'single' },
+          h('span', { className: 'wb-muted' }, '同一 Bot 多方向并行：' + (data.workPolicy && data.workPolicy.parallelSameBot ? '已启用（由 PM 决定；不同工作项可并行，同一工作项仍唯一负责人、同单位不得自建自验）' : '未启用（每个 Bot 在本项目同时只接一个方向）')),
+          h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading || !data.scheduler || data.scheduler.mode !== 'unified',
+            onClick: async () => { await act({ action: 'set-work-policy', parallelSameBot: !(data.workPolicy && data.workPolicy.parallelSameBot), reason: 'PM 在面板显式设置' }) },
+          }, data.workPolicy && data.workPolicy.parallelSameBot ? '关闭多方向并行' : '启用多方向并行')),
+        page === 'dispatch' && orphanedWorkspaces.length > 0 ? h('section', { 'data-orphan-workspaces': String(orphanedWorkspaces.length) },
+          h('h4', null, '需要你确认的工作树占用（' + orphanedWorkspaces.length + '）'),
+          orphanedWorkspaces.map((ws) => {
+            const known = String(ws.orphanReason || '')
+            const why = known.includes('HOST_RESTART') ? 'DSH 重启后，系统无法确认原来的执行进程是否已经停止'
+              : known.includes('HEARTBEAT') ? '任务心跳超时，但系统无法确认旧执行进程是否已经停止'
+                : known.includes('SUPERSEDED') ? '执行会话失联，但系统无法确认旧执行进程是否已经停止'
+                  : '旧执行没有提供可靠的“已停止”回执'
+            return h('div', { key: ws.id, className: 'wb-recovery', 'data-orphan-workspace': ws.id },
+              h('strong', null, '这份工作树仍处于保护状态'),
+              h('span', null, '发生了什么：' + why + '。为避免新旧执行同时写入，系统保留了工作树锁，没有自动交给下一个任务。'),
+              h('span', null, '已有内容：工作树、提交和未提交改动都保留着；系统没有暂存、提交、清理或重置它们。'),
+              h('span', null, '下一步：先到宿主/进程侧确认旧执行已经全部停止；确认后再释放占用。如果不确定，请不要释放。释放只是解除写锁，不会删除工作树。'),
+              h('div', { className: 'wb-row' },
+                h('button', {
+                  type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading,
+                  'data-recover-orphan': ws.id,
+                  onClick: async () => {
+                    if (typeof window !== 'undefined' && typeof window.confirm === 'function'
+                      && !window.confirm('请再次确认：你已经核对并确保旧执行进程/会话已全部停止。\n工作树：' + String(ws.path || '—') + '\n原占用：' + String(ws.owner || '—') + ' / 第 ' + String(ws.epoch === null || ws.epoch === undefined ? '—' : ws.epoch) + ' 代\n\n释放只会解除占用，不会删除或清理工作树中的任何文件。')) return
+                    await act({
+                      action: 'recover-orphan-workspace', workspaceId: ws.id, confirmed: true,
+                      note: '面板操作者确认：已核对旧执行进程/会话已全部停止',
+                    })
+                  },
+                }, '我已确认旧执行已停止并释放'),
+              ),
+              h('details', { className: 'wb-error-details' },
+                h('summary', null, '查看工作树技术详情'),
+                h('span', null, '路径：' + String(ws.path || '—') + ' · 分支：' + String(ws.branch || '—') + ' · 占用者：' + String(ws.owner || '—') + ' · 代次：' + String(ws.epoch) + ' · 原因：' + String(ws.orphanReason || '—'))),
+            )
+          })) : null,
+        page === 'dispatch' && failedDispatches.length > 0 ? h('section', { 'data-failed-dispatches': String(failedDispatches.length) },
+          h('h4', null, '未成功的派单（' + failedDispatches.length + '）'),
+          h('div', { className: 'wb-muted' }, '这些是已落库的失败记录，刷新后仍保留。核对原因后再次派单会记为一次新尝试，旧失败不会覆盖或自动重试。'),
+          failedDispatches.map((item, index) => {
+            const story = errorStory({ code: item.errorCode || 'SPAWN_FAILED', message: item.errorMessage || '' })
+            return h('details', { key: item.requestKey || item.id, className: 'wb-fold', 'data-failed-dispatch': item.requestKey || item.id, open: index === 0 },
+              h('summary', null, '失败记录 · ' + (item.workItemTitle || '项目任务') + ' · ' + story.title),
+              h('div', { className: 'wb-story wb-recovery' },
+                h('span', null, '发生了什么：' + story.what),
+                h('span', null, '已有内容：' + story.keep),
+                h('span', null, '下一步：' + story.next + ' 可在上方“手动派单（高级）”再次尝试；将创建新尝试，不会覆盖这条失败记录。'),
+                item.retryOf ? h('span', { className: 'wb-muted' }, '这是此前失败尝试 ' + String(item.retryOf).slice(-18) + ' 的新尝试。') : null,
+              ),
+              h('details', { className: 'wb-error-details' },
+                h('summary', null, '查看技术详情'),
+                h('pre', { className: 'wb-event-raw' }, [
+                  '请求键：' + String(item.requestKey || '—'), item.retryOf ? '重试自：' + String(item.retryOf) : '',
+                  '错误码：' + String(item.errorCode || '—'), '状态：' + String(item.status || '—'),
+                  item.chosenBotId ? '尝试负责人：' + String(item.chosenBotId) : '',
+                  '时间：' + String(item.updatedAt || item.createdAt || '—'), '原始信息：' + String(item.errorMessage || '—'),
+                ].filter(Boolean).join('\n'))),
+            )
+          })) : null,
+        page === 'dispatch' && h(DispatchForm, {
+          t, actions, hub, root, loading, setFailure, act, units, bots, workItems,
+          failure: dispatchScopedFailure ? failure : null, failedDispatches,
+          schedulerMode: data && data.scheduler ? data.scheduler.mode : 'unified',
+        }),
+
+        // 频道 / 群聊（ADR-0010）
+        page === 'channels' && h('section', { className: 'wb-chat' },
+          h('aside', { className: 'wb-directory' },
+          h('h4', null, '频道（' + channels.length + '）'),
+          h('details', { className: 'wb-fold' }, h('summary', null, '新建频道'),
+          h('div', { className: 'wb-row' },
+            h('input', { className: 'wb-input', value: channelName, placeholder: '频道名', onChange: (e) => setChannelName(e.target.value) }),
+            h('select', { className: 'wb-select', value: channelKind, onChange: (e) => setChannelKind(e.target.value) },
+              ['group', 'direct', 'topic'].map((k) => h('option', { key: k, value: k }, k))),
+            h('button', {
+              type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading || !channelName.trim(),
+              onClick: async () => {
+                const result = await act({ action: 'create-channel', name: channelName.trim(), kind: channelKind })
+                if (result) { setChannelName(''); if (result.channel) switchChannel(result.channel.id) }
+              },
+            }, '新建频道'))),
+          channels.length === 0 ? h('div', { className: 'wb-muted' }, '还没有频道。') : null,
+          channels.map((c) => h('div', { key: c.id, className: 'wb-list-row' },
+            h('button', {
+              type: 'button', className: 'wb-btn', 'data-size': 'sm', 'data-active': activeChannel === c.id ? 'true' : 'false',
+              disabled: loading, onClick: () => switchChannel(c.id),
+            }, h('span', null, c.name), h('span', { className: 'wb-muted' }, (c.memberCount || 0) + ' 人'))))),
+          h('div', { className: 'wb-conversation' },
+          h('h4', null, activeChannel ? (channels.find((c) => c.id === activeChannel) || {}).name : '选择频道'),
+          activeChannel ? h('div', { className: 'wb-row' },
+            h('select', { className: 'wb-select', value: memberBotId, onChange: (e) => setMemberBotId(e.target.value) },
+              [{ value: '', label: '选择 Bot 加入频道' }].concat(bots.map((b) => ({ value: b.id, label: b.displayName || b.id }))).map((o) => h('option', { key: o.value, value: o.value }, o.label))),
+            h('button', {
+              type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading || !memberBotId,
+              onClick: async () => { await act({ action: 'add-channel-member', channelId: activeChannel, memberType: 'bot', memberId: memberBotId }); setMemberBotId('') },
+            }, '加入频道')) : null,
+          activeChannel ? h('div', { className: 'wb-stack' },
+            h('div', { className: 'wb-history', ref: historyRef },
+            messages.length === 0 ? h('div', { className: 'wb-muted' }, '暂无消息') : null,
+            messages.map((m) => h('div', { key: m.id, className: 'wb-list-row wb-message' },
+              h('div', null, h('strong', null, m.senderId), h('span', { className: 'wb-muted' }, '  ' + formatFullTime(m.createdAt, props.lang)),
+                m.replyTo ? h('div', { className: 'wb-quote' }, truncate((messages.find((row) => row.id === m.replyTo) || {}).content || m.replyTo, 80)) : null,
+                h('div', { className: 'wb-message-body' }, m.content)),
+              h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => setReplyTo(m.replyTo || m.id) }, '回复'))),
+            reads.length > 0 ? h('div', { className: 'wb-muted' }, '已读：' + reads.map((r) => r.memberId + ' @ ' + String(r.lastReadAt || '').slice(11, 19)).join(' · ')) : null),
+            h('div', { className: 'wb-row' },
+              h('input', { className: 'wb-input', value: messageText, placeholder: replyTo ? ('回复 ' + replyTo + '（点「取消回复」）') : '发送消息…', onChange: (e) => setMessageText(e.target.value) }),
+              h('select', { className: 'wb-select', value: mentionBotId, onChange: (e) => setMentionBotId(e.target.value) },
+                [{ value: '', label: '不@' }].concat(bots.map((b) => ({ value: b.id, label: '@' + (b.displayName || b.id) }))).map((o) => h('option', { key: o.value, value: o.value }, o.label))),
+              replyTo ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => setReplyTo('') }, '取消回复') : null,
+              h('button', {
+                type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading || !messageText.trim(),
+                onClick: async () => {
+                  const cid = activeChannel
+                  const posted = await act({ action: 'post-message', channelId: cid, senderType: 'human', senderId: 'panel', content: messageText.trim(), mentions: mentionBotId ? [mentionBotId] : [], replyTo: replyTo || undefined })
+                  if (!posted) return
+                  setMessageText(''); setReplyTo('')
+                  await loadMessages(cid)
+                },
+              }, '发送'))) : null)),
+
+        // 日程（ADR-0010）
+        page === 'schedule' && h('section', null,
+          h('h4', null, '日程（' + schedules.length + '）'),
+          h('details', { className: 'wb-fold' }, h('summary', null, '新建日程'),
+          h('div', { className: 'wb-row' },
+            h('input', { className: 'wb-input', value: scheduleName, placeholder: '日程名称', onChange: (e) => setScheduleName(e.target.value) }),
+            h('select', { className: 'wb-select', value: scheduleBot, onChange: (e) => setScheduleBot(e.target.value) },
+              [{ value: '', label: '选择 Bot' }].concat(bots.map((b) => ({ value: b.id, label: b.displayName || b.id }))).map((o) => h('option', { key: o.value, value: o.value }, o.label))),
+            h('select', { className: 'wb-select', value: scheduleChannel, onChange: (e) => setScheduleChannel(e.target.value) },
+              [{ value: '', label: '投递频道（可选）' }].concat(channels.map((c) => ({ value: c.id, label: c.name }))).map((o) => h('option', { key: o.value, value: o.value }, o.label))),
+            h('select', { className: 'wb-select', value: scheduleKind, onChange: (e) => setScheduleKind(e.target.value) },
+              ['once', 'cron'].map((k) => h('option', { key: k, value: k }, k))),
+            h('input', {
+              className: 'wb-input', value: scheduleWhen,
+              placeholder: scheduleKind === 'once' ? 'runAt（ISO，如 2026-12-20T09:00:00Z）' : 'cron 5 段（如 */5 * * * *）',
+              onChange: (e) => setScheduleWhen(e.target.value),
+            })),
+          h('div', { className: 'wb-row' },
+            h('input', { className: 'wb-input', value: schedulePrompt, placeholder: '提示词', onChange: (e) => setSchedulePrompt(e.target.value) }),
+            h('button', {
+              type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading || !scheduleName.trim() || !scheduleBot || !schedulePrompt.trim() || !scheduleWhen.trim(),
+              onClick: async () => {
+                const payload = {
+                  action: 'create-schedule', name: scheduleName.trim(), botId: scheduleBot, prompt: schedulePrompt.trim(),
+                  kind: scheduleKind, channelId: scheduleChannel || undefined,
+                }
+                if (scheduleKind === 'cron') payload.cron = scheduleWhen.trim(); else payload.runAt = scheduleWhen.trim()
+                await act(payload)
+                setScheduleName(''); setSchedulePrompt(''); setScheduleWhen('')
+              },
+            }, '新建日程'))),
+            h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading,
+              onClick: () => act({ action: 'tick-schedules' }) }, '触发到期日程'),
+          schedules.map((s) => h('div', { key: s.id, className: 'wb-list-row' },
+            h('span', null, s.name + ' · bot:' + s.botId + ' · ' + s.kind + ' · ' + s.status + ' · next:' + (s.nextRunAt || '-')),
+            s.status === 'active' ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading, onClick: () => act({ action: 'pause-schedule', id: s.id }) }, '暂停') : null,
+            s.status === 'paused' ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading, onClick: () => act({ action: 'resume-schedule', id: s.id }) }, '恢复') : null,
+            (s.status === 'active' || s.status === 'paused') ? h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading, onClick: () => act({ action: 'cancel-schedule', id: s.id }) }, '取消') : null))),
+
+        // 状态异常
+        page === 'review' && h('div', { className: 'wb-row' },
+          h('button', { type: 'button', className: 'wb-btn', disabled: loading, onClick: () => act({ action: 'reconcile' }) }, h(RefreshIcon), '运行对账'),
+          data && !decisions.length && !anomalies.length ? h('span', { className: 'wb-muted' }, t('nav.clear')) : null),
+        page === 'review' && anomalies.length > 0 ? h('section', null,
+          h('h4', null, '状态异常（' + anomalies.length + '）'),
+          anomalies.map((a) => h('div', { key: a.id, className: 'wb-list-row' },
+            h('span', null, '[' + a.severity + '] ' + a.check + ' · ' + a.impact),
+            h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => act({ action: 'resolve-anomaly', id: a.id }), disabled: loading }, '已处理')))) : null,
+
+        // 待决策：批准推荐 / 驳回
+        page === 'review' && decisions.length > 0 ? h('section', null,
+          h('h4', null, '待决策（' + decisions.length + '）'),
+          decisions.map((d) => {
+            const highImpact = d.irreversible === true || d.highImpact === true || d.requiresConfirmation === true
+            const submitControlDecision = async (answer, verb) => {
+              if (highImpact) {
+                const ask = typeof globalThis.confirm === 'function' ? globalThis.confirm : null
+                const scope = '对象：' + String(d.subjectId || d.id) + '\n后果：' + String(d.consequences || d.impact || '未提供，须先核对原文') + '\n期限：' + String(d.deadline || '缺失（旧批准将被拒绝）') + '\n版本：' + String(d.revision !== undefined ? d.revision : '未知') + '\n批准使用期：' + String(d.approvalValidUntil || '批准时由服务端签发')
+                if (!ask || !ask('高影响/不可逆决策，确定' + verb + '？\n' + scope + '\n确认后会记录为人工批准，不能撤销。')) return
+              }
+              return act({ action: 'decide', id: d.id, answer, decidedBy: 'panel', confirmed: highImpact, expectedRevision: d.revision })
+            }
+            return h('div', { key: d.id, className: 'wb-list-row', 'data-decision-id': d.id },
+              h('div', { className: 'wb-stack' },
+                h('strong', null, (highImpact ? '⚠ 高影响 · ' : '') + String(d.question || '')),
+                h('span', { className: 'wb-muted' }, '对象 ' + String(d.subjectId || d.id) + ' · v' + String(d.revision !== undefined ? d.revision : '未知') + ' · 答复截止 ' + String(d.deadline || '缺失')),
+                h('span', { className: 'wb-muted' }, '后果：' + String(d.consequences || d.impact || '未提供，须先核对原文')),
+                h('span', { className: 'wb-muted' }, '使用期限：' + String(d.approvalValidUntil || '批准时由服务端签发') + ' · 当前来源：' + String(d.approvalSource || (d.humanApproved ? 'human' : '尚无有效批准'))),
+                (d.evidenceIds && d.evidenceIds.length) || d.binding ? h('details', null,
+                  h('summary', null, '查看证据与范围绑定'),
+                  h('pre', { className: 'wb-event-raw' }, JSON.stringify({ evidenceIds: d.evidenceIds || [], binding: d.binding || null }, null, 2))) : null),
+              h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading,
+                onClick: () => submitControlDecision(d.recommended !== undefined && d.recommended !== null ? d.recommended : 'approved', '批准推荐') }, highImpact ? '审阅并确认批准' : '批准推荐'),
+              h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', disabled: loading,
+                onClick: () => submitControlDecision('rejected', '驳回') }, '驳回'))
+          })) : null,
+      )
+    }
+
+    // ADR-0009 §9 / §11：Bot 项目记忆页（文件树 / 当前内容 / 版本历史 / 恢复 / 提案）。
+    function BotMemoryTab(props) {
+      const { t, actions, hub, root } = props
+      const [botId, setBotId] = React.useState('')
+      const [entries, setEntries] = React.useState([])
+      const [selected, setSelected] = React.useState(null)
+      const [current, setCurrent] = React.useState(null)
+      const [history, setHistory] = React.useState([])
+      const [proposals, setProposals] = React.useState([])
+      const [draft, setDraft] = React.useState('')
+      const [summary, setSummary] = React.useState('')
+      const [newPath, setNewPath] = React.useState('')
+      const [newSummary, setNewSummary] = React.useState('')
+      const [newContent, setNewContent] = React.useState('')
+      const [loading, setLoading] = React.useState(false)
+      const [failure, setFailure] = React.useState(null)
+      const [bots, setBots] = React.useState([])
+      const [draftDirty, setDraftDirty] = React.useState(false)
+      const [lastConflict, setLastConflict] = React.useState(null)
+      const loadSeq = React.useRef(0)
+      const confirmAction = (text) => typeof globalThis.confirm === 'function' ? globalThis.confirm(text) : false
+
+      // 从控制平面加载已注册 Bot，记忆页不再要求手输 botId。
+      React.useEffect(() => {
+        if (!root || !actions || typeof actions.loadControlRoom !== 'function') return
+        let cancelled = false
+        actions.loadControlRoom(root).then((res) => {
+          if (cancelled) return
+          const list = res && Array.isArray(res.bots) ? res.bots : []
+          setBots(list)
+          if (list.length > 0) setBotId((prev) => prev || list[0].id)
+        }).catch(() => { /* 无 Bot 时退回手输 */ })
+        return () => { cancelled = true }
+      }, [root, actions])
+
+      const load = React.useCallback(async (path) => {
+        if (!root || !botId) return
+        const seq = ++loadSeq.current
+        const forBot = botId
+        setLoading(true)
+        setFailure(null)
+        setLastConflict(null)
+        try {
+          const params = { botId }
+          if (path) params.path = path
+          const data = await actions.loadBotMemory(root, params)
+          if (seq !== loadSeq.current) return // 切换 Bot/项目后丢弃迟到响应，旧对象不得覆盖新编辑器。
+          setEntries(Array.isArray(data.entries) ? data.entries : [])
+          setProposals(Array.isArray(data.proposals) ? data.proposals : [])
+          if (path) {
+            if (!data.current && data.current !== null) throw Object.assign(new Error('记忆读取未返回当前对象'), { code: 'STALE_RESPONSE' })
+            setCurrent(data.current || null)
+            setHistory(Array.isArray(data.history) ? data.history : [])
+            setDraft(data.current && typeof data.current.content === 'string' ? data.current.content : '')
+            setDraftDirty(false)
+          }
+          return { botId: forBot }
+        } catch (error) { if (seq === loadSeq.current) setFailure(error) } finally { if (seq === loadSeq.current) setLoading(false) }
+      }, [root, botId, actions])
+
+      // 选中/切换 Bot 后自动加载记忆列表（不再要求手动点刷新）。
+      React.useEffect(() => {
+        if (root && botId) load(null)
+      }, [root, botId, load])
+
+      const openEntry = (path) => {
+        if (path === selected) return
+        if (draftDirty && !confirmAction('当前记忆有未保存草稿，确定放弃并切换？')) return
+        setSelected(path); setLastConflict(null); setDraftDirty(false); load(path)
+      }
+      const switchBot = (next) => {
+        if (next === botId) return
+        if (draftDirty && !confirmAction('当前记忆有未保存草稿，确定放弃并切换 Bot？')) return
+        loadSeq.current += 1 // 立即作废在途响应，不等新 Bot 的加载开始。
+        setBotId(next); setSelected(null); setEntries([]); setCurrent(null); setHistory([]); setProposals([]); setDraft(''); setDraftDirty(false); setLastConflict(null)
+      }
+      const doWrite = async () => {
+        if (!selected) return
+        setLoading(true)
+        setFailure(null)
+        try {
+          await actions.saveBotMemory({ root, botId, action: 'write', path: selected, content: draft, summary, expectedVersion: current && current.version })
+          setSummary(''); setDraftDirty(false)
+          await load(selected)
+          if (root) hub.refreshSnapshot(root, true)
+        } catch (error) { setFailure(error) } finally { setLoading(false) }
+      }
+      const doRestore = async (version) => {
+        if (!confirmAction('确定把「' + selected + '」恢复为 v' + version + ' 吗？这会追加一个新版本，不会删除历史，也不会让已失效的提案复活。')) return
+        setLoading(true); setFailure(null)
+        try {
+          await actions.saveBotMemory({ root, botId, action: 'restore', path: selected, version })
+          await load(selected)
+        } catch (error) { setFailure(error) } finally { setLoading(false) }
+      }
+      const doArchive = async () => {
+        if (!confirmAction('归档「' + selected + '」后，旧提案会失效且不会自动恢复。确定归档？')) return
+        setLoading(true); setFailure(null)
+        try {
+          await actions.saveBotMemory({ root, botId, action: 'archive', path: selected })
+          setSelected(null); setCurrent(null); setHistory([]); setDraft(''); setDraftDirty(false); await load(null)
+        } catch (error) { setFailure(error) } finally { setLoading(false) }
+      }
+      const doDecide = async (id, decision) => {
+        setLoading(true); setFailure(null); setLastConflict(null)
+        try {
+          await actions.saveBotMemory({ root, botId, action: 'decide', id, decision })
+          await load(selected)
+        } catch (error) {
+          setFailure(error)
+          const code = error && (error.code || (error.details && error.details.code))
+          if (code === 'MEMORY_VERSION_CONFLICT' || error && error.status === 409) {
+            setLastConflict({ code: code || 'MEMORY_VERSION_CONFLICT', proposalId: id, currentVersion: error.currentVersion ?? (error.details && error.details.currentVersion), message: String(error.message || '当前记忆已被修改，旧提案未写入。') })
+          }
+        } finally { setLoading(false) }
+      }
+      const doCreate = async () => {
+        const path = newPath.trim()
+        if (!path || !newSummary.trim()) return
+        setLoading(true); setFailure(null)
+        try {
+          await actions.saveBotMemory({ root, botId, action: 'write', path, content: newContent, summary: newSummary.trim() })
+          setNewPath(''); setNewSummary(''); setNewContent('')
+          setSelected(path)
+          await load(path)
+        } catch (error) { setFailure(error) } finally { setLoading(false) }
+      }
+      // 面板本身以 human 身份操作：soul 仅人可写，所以人在面板里应当可编辑（旧实现误把 soul 设为只读）。
+      const isSoul = selected === 'soul'
+
+      return h('div', { className: 'wb-stack' },
+        failure ? h(ErrorBanner, { t, error: failure, title: t('tabs.botmemory'), onRetry: () => load(selected) }) : null,
+        lastConflict ? h('div', { className: 'wb-card', role: 'alert', 'data-memory-conflict': lastConflict.code },
+          h('strong', null, '未保存：记忆已被其他窗口更新'),
+          h('p', null, lastConflict.message + (lastConflict.currentVersion !== undefined ? ' 当前版本 v' + String(lastConflict.currentVersion) + '。' : '')),
+          h('p', { className: 'wb-muted' }, '提案：' + String(lastConflict.proposalId || '') + '。请重新读取当前正文，确认差异后再提交新的提案；旧正文未被覆盖。'),
+          h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => { load(selected); load(null) } }, '重新读取当前正文')) : null,
+        h('label', { className: 'wb-filter' },
+          h('span', null, 'Bot ID'),
+          bots.length > 0
+            ? h('select', {
+                className: 'wb-select', value: botId, 'aria-label': '选择记忆所属 Bot',
+                onChange: (e) => switchBot(e.target.value),
+              }, bots.map((b) => h('option', { key: b.id, value: b.id }, (b.displayName || b.id) + '（' + b.id + '）')))
+            : h('input', {
+                className: 'wb-input', value: botId,
+                placeholder: '先在控制台注册 Bot，或直接输入 Bot ID',
+                onChange: (e) => setBotId(e.target.value),
+              }),
+          h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => load(null), disabled: loading || !botId },
+            loading ? h(Spinner) : h(RefreshIcon), h('span', null, t('timeline.refresh')))),
+        h('div', { className: 'wb-card' },
+          h('h4', null, '新建记忆条目'),
+          h('div', { className: 'wb-row' },
+            h('input', { className: 'wb-input', value: newPath, placeholder: '路径（如 soul / core / notes/xxx）', onChange: (e) => setNewPath(e.target.value) }),
+            h('input', { className: 'wb-input', value: newSummary, placeholder: '摘要（必填）', onChange: (e) => setNewSummary(e.target.value) })),
+          h('textarea', { className: 'wb-textarea', rows: 4, value: newContent, placeholder: '正文内容', onChange: (e) => setNewContent(e.target.value) }),
+          h('div', { className: 'wb-row' },
+            h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: doCreate, disabled: loading || !newPath.trim() || !newSummary.trim() }, '新建记忆'))),
+        botId && entries.length === 0 && !loading ? h(EmptyState, { title: '该 Bot 暂无记忆条目' }) : null,
+        h('div', { className: 'wb-columns' },
+          h('div', { className: 'wb-column' },
+            h('h4', null, '记忆文件'),
+            entries.map((entry) => h('button', {
+              key: entry.path, type: 'button',
+              className: 'wb-list-row', 'data-active': selected === entry.path ? 'true' : 'false',
+              onClick: () => openEntry(entry.path),
+            }, h('span', null, entry.path), h('span', { className: 'wb-muted' }, ' v' + String(entry.currentVersion))))),
+          h('div', { className: 'wb-column' },
+            selected ? h('div', null,
+              h('h4', null, selected + (isSoul ? '（仅人可写）' : '')),
+              h('div', { className: 'wb-muted', 'data-memory-meta': 'current' }, '当前已保存：v' + String(current && current.version || '?') + ' · 修订 ' + String(current && current.entryRevision !== undefined ? current.entryRevision : '未知') + (current && current.archived ? ' · 已归档' : '') + (draftDirty ? ' · 草稿未保存' : '')),
+              h('textarea', {
+                className: 'wb-textarea', value: draft, rows: 14, 'aria-label': '记忆正文',
+                onChange: (e) => { setDraft(e.target.value); setDraftDirty(true) },
+              }),
+              h('input', {
+                className: 'wb-input', value: summary, placeholder: '本次修改摘要（必填）',
+                onChange: (e) => setSummary(e.target.value),
+              }),
+              h('div', { className: 'wb-row' },
+                h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: doWrite, disabled: loading || !summary }, '写入新版本'),
+                h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: doArchive, disabled: loading }, '归档')),
+              h('h5', null, '版本历史'),
+              history.map((v) => h('div', { key: v.version, className: 'wb-list-row' },
+                h('span', null, 'v' + String(v.version) + ' · ' + (v.summary || '')),
+                h('span', { className: 'wb-muted' }, (v.actorKind || '') + ' · ' + (v.createdAt || '').slice(0, 16)),
+                h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => doRestore(v.version), disabled: loading }, '恢复'))) ) : null),
+        ),
+        proposals.length > 0 ? h('div', null,
+          h('h4', null, '待审提案（' + String(proposals.length) + '）'),
+          proposals.map((p) => {
+            const rv = p.review || null
+            const sources = rv && Array.isArray(rv.sources) ? rv.sources : (Array.isArray(p.sources) ? p.sources : [])
+            const canReview = Boolean(rv && rv.canAccept === true && !rv.stale && !rv.expired)
+            const sourceText = (item) => typeof item === 'string' ? item : [item && item.kind, item && item.id, item && item.version !== undefined ? '@v' + item.version : '', item && item.sha ? '#' + String(item.sha).slice(0, 12) : ''].filter(Boolean).join(' ') || '（未注明）'
+            const pre = (label, value, marker) => h('div', null,
+              h('div', { className: 'wb-muted' }, label),
+              h('pre', { className: 'wb-event-raw', 'data-proposal-field': marker }, typeof value === 'string' && value ? value : '（无正文）'))
+            return h('div', { key: p.id, className: 'wb-card', 'data-proposal-id': p.id },
+              h('h5', null, String(p.path || '') + ' · ' + String(p.summary || '')),
+              h('div', { className: 'wb-muted' }, '状态 ' + String(p.status || '') + ' · 基准版本 ' + String(p.baseVersion !== undefined ? p.baseVersion : (rv && rv.baseVersion !== undefined ? rv.baseVersion : '不可信/缺失')) + ' · 提议人 ' + String(rv && rv.proposer ? rv.proposer : (p.createdBy || p.actorId || '未知'))),
+              rv ? h('div', { className: 'wb-muted' }, '风险：' + String(rv.risk || '未知') + ' · ' + (rv.needsHuman ? '需要人工审核' : '低风险仍需核对') + ' · 影响：' + String(rv.impact || '未说明')) : h('div', { className: 'wb-muted' }, '旧提案没有可验证的读取依据：仅预览，不能接受。'),
+              rv && Array.isArray(rv.reasons) && rv.reasons.length ? h('div', { className: 'wb-muted', role: 'status' }, '需先处理：' + rv.reasons.join('、')) : null,
+              rv ? h('div', null, pre('读取基准原文', rv.baseContent, 'base'), pre('当前正文', rv.currentContent !== undefined ? rv.currentContent : (current && current.content), 'current'), pre('拟议正文', rv.proposedContent !== undefined ? rv.proposedContent : (p.content || p.proposedContent), 'proposed')) : null,
+              sources.length > 0 ? h('div', null, h('div', { className: 'wb-muted' }, '依据来源'), h('ul', null, sources.map((item, i) => h('li', { key: i }, sourceText(item))))) : null,
+              rv && Array.isArray(rv.sourceIssues) && rv.sourceIssues.length ? h('div', { role: 'status' }, '来源问题：' + rv.sourceIssues.map((x) => typeof x === 'string' ? x : JSON.stringify(x)).join('；')) : null,
+              h('div', { className: 'wb-row' },
+                h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => doDecide(p.id, 'accept'), disabled: loading || !canReview, title: canReview ? '' : '没有可靠基准、已归档/过期或不是待审状态，仅可预览' }, '接受提案'),
+                h('button', { type: 'button', className: 'wb-btn', 'data-size': 'sm', onClick: () => doDecide(p.id, 'reject'), disabled: loading || !p.status || p.status !== 'pending' }, '拒绝提案')))
+          })) : null,
       )
     }
 
@@ -5251,7 +7925,8 @@ window.__ModuleLoader__.load({
           hub.refreshSnapshot(root, true)
           return result
         },
-        enterPM: (options) => enterProjectPM(ctx, api, hub, runtime, options),
+        // 顶部、消息、概览、会话与团队页都走这一个 PM 主会话流程。
+        enterPM: (options) => openProjectPMFlow(api, hub, runtime, options),
         /**
          * ADR-0005 §2.7：一键「交接换人」= 两阶段。
          *
@@ -5274,16 +7949,26 @@ window.__ModuleLoader__.load({
           const workspaceId = settings.workspaceId
           if (typeof root !== 'string' || root === '') throw new Error('completePmRotation: 缺少项目 root')
           if (typeof workspaceId !== 'string' || workspaceId === '') throw new Error('completePmRotation: 缺少 workspaceId')
-          const sessionId = await runtime.createPMSession(workspaceId)
-          let bindError = null
-          try {
-            await api.pm(root, sessionId)
-          } catch (error) {
-            bindError = error
+          // 统一到 Bot 主会话协议：当前 Bot 不变，读取其主绑定做预期旧 ID，再安全创建新会话并原子归档旧会话。
+          // 不再调用旧 POST /pm（它只理解 kind=pm，且非默认 PM 时必然冲突）。
+          const data = await api.controlRoom(root)
+          let snapshot = {}
+          try { snapshot = await api.snapshot(root) || {} } catch { snapshot = {} }
+          const current = projectPmState(data, snapshot)
+          if (!current.ok) throw new ApiError('PM_ROTATION_STATE', '暂时无法确认当前在任 PM 的主对话，未创建或改动任何会话。请重新检查当前状态后再试。')
+          if (!current.hasSession) throw new ApiError('PM_ROTATION_STATE', '当前 PM 还没有可轮换的主对话，未创建新会话。')
+          const result = await openProjectPMFlow(api, hub, runtime, {
+            root, workspaceId, botId: current.botId, snapshot,
+            rebuild: true, forceRebuild: true, expectedDshSessionId: current.dshSessionId,
+          })
+          if (result && result.status === 'opened') return result
+          if (result && result.status === 'provisioning') {
+            throw new ApiError('PM_ROTATION_PENDING', '交接已写入；新主对话正在创建或等待确认，尚未切换。系统没有重复创建，请稍后重新检查当前状态。')
           }
-          hub.refreshSnapshot(root, true)
-          runtime.openSession(sessionId)
-          return { sessionId: sessionId, bindError: bindError }
+          if (result && result.status === 'changed') {
+            throw new ApiError('PM_ROTATION_CHANGED', '当前 PM 或主对话状态刚刚变化，未继续轮换。请重新检查后再试。')
+          }
+          throw new ApiError('PM_ROTATION_INCOMPLETE', '交接已写入，但还没有成功建立新的主对话；旧 PM 的主对话仍保留。请重新检查后再试。')
         },
         submitDecision: async (payload) => {
           const result = await api.decision(payload)
@@ -5301,6 +7986,16 @@ window.__ModuleLoader__.load({
         loadDoc: (root, id, version) => api.doc(root, id, version),
         loadSlice: (root, id) => api.slice(root, id),
         loadTimeline: (root, options) => api.timeline(root, options),
+        // ADR-0009：Bot 记忆面板读写。
+        loadBotMemory: (root, params) => api.botMemory(root, params),
+        saveBotMemory: (payload) => api.botMemoryWrite(payload),
+        // ADR-0009 §11：Control Room 数据与控制动作。
+        loadControlRoom: (root) => api.controlRoom(root),
+        loadAnomalies: (root, status) => api.anomalies(root, status),
+        loadDeliveries: (root) => api.deliveries(root),
+        controlAction: (payload) => api.control(payload),
+        // Bot 主会话：先查绑定与宿主状态；只在从未绑定或用户显式确认重建时创建。
+        openBotChat: (options) => openBotChatFlow(api, hub, runtime, options),
       }
 
       const injected = () => ({ hub, actions, runtime, fallbackT: t })
@@ -5417,11 +8112,11 @@ window.__ModuleLoader__.load({
       __pure: PURE,
       __dictionaries: { zh: ZH, en: EN },
       __components: {
-        WorkbenchPanel, PMSessionBadge, PMComposerSummary, WorkbenchIcon,
+        WorkbenchPanel, WorkNavigation, ControlTab, MessagesTab, BotSettingsForm, DispatchForm, DispatchOutcome, BotChatRecoveryNotice, PmEntryNotice, ProjectPulse, ErrorBanner, BotMemoryTab, PMSessionBadge, PMComposerSummary, WorkbenchIcon,
         SessionRoleChip, SessionProjectHover, SidebarProjectStatus,
         SessionSliceMark, SessionLocateButton, SessionProjectMenuRow,
         PanelMoreMenuItem, DecisionCard, DecisionsTab,
-        OverviewTab, NodeDetail, StageList, TreeRow, EventRowItem, SessionsTab,
+        OverviewTab, AttentionInbox, NodeDetail, StageList, TreeRow, EventRowItem, SessionsTab,
         DocumentsTab, DocumentPreview, DecisionCard, DecisionsTab, TimelineTab,
         BoardTab,
       },

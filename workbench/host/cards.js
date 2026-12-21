@@ -78,10 +78,15 @@ function createKind(ctx, registry) {
           rationale: payload && typeof payload.rationale === 'string' ? payload.rationale : undefined,
           answer: payload && payload.answer !== undefined && payload.answer !== null ? String(payload.answer) : undefined,
           decidedBy: 'user',
+          expectedRevision: details.expectedRevision !== undefined ? details.expectedRevision : (payload && payload.expectedRevision),
         }, { root: actor.root, projectJson: safeProjectJson(registry, actor.root), registry: registry })
       } catch (error) {
         const code = error && error.code ? error.code : ''
-        if (code === 'CONFIRM_REQUIRED') return unconfirmed('不可逆决策需要二次确认')
+        if (code === 'CONFIRM_REQUIRED') return unconfirmed('不可逆/高影响决策需要二次确认')
+        // 过期/旧批准已由 resolveDecisionAction 统一守卫拒绝；如已持久化过期，这里只回传稳定码，不伪报成功。
+        if (code === 'DECISION_EXPIRED') return { status: 'refused', reason: 'expired', code: 'DECISION_EXPIRED', message: String(error.message || '') }
+        if (code === 'DECISION_STALE') return { status: 'refused', reason: 'stale', code: 'DECISION_STALE', message: String(error.message || '') }
+        if (code === 'CONFLICT') return refused('conflict')
         return refused('unavailable')
       }
       const phase = verb === 'approve' ? 'approved' : 'rejected'

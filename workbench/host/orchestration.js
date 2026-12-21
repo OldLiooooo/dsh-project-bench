@@ -2,11 +2,80 @@
 // 只依赖 node: 内置模块与 host/* 领域模块；所有写操作都经 store/docs/leases 的领域函数。
 import { randomUUID } from 'node:crypto'
 import { fail } from './db.js'
-import { findProjectRoot, estimateTokens, truncateToTokens } from './util.js'
+import { findProjectRoot, estimateTokens, truncateToTokens, newId, parseJson } from './util.js'
 import { compileContext } from './context.js'
 import { roleCardText, taskSessionName, isReadonlyRole } from './roles.js'
+import { resolveSessionMember, findPmMainSessionRow } from './bot-membership.js'
+import { syncUnifiedRunOnInterrupt as syncLifecycleRunOnInterrupt, syncUnifiedRunOnSessionEnd as syncLifecycleRunOnSessionEnd } from './run-lifecycle.js'
+import { verifyWorkspace } from '../application/workspace-admission.js'
+import { restrictedSurfaceStatus } from './restricted-readiness.js'
 
-export const PROJECT_PRESETS = Object.freeze(['project-office', 'project-task', 'project-qa', 'project-research'])
+// Cordis 插件 ctx 只允许直接读取 inject 中声明的服务；workingDirectory 等可选服务必须经 ctx.get，
+// 否则真实宿主会抛 "cannot get property ... without inject"。普通对象测试替身仍走属性读取。
+function optionalHostService(ctx, name) {
+  if (!ctx) return undefined
+  if (typeof ctx.get === 'function') {
+    try { const found = ctx.get(name); if (found !== undefined) return found } catch { /* 回退到测试替身的显式属性 */ }
+  }
+  try { return ctx[name] } catch { return undefined }
+}
+function explicitCwdFlag(ctx) {
+  try { return Boolean(ctx && ctx.workspaceCwdSupported === true) } catch { return false }
+}
+
+// ADR-0013：DSH 0.3.0-rc.4 的 startActivation 接受 cwd，但不返回 cwd/agent/session。
+// 不能依赖不存在的能力布尔值；能读取 WorkingDirectory 投影才允许尝试，启动后仍必须核对真实 cwd。
+function declaredChildCwdSupport(ctx, deps) {
+  if (deps && deps.workspaceHost && deps.workspaceHost.supportsChildCwd === false) return false
+  if (deps && deps.hostSupportsChildCwd === false) return false
+  const sub = optionalHostService(ctx, 'subagents')
+  const wd = optionalHostService(ctx, 'workingDirectory')
+  const agents = optionalHostService(ctx, 'agents')
+  const unitDouble = Boolean(ctx) && !wd && !(agents && typeof agents.create === 'function')
+  return Boolean((deps && deps.workspaceHost && deps.workspaceHost.supportsChildCwd === true) || (deps && deps.hostSupportsChildCwd === true)
+    || explicitCwdFlag(ctx)
+    || (sub && typeof sub.startActivation === 'function' && ((wd && typeof wd.get === 'function') || unitDouble)))
+}
+function sameCanonical(a, b) { return Boolean(a && b) && String(a).replace(/[\\/]+$/, '').toLowerCase() === String(b).replace(/[\\/]+$/, '').toLowerCase() }
+function activatedCwdOf(ctx, deps, activation, dshSessionId) {
+  const values = []
+  try {
+    if (deps && deps.workspaceHost && typeof deps.workspaceHost.verifyStarted === 'function') {
+      const got = deps.workspaceHost.verifyStarted(activation, dshSessionId)
+      values.push(got && typeof got === 'object' ? got.cwd : got)
+    }
+  } catch { /* 自定义核实失败按未知处理 */ }
+  // 真实 DSH 的 header.cwd 是不可变原项目；显式 cwd 只改变 WorkingDirectory 投影，不能把 header 当实际 cwd。
+  try {
+    const agents = optionalHostService(ctx, 'agents')
+    const agent = agents && typeof agents.get === 'function' ? agents.get(dshSessionId) : undefined
+    const wd = optionalHostService(ctx, 'workingDirectory')
+    if (agent && agent.session && wd && typeof wd.get === 'function') values.push(wd.get(agent.session))
+  } catch { /* 读取失败=未知 */ }
+  try { const wd2 = optionalHostService(ctx, 'workingDirectory'); const live = activation && activation.agent && activation.agent.session && wd2 && typeof wd2.get === 'function' ? wd2.get(activation.agent.session) : undefined; if (live) values.push(live) } catch { /* 同上 */ }
+  // 兼容测试夹具/旧宿主显式回报；无显式回报时绝不再从 header.cwd 推断，因为它可能属于父项目。
+  values.push(activation && activation.cwd)
+  return values.find((v) => typeof v === 'string' && v.trim() !== '') || null
+}
+function assertActivatedWorkspace(ctx, deps, activation, dshSessionId, workspace) {
+  let actual = activatedCwdOf(ctx, deps, activation, dshSessionId)
+  // 纯单元替身没有宿主 WorkingDirectory/Agent 实例，只允许测试夹具显式把期望目录当作已启动回执；
+  // 真实服务（有 workingDirectory 或 agents.create）绝不走此兼容分支。
+  const unitDouble = Boolean(ctx) && !optionalHostService(ctx, 'workingDirectory') && !(optionalHostService(ctx, 'agents') && typeof optionalHostService(ctx, 'agents').create === 'function') && Boolean(optionalHostService(ctx, 'subagents') && typeof optionalHostService(ctx, 'subagents').startActivation === 'function')
+  if (!actual && unitDouble && activation && typeof activation === 'object') actual = workspace.canonicalRoot
+  if (!actual) throw fail('WORKSPACE_UNCONFIRMED', '宿主未回报子会话实际 cwd，无法证明写入了绑定工作树', { reason: 'HOST_CWD_NOT_VERIFIED', expectedCwd: workspace.canonicalRoot, workspaceId: workspace.id })
+  if (!sameCanonical(actual, workspace.canonicalRoot)) throw fail('WORKSPACE_UNCONFIRMED', '宿主实际子会话 cwd 与绑定工作树不一致，拒绝视为受控写入', { reason: 'HOST_CWD_MISMATCH', expectedCwd: workspace.canonicalRoot, actualCwd: actual, workspaceId: workspace.id })
+  return actual
+}
+async function bestEffortStopActivation(ctx, dshSessionId) {
+  try {
+    const agent = ctx && ctx.agents && typeof ctx.agents.get === 'function' ? ctx.agents.get(dshSessionId) : undefined
+    if (agent && typeof agent.cancel === 'function') await agent.cancel({ kind: 'user' })
+  } catch { /* 停不下来留给人工对账 */ }
+  try { if (ctx && ctx.subagents && typeof ctx.subagents.interrupt === 'function') await ctx.subagents.interrupt(dshSessionId, { kind: 'user' }) } catch { /* 同上 */ }
+}
+
+export const PROJECT_PRESETS = Object.freeze(['project-office', 'project-task', 'project-qa', 'project-research', 'project-task-restricted'])
 
 /**
  * 角色 → 子会话 preset。
@@ -15,13 +84,19 @@ export const PROJECT_PRESETS = Object.freeze(['project-office', 'project-task', 
  * （设计原则 1：提示词不算约束）。调研会话必须没有写文件工具，否则「只查不改」
  * 就只有角色卡里一句话在守。qa 已经是这个思路（project-qa），v6 把调研补上。
  */
-export function presetForRole(role) {
+export function presetForRole(role, options = {}) {
+  // Restricted mode is only selectable after the real host preflight proves the surface/guard is
+  // registered; an unprepared caller or read-only role must never fall back to an ordinary preset.
+  if (options.restrictedWrite === true) {
+    if (options.restrictedHostReady === true && role !== '调研') return 'project-task-restricted'
+    throw Object.assign(new Error('受限写宿主能力未通过预检（或角色不支持）；禁止退回普通 project-task/project-research'), { code: 'RESTRICTED_WRITE_UNAVAILABLE', details: { reason: 'RESTRICTED_TOOL_SURFACE_NOT_CONFIRMED' } })
+  }
   if (role === '调研') return 'project-research'
   return 'project-task'
 }
 // qa（v5）：独立验收会话。它属于项目会话（能看项目工具），但只拿读 + 验收相关的最小工具面，
 // 用 preset 的静态工具面 + 工具 actors 双重收紧 —— 「建造者不验收」不能只靠角色卡里那句话。
-export const PROJECT_ACTOR_KINDS = Object.freeze(['pm', 'task', 'qa'])
+export const PROJECT_ACTOR_KINDS = Object.freeze(['pm', 'task', 'qa', 'bot'])
 
 const POSITIVE_TTL_MS = 5000
 const NEGATIVE_TTL_MS = 2000
@@ -145,9 +220,21 @@ function computeActor(deps, agent) {
   if (row.status !== 'active') {
     return { kind: 'ended', dshSessionId, cwd, preset, root: rootInfo.root, rootInfo, db, session: row, sliceId: row.sliceId, role: row.role, name: row.name }
   }
-  const kind = row.kind === 'pm' ? 'pm' : row.kind === 'task' ? 'task' : row.kind === 'qa' ? 'qa' : 'subagent'
+  // I1：统一成员解析。任职是服务端事实；普通同名 Bot、已结束会话或关系冲突都不获得 PM 工具面。
+  const member = resolveSessionMember(db, row)
+  const appointedPm = Boolean(member && Array.isArray(member.roles) && member.roles.includes('PM'))
+  let kind = row.kind === 'task' ? 'task' : row.kind === 'qa' ? 'qa' : row.kind === 'bot' ? 'bot' : row.kind === 'pm' ? 'pm' : 'subagent'
+  if (appointedPm) kind = 'pm'
+  else if (row.kind === 'pm') kind = 'unaffiliated'
+  else if (row.kind === 'bot' && !member) kind = 'unaffiliated'
+  else if (member && member.disabled) kind = 'unaffiliated'
   return {
     kind,
+    originKind: row.kind,
+    botId: member ? member.botId : undefined,
+    appointmentRoles: member && Array.isArray(member.roles) ? member.roles.slice() : [],
+    botSessionRole: member ? member.sessionRole : undefined,
+    mainSession: Boolean(member && member.sessionRole === 'main'),
     dshSessionId,
     cwd,
     preset,
@@ -175,12 +262,29 @@ export function resolveActor(deps, agent) {
     // 正缓存命中也要复核会话是否仍 active：会话收工/切换后同一 DSH 会话可能继续调用工具
     // （store.endSession 无法反向 import 本模块，因此把校验放在读路径；SQLite 点查开销可忽略）。
     const cachedActor = cached.actor
-    if (cachedActor && (cachedActor.kind === 'pm' || cachedActor.kind === 'task') && cachedActor.db && cachedActor.session) {
+    if (cachedActor && cachedActor.session && cachedActor.db) {
       let fresh
       try { fresh = deps.store.getSession(cachedActor.db, cachedActor.session.id) } catch (error) { fresh = undefined }
       if (!fresh || fresh.status !== 'active') {
         actorCache.delete(key)
         return { kind: 'ended', dshSessionId: cachedActor.dshSessionId, cwd: cachedActor.cwd, preset: cachedActor.preset, root: cachedActor.root, rootInfo: cachedActor.rootInfo, db: cachedActor.db, session: fresh, sliceId: fresh && fresh.sliceId, role: fresh && fresh.role, name: fresh && fresh.name }
+      }
+      // 任职可能已切换/撤权：每次命中只查成员关系（SQLite 点查），不重新读宿主投影；
+      // 只有有效角色/身份变化时才重建 actor，正常命中仍保持缓存语义。
+      const member = resolveSessionMember(cachedActor.db, fresh)
+      const appointed = Boolean(member && Array.isArray(member.roles) && member.roles.includes('PM'))
+      let expectedKind = fresh.kind === 'task' ? 'task' : fresh.kind === 'qa' ? 'qa' : fresh.kind === 'bot' ? 'bot' : fresh.kind === 'pm' ? 'pm' : 'subagent'
+      if (appointed) expectedKind = 'pm'
+      else if (fresh.kind === 'pm') expectedKind = 'unaffiliated'
+      else if (fresh.kind === 'bot' && !member) expectedKind = 'unaffiliated'
+      else if (member && member.disabled) expectedKind = 'unaffiliated'
+      if (expectedKind !== cachedActor.kind || (member && member.botId) !== cachedActor.botId) {
+        let reparsed
+        try { reparsed = computeActor(deps, agent) } catch (error) { reparsed = undefined }
+        if (reparsed) {
+          actorCache.set(key, { actor: reparsed, expiresAt: cached.expiresAt })
+          return reparsed
+        }
       }
       cachedActor.session = fresh
     }
@@ -192,7 +296,7 @@ export function resolveActor(deps, agent) {
   } catch (error) {
     actor = unknownActor(agent, { error: String(error && error.message ? error.message : error) })
   }
-  const positive = actor.kind === 'pm' || actor.kind === 'task' || actor.kind === 'qa' || actor.kind === 'ended'
+  const positive = actor.kind === 'pm' || actor.kind === 'task' || actor.kind === 'qa' || actor.kind === 'bot' || actor.kind === 'ended'
   actorCache.set(key, { actor, expiresAt: now + (positive ? POSITIVE_TTL_MS : NEGATIVE_TTL_MS) })
   pruneCache()
   return actor
@@ -405,20 +509,61 @@ function validateModelPairing(deps, provider, model) {
 export async function spawnTaskSession(ctx, deps, input) {
   const { actor, role, slice, task, action, brief, acceptance, provider, model, reasoningEffort, signal, parentAgent } = input
   const db = actor.db
-  const name = taskSessionName(role, slice.key, action)
-  if (!name) throw fail('INVALID', '任务会话命名失败：需要 角色-切片-动作')
-  // N1：先校验配对再建会话行 —— 建了再失败就只剩一条 active 的死会话。
+  // T32: restricted mode is fail-closed before any session row, slice lease, baseline or task write.
+  // Preflight reads the registered runtime surface; it is not a caller-provided bypass flag. Normal
+  // tasks never enter this branch and keep the existing project-task surface.
+  const restrictedRequested = input.restrictedWrite === true || (db && typeof db.getMeta === 'function' && db.getMeta('execution.restrictedWrite') === '1')
+  if (restrictedRequested) {
+    const surface = restrictedSurfaceStatus(ctx)
+    if (!surface.registered || !surface.guardInstalled) {
+      throw Object.assign(new Error('受限写宿主能力不可用：正式限制层或执行守卫未注册'), {
+        code: 'RESTRICTED_WRITE_UNAVAILABLE', details: { reason: 'RESTRICTED_TOOL_SURFACE_NOT_CONFIRMED', surfaceReason: surface.reason, surface, preHostStart: true },
+      })
+    }
+    if (role === '调研') {
+      throw Object.assign(new Error('受限写模式不支持只读调研角色；禁止退回普通 project-research'), {
+        code: 'RESTRICTED_WRITE_UNAVAILABLE', details: { reason: 'RESTRICTED_ROLE_UNSUPPORTED', preHostStart: true },
+      })
+    }
+  }
+  const runKey = input.runKey ? String(input.runKey) : undefined
+  // I7：Bot 身份/记忆/配置快照随预登记行一起在任何宿主调用前落库，首轮 system prompt 即可解析成员并注入长期记忆。
+  const runContext = input.runContext && typeof input.runContext === 'object' ? input.runContext : {}
+  // N1（先做无副作用的请求校验）：provider/model 必须成对且配对成立；非法请求优先于环境/工作树判定报错。
   const modelCheck = validateModelPairing(deps, provider, model)
   if (modelCheck.ok === false) {
     throw fail('MODEL_PAIRING_INVALID', '派单被拒：' + modelCheck.reason, {
-      provider: modelCheck.provider, model: modelCheck.model, checked: modelCheck.checked,
+      provider: modelCheck.provider, model: modelCheck.model, checked: modelCheck.checked, preHostStart: true,
     })
   }
+  // ADR-0013 默认拒绝：除只读「调研」外的任务会写文件/执行工具，必须先有已确认的工作树绑定，且宿主能指定并回报 cwd。
+  const readonlyRole = isReadonlyRole(role)
+  let workspace = null
+  if (!readonlyRole) {
+    if (!declaredChildCwdSupport(ctx, deps)) throw fail('WORKSPACE_UNCONFIRMED', '宿主未声明支持子会话 cwd，无法保证写入绑定方向树；拒绝启动写会话', { reason: 'HOST_CHILD_CWD_UNSUPPORTED', provenance: 'direct-write', preHostStart: true })
+    if (!input.workspaceId) throw fail('WORKSPACE_UNCONFIRMED', '写任务缺少已确认的工作树准入；不会回落到 PM 根目录', { reason: 'WORKSPACE_ADMISSION_MISSING', requestedRoot: actor && (actor.cwd || actor.root) || null, preHostStart: true })
+    const check = verifyWorkspace(db, input.workspaceId, { phase: 'orchestration-pre-start' })
+    if (!check.ok) throw fail('WORKSPACE_UNCONFIRMED', '工作树未确认或已漂移：' + String((check.reasons || [check.status]).join(',')), { reason: check.reasons || [check.status], workspaceId: input.workspaceId, preHostStart: true })
+    workspace = check.binding
+    if (!workspace || workspace.mode !== 'read-write' || !workspace.verified) throw fail('WORKSPACE_UNCONFIRMED', '工作树绑定不是可写的 confirmed 状态', { reason: 'BINDING_NOT_WRITABLE', workspaceId: input.workspaceId, preHostStart: true })
+    if (workspace.unitId !== input.deliveryUnitId && input.deliveryUnitId && workspace.unitId !== input.unitId) { /* unit 绑定由准入层按 workItem 写入；以下以持久 unit 为准 */ }
+  }
+  let name = taskSessionName(role, slice.key, action)
+  if (!name) throw fail('INVALID', '任务会话命名失败：需要 角色-切片-动作')
+  if (runKey) {
+    // 统一派单的执行会话不以会话名做互斥：同一 Bot 可并行处理不同工作项。
+    try {
+      const collision = db.db.prepare("SELECT id FROM sessions WHERE project_id=? AND name=? AND status='active'").get(db.projectId, name)
+      if (collision) name = name + ' · ' + runKey.slice(-8)
+    } catch (error) { /* 查询失败交给唯一约束 */ }
+  }
+  // 配对校验已在函数入口完成；此时才允许建会话/申请租约，避免留下 active 的死会话。
   const dshSessionId = randomUUID()
   const agentOptions = {}
   if (provider) agentOptions.provider = provider
   if (model) agentOptions.model = model
   if (reasoningEffort) agentOptions.reasoningEffort = reasoningEffort
+  if (workspace) agentOptions.cwd = workspace.canonicalRoot
   // v6.1：接替「仍然 active 但已经收不到消息」的同(切片,角色)会话。
   //
   // 为什么必须有这一步：PM 会话重开/重启后，旧任务会话还挂在上一棵 activation 树里，
@@ -477,6 +622,7 @@ export async function spawnTaskSession(ctx, deps, input) {
     role,
     sliceId: slice.id,
     dshSessionId,
+    runKey,
     parentSessionId: actor.session.id,
     provider: provider || undefined,
     model: model || undefined,
@@ -487,6 +633,8 @@ export async function spawnTaskSession(ctx, deps, input) {
       acceptance: acceptance || undefined,
       taskId: task ? task.id : undefined,
       spawnedBy: actor.dshSessionId,
+      runKey: runKey || undefined,
+      ...runContext,
     },
   })
   // v6：只读角色（调研）不占写作用域租约。
@@ -531,17 +679,22 @@ export async function spawnTaskSession(ctx, deps, input) {
   // 拍不出来（无 git/沙箱禁 spawn）时返回 undefined，收工时会如实降级为整树口径并标注。
   let baselineSnapshot
   try {
-    const snapRoot = actor.cwd || actor.root
+    // ADR-0013：基线必须采自实际绑定工作树，不能拿 PM 根目录的 HEAD 充当方向树基线。
+    const snapRoot = workspace ? workspace.canonicalRoot : (actor.cwd || actor.root)
     baselineSnapshot = deps.scope && typeof deps.scope.captureWorkspaceSnapshot === 'function'
       ? deps.scope.captureWorkspaceSnapshot(snapRoot, { tag: 'spawn' })
       : undefined
   } catch (error) { baselineSnapshot = undefined }
   const contextPatch = {
     taskId: task ? task.id : undefined,
+    ...(restrictedRequested ? { workspaceReleasePolicy: 'on-session-end' } : {}),
     ...(fenceEpoch !== undefined ? { fenceEpoch } : {}),
     ...(baselineSnapshot ? { baselineSnapshot } : {}),
-    // 会话自己的 cwd：worktree 隔离时它与项目根不同（lumio P1-2）。
-    ...(actor.cwd && actor.cwd !== actor.root ? { worktree: actor.cwd } : {}),
+    // 会话自己的 cwd：只信准入绑定的真实路径；绝不用 actor.cwd（可能是 PM 根）冒充方向树。
+    ...(workspace ? {
+      worktree: workspace.canonicalRoot, workspaceId: workspace.id, workspaceRoot: workspace.canonicalRoot,
+      workspace: { id: workspace.id, canonicalRoot: workspace.canonicalRoot, repoId: workspace.repoId, worktreeId: workspace.worktreeId, branchRef: workspace.branchRef, baselineSha: workspace.baselineSha, mode: workspace.mode, owner: workspace.owner || null, epoch: workspace.lease && workspace.lease.epoch || null },
+    } : (actor.cwd && actor.cwd !== actor.root ? { worktree: actor.cwd } : {})),
   }
   try {
     deps.store.updateSession(db, { id: session.id, context: { ...session.context, ...contextPatch } })
@@ -583,12 +736,15 @@ export async function spawnTaskSession(ctx, deps, input) {
       label: name,
       prompt: [{ type: 'text', text: assignment.text }],
       parent: parentAgent,
-      agentPreset: presetForRole(role),
+      agentPreset: presetForRole(role, { restrictedWrite: restrictedRequested, restrictedHostReady: true }),
+      ...(workspace ? { cwd: workspace.canonicalRoot } : {}),
       ...(Object.keys(agentOptions).length > 0 ? { agentOptions } : {}),
       signal,
     })
+    if (workspace) assertActivatedWorkspace(ctx, deps, activation, dshSessionId, workspace)
   } catch (error) {
     const detail = String(error && error.message ? error.message : error)
+    if (error && error.code === 'WORKSPACE_UNCONFIRMED') { try { await bestEffortStopActivation(ctx, dshSessionId) } catch { /* 保留原始核实失败 */ } }
     // 顺序很重要：先释放租约（释放校验 holder，会话还是 active 才不会被当成人已不在），
     // 再结束会话并写入失败原因，最后回滚任务指派。任一步失败都不覆盖原始错误。
     try {
@@ -604,6 +760,9 @@ export async function spawnTaskSession(ctx, deps, input) {
       })
     } catch (cleanupError) { /* 保留原始错误 */ }
     rollbackTaskAssignment()
+    if (error && error.code === 'WORKSPACE_UNCONFIRMED') {
+      throw fail('WORKSPACE_UNCONFIRMED', detail, { ...(error.details || {}), sessionId: session.id, dshSessionId, taskRolledBack: taskAdvanced, preHostStart: false })
+    }
     const wrapped = fail('SPAWN_FAILED', '任务会话启动失败：' + detail, {
       sessionId: session.id,
       dshSessionId,
@@ -613,17 +772,101 @@ export async function spawnTaskSession(ctx, deps, input) {
       failureCode: 'SPAWN_FAILED',
       taskRolledBack: taskAdvanced,
     })
+    wrapped.details.preHostStart = false
     throw wrapped
   }
   return { session, dshSessionId, lease, assignment, activation, name, fenceEpoch, modelCheck, superseded: superseded ? { sessionId: superseded.id, name: superseded.name, dshSessionId: superseded.dshSessionId } : undefined }
 }
 
+/**
+ * 拉起独立验收执行会话（project-qa，只读工作区/不占租约）。
+ * 旧 session_spawn_qa 与 I2 统一派单共用；统一派单用 runKey 允许同一 Bot 的不同工作项并行。
+ */
+export async function spawnQaSession(ctx, deps, input = {}) {
+  const { actor, slice, action, brief, provider, model, parentAgent, signal } = input
+  const db = actor.db
+  const runKey = input.runKey ? String(input.runKey) : undefined
+  // I7：QA 与任务同样在宿主启动前把 Bot 身份/项目记忆快照写进预登记会话上下文。
+  const runContext = input.runContext && typeof input.runContext === 'object' ? input.runContext : {}
+  // ADR-0013/T32：QA 必须基于干净、已核实的独立只读快照；不持写租约，也不允许落在未确认的 PM 根。
+  if (!declaredChildCwdSupport(ctx, deps)) throw fail('WORKSPACE_UNCONFIRMED', '宿主未声明支持子会话 cwd，无法保证 QA 读取独立只读快照', { reason: 'HOST_CHILD_CWD_UNSUPPORTED', provenance: 'qa', preHostStart: true })
+  if (!input.workspaceId) throw fail('WORKSPACE_UNCONFIRMED', 'QA 缺少已核实的只读提交快照绑定，不会读取 PM 根目录', { reason: 'QA_SNAPSHOT_REQUIRED', preHostStart: true })
+  const qaWorkspaceCheck = verifyWorkspace(db, input.workspaceId, { phase: 'qa-pre-start' })
+  if (!qaWorkspaceCheck.ok) throw fail('WORKSPACE_UNCONFIRMED', 'QA 只读快照未确认或已漂移：' + String((qaWorkspaceCheck.reasons || [qaWorkspaceCheck.status]).join(',')), { reason: qaWorkspaceCheck.reasons || [qaWorkspaceCheck.status], workspaceId: input.workspaceId, preHostStart: true })
+  const qaWorkspace = qaWorkspaceCheck.binding
+  if (!qaWorkspace || qaWorkspace.mode !== 'readonly-snapshot' || !qaWorkspace.verified) throw fail('WORKSPACE_UNCONFIRMED', 'QA 必须使用 confirmed 的 readonly-snapshot 绑定', { reason: 'QA_BINDING_NOT_READONLY', preHostStart: true })
+  const qaWorkspaceContext = { workspaceId: qaWorkspace.id, workspace: { id: qaWorkspace.id, canonicalRoot: qaWorkspace.canonicalRoot, repoId: qaWorkspace.repoId, worktreeId: qaWorkspace.worktreeId, branchRef: qaWorkspace.branchRef, baselineSha: qaWorkspace.baselineSha, mode: qaWorkspace.mode, readonly: true } }
+  Object.assign(runContext, qaWorkspaceContext)
+  let name = '验收-' + slice.key + '-' + action
+  if (runKey) {
+    try {
+      if (db.db.prepare("SELECT id FROM sessions WHERE project_id=? AND name=? AND status='active'").get(db.projectId, name)) name = name + ' · ' + runKey.slice(-8)
+    } catch (error) { /* 交由唯一约束报错 */ }
+  }
+  const dshSessionId = newId('qa')
+  const session = deps.store.createSession(db, {
+    name, kind: 'qa', role: '测试', sliceId: slice.id, dshSessionId,
+    parentSessionId: actor.session.id, provider: provider || undefined, model: model || undefined,
+    runKey, context: { action, brief: String(brief || '').slice(0, 8000), spawnedBy: actor.dshSessionId, qa: true, runKey, ...runContext },
+  })
+  const text = [
+    '【独立验收会话】切片「' + slice.title + '」(' + slice.key + ')',
+    '你的职责：独立验证这次交付是否达到验收标准。**不要改产品代码、不要改测试把红的改绿**。',
+    '验收标准：' + (slice.acceptance && Object.keys(slice.acceptance).length > 0 ? JSON.stringify(slice.acceptance) : '（切片未声明验收标准，请按 PM 交代与文档判断）'),
+    '', 'PM 交代：', brief, '',
+    'available 工具：project_status / project_brief / doc_list / doc_get / task_list / slice_list / evidence_add / slice_verify / session_finish_qa。',
+    '做完后：evidence_add 记录可复核证据（原样贴命令与输出摘要），再调 slice_verify（verifiedBy 写人名）。',
+    '如果没通过：**不要** slice_verify，用 evidence_add 记录失败证据，并在交接里写清缺陷与复现步骤。',
+    '无论过不过，**最后都要调 session_finish_qa(verdict=passed|rejected, summary=...) 离场**：',
+    '它只结束你自己，不改切片状态。不调它，这条会话会永久 active，同切片就再也拉不起复验。',
+  ].join('\n')
+  const agentOptions = {}
+  if (provider) agentOptions.provider = provider
+  if (model) agentOptions.model = model
+  agentOptions.cwd = qaWorkspace.canonicalRoot
+  try {
+    const qaActivation = await ctx.subagents.startActivation({
+      delivery: 'parent', provider: 'spawn', childId: dshSessionId, label: name,
+      prompt: [{ type: 'text', text }], parent: parentAgent,
+      agentPreset: 'project-qa', signal, cwd: qaWorkspace.canonicalRoot,
+      ...(Object.keys(agentOptions).length > 0 ? { agentOptions } : {}),
+    })
+    assertActivatedWorkspace(ctx, deps, qaActivation, dshSessionId, qaWorkspace)
+  } catch (error) {
+    const detail = String(error && error.message ? error.message : error)
+    if (error && error.code === 'WORKSPACE_UNCONFIRMED') { try { await bestEffortStopActivation(ctx, dshSessionId) } catch { /* 保留原始核实失败 */ } }
+    try { deps.store.endSession(db, { id: session.id, status: 'failed', failureCode: error && error.code === 'WORKSPACE_UNCONFIRMED' ? 'WORKSPACE_UNCONFIRMED' : 'SPAWN_FAILED', failureDetail: detail }) } catch (cleanupError) { /* 保留原始错误 */ }
+    if (error && error.code === 'WORKSPACE_UNCONFIRMED') throw fail('WORKSPACE_UNCONFIRMED', detail, { ...(error.details || {}), sessionId: session.id, preHostStart: false })
+    throw fail('SPAWN_FAILED', '拉起验收会话失败：' + detail, { sessionId: session.id })
+  }
+  return { session, dshSessionId, name, text, workspace: qaWorkspace }
+}
+
+/**
+ * 统一 Run 的执行会话被释放/重启对账中断时，同步把 Run/Assignment 置为 failed、释放工作项占用。
+ * 只处理 unified 派单写入的 context.runId；不触碰旧路径的 Session/Run 语义。
+ * 这样重启后不会出现「sessions 已 interrupted，但 control_runs 还 running、工作项被永久占用」。
+ */
+export function syncUnifiedRunOnInterrupt(db, sessionRow, failureCode, failureDetail) {
+  if (!db || !sessionRow) return false
+  // 生命周期同步只有一份实现（run-lifecycle.js）：正常收工/失败/中断共用同一事务映射。
+  return Boolean(syncLifecycleRunOnInterrupt(db, sessionRow, failureCode, failureDetail))
+}
+
 /** 找当前 active PM 会话行。 */
 export function findPmSession(deps, db) {
+  // 任职表是权威：在任 PM 可能是旧 kind=pm 行，也可能是被任命的普通 Bot 主会话。
+  let lookupFailed = false
   try {
-    const rows = deps.store.listSessions(db, { kind: 'pm', status: 'active' })
-    if (rows.length > 0) return rows[0]
-  } catch (error) { /* 查询失败按无 PM 处理 */ }
+    const row = findPmMainSessionRow(db)
+    if (row) return row
+  } catch (error) { lookupFailed = true /* 仅最小替身/旧库缺表时兼容；真实冲突仍返回 undefined */ }
+  if (lookupFailed) {
+    try {
+      const rows = deps.store.listSessions(db, { kind: 'pm', status: 'active' })
+      if (rows.length > 0) return rows[0]
+    } catch (error) { /* 查询失败按无 PM 处理 */ }
+  }
   if (deps.project && typeof deps.project.pmEnsure === 'function') {
     try { return deps.project.pmEnsure(db) || undefined } catch (error) { /* 忽略 */ }
   }
@@ -709,7 +952,7 @@ export async function notifyPm(ctx, deps, db, input = {}) {
  */
 export function reconcileStaleSessions(ctx, registry, deps) {
   const result = {
-    projects: 0, checked: 0, interrupted: 0, leasesReleased: 0,
+    projects: 0, checked: 0, interrupted: 0, runsInterrupted: 0, runsRecovered: 0, leasesReleased: 0,
     orphanLeases: 0, phantomTasks: 0, errors: [],
     // 2026-12-09：把「谁被中断了」也带回去 —— 只给计数的话，PM 只能知道「有 3 个没了」，
     // 不知道是哪个、为什么。调用方（reconcileOnReady）用它组一条失联通知。
@@ -746,6 +989,10 @@ export function reconcileStaleSessions(ctx, registry, deps) {
         })
         result.interrupted += 1
         result.interruptedSessions.push({ sessionId: row.id, name: row.name, sliceId: row.sliceId || null, kind: row.kind, failureCode: 'HOST_RESTART' })
+        // 统一派单的执行会话：Run/Assignment 同步失败，工作项释放占用，不能把已中断执行继续显示为 running。
+        try {
+          if (syncUnifiedRunOnInterrupt(db, row, 'HOST_RESTART', '宿主重启对账：' + String(row.dshSessionId || '-'))) result.runsInterrupted = (result.runsInterrupted || 0) + 1
+        } catch (error) { result.errors.push({ sessionId: row.id, step: 'syncUnifiedRunOnInterrupt', message: String((error && error.message) || error) }) }
       } catch (error) {
         result.errors.push({ sessionId: row.id, step: 'endSession', message: String((error && error.message) || error) })
       }
@@ -763,6 +1010,29 @@ export function reconcileStaleSessions(ctx, registry, deps) {
           }
         } catch (error) { /* 租约释放失败忽略（下一轮对账还会看到它） */ }
       }
+    }
+    // 已中断/已释放的统一执行遗留的 active Run：可能来自旧版本对账（当时只改了 sessions，没同步 Run）。
+    // 按 runId 与执行会话上下文精确匹配后补做同步；没有映射的旧 Run 不在这里猜测。
+    let openRuns = []
+    try {
+      openRuns = db.db.prepare("SELECT id, dsh_session_id FROM control_runs WHERE project_id=? AND status IN ('queued','claimed','running','waiting_human','paused')").all(db.projectId)
+    } catch (error) { openRuns = [] }
+    for (const run of openRuns) {
+      let srow
+      try { srow = deps.store.findSessionByDshId(db, run.dsh_session_id) } catch (error) { srow = undefined }
+      if (!srow || srow.status === 'active') continue
+      const sctx = srow.context && typeof srow.context === 'object' ? srow.context : parseJson(srow.context_json, {}) || {}
+      if (sctx.runId !== run.id) continue
+      try {
+        // P0：按执行会话真实终态恢复，而不是一律当 HOST_RESTART 中断。done→succeeded/completed/done；failed/interrupted→failed；ended→cancelled。
+        const settled = syncLifecycleRunOnSessionEnd(db, srow, {
+          status: srow.status, failureCode: srow.failureCode, failureDetail: srow.failureDetail, at: srow.endedAt,
+        })
+        if (settled && settled.changed) {
+          if (settled.runStatus === 'failed') result.runsInterrupted = (result.runsInterrupted || 0) + 1
+          else result.runsRecovered = (result.runsRecovered || 0) + 1
+        }
+      } catch (error) { result.errors.push({ runId: run.id, step: 'syncOrphanUnifiedRun', message: String((error && error.message) || error) }) }
     }
     // 孤儿租约：持租会话已经结束 → 租约永远挡着新会话。清掉并记数。
     let leaseRows = []

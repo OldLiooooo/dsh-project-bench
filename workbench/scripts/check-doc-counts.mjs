@@ -104,56 +104,24 @@ export function measure() {
 }
 
 /**
- * 规范句断言：把文档里「必须与代码一致」的那一句原样写下来，用包含判定。
- * 这样文档改一个字（比如把 27 改成 30）会被抓到，讲历史的段落不会被误判。
+ * 规范句断言：把仍然现行的文档里「必须与代码一致」的那一句原样写下来，用包含判定。
+ *
+ * 2026-12-21：v1 的 docs/workbench-design-logic.zh.md 已归档到
+ * docs/archive/pre-bot-v1/，不再作为现行设计；它里面的计数是 2026-11 的历史快照，
+ * 不能拿来对今天的代码（Bot 化后 schema v19 已有 72 张表）。所以它的 7 条断言随归档一起停用，
+ * 只保留仍然现行的 README 两条。
  */
 const CLAIMS = [
-  {
-    file: 'docs/workbench-design-logic.zh.md',
-    label: '【插件】一行：工具/表/触发器',
-    contains: (a) => `${a.tools} 个工具、${a.tables} 张表（23 普通 + 1 FTS5 虚拟）、${a.triggers} 个触发器`,
-  },
-  {
-    file: 'docs/workbench-design-logic.zh.md',
-    label: '能拒绝的状态机一行',
-    contains: (a) => `阶段机 + 门禁 + 租约 + ${a.triggers} 个 DB 触发器`,
-  },
-  {
-    file: 'docs/workbench-design-logic.zh.md',
-    label: '存储层一行',
-    contains: (a) => `ProjectDb（单实例）→ ${a.tables} 表（23 普通 + 1 FTS5 虚拟）+ ${a.triggers} 触发器`,
-  },
-  {
-    file: 'docs/workbench-design-logic.zh.md',
-    label: '通道层一行',
-    contains: (a) => `HTTP ${a.routes} 路由`,
-  },
-  {
-    file: 'docs/workbench-design-logic.zh.md',
-    label: '能力层一行（工具数）',
-    contains: (a) => `能力层：${a.tools} 个工具`,
-  },
-  {
-    // v6：这一句曾经同时漂了三个数（工具 30/31、PM 可见 26/27、「验收独有 1」其实是共享）
-    file: 'docs/workbench-design-logic.zh.md',
-    label: '工具可见数一行（PM/任务/验收）',
-    contains: (a) => `PM 可见 ${a.pmVisible}，任务可见 ${a.taskVisible}，验收（qa）可见 ${a.qaVisible}`,
-  },
-  {
-    file: 'docs/workbench-design-logic.zh.md',
-    label: '空 catch 缺口行',
-    contains: (a) => `${a.catchEmpty} 个空 catch 仍在（共 ${a.catchTotal} 个 catch`,
-  },
   {
     // 2026-12-09 修：这条规则一直指向 README.md（中文版），而英文文案在 README.en.md —
     // 于是它从建立起就不可能通过，属于「检查器自己有 bug」，不是文档漂移。
     file: 'README.en.md',
-    label: 'host 模块 + client 行数（英）',
+    label: 'host 模块数（英）',
     contains: (a) => `host runtime (${a.hostModules} modules)`,
   },
   {
     file: 'README.md',
-    label: 'host 模块 + client 行数（中）',
+    label: 'host 模块数（中）',
     contains: (a) => `Host 运行时（${a.hostModules} 个模块）`,
   },
 ]

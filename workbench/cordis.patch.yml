@@ -360,3 +360,91 @@
             name: '@deepseek-ai/dsh-tool-present'
 # 注意：不挂 delegation（调研不再拉子 agent —— 那会让「谁在查」变得不可追）、
 # 不挂 tool-ask-user（调研不直接问用户，问题回 PM）。
+
+# ── 7) 受限写 worker preset（ADR-0013/T32 的受控工具面方案；独立新增，不改 project-task） ──
+# 工具面即权限：这里刻意不挂 tool-pwsh/tool-bash、tool-jobs、delegation、tool-web。
+# 仅保留目录内 read/write/edit/search、todo 与上下文压缩。不能把它描述为 OS 级沙箱。
+# DSH 0.3.0-rc.4：宿主/Agent 自作用域注册的工具（例如 CUA 的 cua_run_code）不会被
+# agent.ctx.tools.restrict({allow}) 过滤；因此本 preset 自己挂一个原生的
+# tool-registry-native root，并用 config.allow 精确批准模型可声明/可调用的工具名单。
+# 名单须与 host/tools/restricted-surface.js 的 restrictedToolAllowlist() 完全一致（离线测试会比对）。
+- insert:
+    - id: preset-project-task-restricted
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: project-task-restricted
+        name: 项目任务会话（受限写）
+        description: 受限写实现会话：已确认工作树内读取搜索，仅授权路径内写入编辑；无原始 shell、后台任务、外网或嵌套委派。
+        order: 14
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                你是软件项目工作台的受限写任务会话（当前模型 {{model}}）。你只对 PM 负责，不直接问用户；
+                只在已确认的方向工作树内读取和搜索；只在授权路径（grantedPaths）内写入和编辑文件，按切片验收标准实现并写清交接。
+                你没有原始 shell、后台任务、嵌套代理或外网工具；需要运行测试或越出文件工具能力时，
+                如实报告给 PM，不伪造命令结果，不绕过限制。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-registry-native
+            name: '@deepseek-ai/dsh-tool-registry-native'
+            config:
+              allow:
+                - read
+                - read_image
+                - write
+                - edit
+                - glob
+                - grep
+                - todo_write
+                - criteria_list
+                - doc_get
+                - doc_list
+                - doc_write
+                - evidence_add
+                - project_brief
+                - project_recall
+                - project_status
+                - session_finish_task
+                - session_list
+                - session_task_report
+                - slice_list
+                - task_list
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: true
+              edit: true
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true

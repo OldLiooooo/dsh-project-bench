@@ -229,7 +229,7 @@ export const docWrite = {
 /** evidence_add：任务会话记录可复核证据。 */
 export const evidenceAdd = {
   name: 'evidence_add',
-  description: '记录证据（测试输出/命令结果/评审记录/截图引用等）。收工前至少 1 条；resultSummary 必须能复核（原样贴命令与关键输出摘要）。',
+  description: '记录证据（测试输出/命令结果/评审记录/截图引用等）。收工前至少 1 条；resultSummary 必须能复核（原样贴命令与关键输出摘要）。注意（ADR-0014）：Bot/QA 自述记为 declared，只用于展示与收工留痕，不推进验收/合入/发布；推进需要宿主 checker 签名生成的 observed 证据或受信 collector 证据。',
   parameters: params({
     kind: S('证据类型：test|command|review|diff|screenshot|doc|other'),
     resultSummary: S('结果摘要（命令 + 关键输出/结论）'),
@@ -264,9 +264,24 @@ export const evidenceAdd = {
       exitCode: args.exitCode === undefined || args.exitCode === null ? undefined : Number(args.exitCode),
       resultSummary: requireText(args.resultSummary, 'resultSummary'),
       createdBy: actor.dshSessionId,
+      // ADR-0014：Bot/QA 自述默认 declared —— 只展示，不推进验收/合入/发布。source 列留痕供验证权威识别。
+      source: 'declared',
     })
     notifyWrite(deps, actor)
-    return { evidence: evidence }
+    const trust = { level: 'declared', origin: 'declared', trusted: false, countsForAdvancement: false, reason: 'DECLARED_EVIDENCE_NOT_TRUSTED' }
+    const declaredEvidence = {
+      ...evidence,
+      source: 'declared',
+      origin: 'declared',
+      provenance: { origin: 'declared', signer: actor.role || 'bot', sessionId: actor.dshSessionId, recordedAt: nowIso() },
+      trustLevel: 'declared',
+      countsForAdvancement: false,
+    }
+    return {
+      evidence: declaredEvidence,
+      trust,
+      advancement: { allowed: false, reason: 'DECLARED_EVIDENCE_NOT_TRUSTED', note: 'Bot 自述证据只用于展示/收工留痕；推进验收、合入、发布需要宿主 checker 签名的 observed 证据或受信 collector 证据。' },
+    }
   },
 }
 
@@ -573,6 +588,10 @@ export const sessionFinishTask = {
     const ended = deps.store.endSession(db, {
       id: actor.session.id,
       status: status,
+      // session_finish_task is executed by the owning worker itself: this is an explicit self-stop
+      // proof, including status='failed' with its reported failureCode. It is the only non-hook
+      // path allowed to auto-release a restricted workspace; timeout/supersede guesses must not.
+      writerStopConfirmed: true,
       handoffId: handoffDoc.doc.id,
       // 失败必须留原因（v4）：只写 status='failed' 的会话，重启对账/面板/PM 都无法回答「为什么失败」。
       failureCode: status === 'failed' ? (optionalText(args.failureCode) || 'TASK_REPORTED_FAILED') : undefined,
@@ -613,6 +632,10 @@ export const sessionFinishTask = {
         status: finishedSlice.status,
       },
       sliceBefore: { status: slice.status, ownerRole: slice.ownerRole },
+      // T32/R16: for explicitly opted-in restricted worker sessions, store.endSession settled the
+      // workspace lease after committing the session terminal state. Report the real outcome
+      // (released / held-orphan / failed) instead of letting callers assume it was released.
+      workspace: ended.workspaceSettlement || null,
       handoff: { docId: handoffDoc.doc.id, version: handoffDoc.version.version, created: handoffDoc.created },
       evidenceCount: evidenceCount,
       files: files,

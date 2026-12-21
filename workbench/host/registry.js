@@ -8,6 +8,13 @@ import { ProjectDb, fail } from './db.js'
 import { newId, nowIso, parseJson, sha256 } from './util.js'
 import * as projectDefaults from './project-defaults.js'
 import { mapSessionRow, listStages } from './snapshot.js'
+import { ensureDefaultPmBot } from './bot-membership.js'
+// ADR-0018 / T06：恢复保护。只读判定本身不写任何文件；仅当控制账本已配置或已存在时才做实例登记。
+import { recoveryAccess, peekProjectId, createRecoveryService, controlDbPath } from '../application/recovery-service.js'
+// ADR-0014：受保护验收权威只由宿主组合根显式登记；默认保持 fail-closed。
+import { controlPlaneFor } from './control-plane.js'
+import { registerAcceptanceAuthority } from '../evidence/trust.js'
+import { authorityForDb, KEY_FILE_NAME } from '../application/delivery-provenance.js'
 
 const PROJECT_DIR = projectDefaults.PROJECT_DIR ?? '.project'
 // DEFAULT_STAGE_TEMPLATE 只是「project.json 没给模板时」的回退值（W2）。
@@ -235,9 +242,140 @@ export function projectPaths(root, options = {}) {
   }
 }
 
-export function createRegistry(ctx) {
+/**
+ * ADR-0014 受保护验收权威的宿主组合根登记 helper。
+ * 只应由宿主启动/组合根在操作员显式 opt-in 后调用（见 index.js），不是 agent 工具。
+ * 登记对象就是控制面 delivery 服务使用的同一个 provenanceAuthority（同一验签密钥），
+ * 避免另建权威导致“注册的权威”和“验收使用的权威”各签各的。重复调用幂等。
+ */
+export function registerTrustedAcceptanceAuthority(db) {
+  if (!db || typeof db !== 'object') throw new Error('registerTrustedAcceptanceAuthority 需要 ProjectDb')
+  if (db.readOnly === true) {
+    // 只读恢复句柄不能实例化控制面（controlPlaneFor 会初始化 chat schema 并写库，SQLite 只读连接会拒绝）。
+    // 若项目已有本地 provenance 密钥，登记由同一密钥文件构造的等效权威（与可写控制面同 keyId/secret）；
+    // 没有密钥 → 没有本地权威签过的证据可验，保持未登记并跳过，绝不在只读打开期间写库或造新密钥。
+    if (typeof db.file !== 'string' || db.file === ':memory:') return null
+    const keyFile = join(dirname(db.file), 'provenance', KEY_FILE_NAME)
+    if (!existsSync(keyFile)) return null
+    const authority = authorityForDb(db)
+    if (!authority || typeof authority.verify !== 'function') {
+      throw new Error('project-workbench: 只读句柄缺少可用的等效 provenanceAuthority，无法启用受信验收权威')
+    }
+    registerAcceptanceAuthority(db, authority)
+    return authority
+  }
+  const plane = controlPlaneFor(db)
+  const authority = plane && plane.provenanceAuthority
+  if (!authority || typeof authority.verify !== 'function') {
+    throw new Error('project-workbench: 控制面缺少可用的 provenanceAuthority，无法启用受信验收权威')
+  }
+  registerAcceptanceAuthority(db, authority)
+  return authority
+}
+
+export function createRegistry(ctx, registryOptions = {}) {
   /** @type {Map<string, ProjectDb>} 规范根 → 打开的 ProjectDb */
   const projects = new Map()
+  /** @type {Map<string, ProjectDb>} 恢复只读期间返回的只读句柄（与可写句柄分开缓存） */
+  const readonlyProjects = new Map()
+  // 由宿主组合根显式打开（默认 false → 不登记任何验收权威，保持 ADR-0014 fail-closed）。
+  let trustAcceptanceAuthority = false
+
+  /** 新打开的句柄交给组合根登记；失败向上抛出（不静默返回一个未受信的句柄）。 */
+  function registerOpened(db) {
+    if (!db || !trustAcceptanceAuthority) return db
+    registerTrustedAcceptanceAuthority(db)
+    return db
+  }
+  const instanceId = registryOptions.instanceId || process.env.PROJECT_WORKBENCH_INSTANCE_ID || newId('inst')
+  const recoveryOptions = { controlDir: registryOptions.controlDir, instanceId }
+  let recoveryService
+
+  /** 恢复访问判定（只读账本；不会创建目录/文件）。 */
+  function accessOf(root, projectId) {
+    return recoveryAccess({ root, projectId, ...recoveryOptions })
+  }
+
+  /** 是否启用账本级实例登记：显式配置了控制目录，或默认账本文件已经存在。 */
+  function ledgerConfigured() {
+    if (registryOptions.controlDir || process.env.PROJECT_WORKBENCH_CONTROL_DIR || process.env.PROJECT_WORKBENCH_RECOVERY_CONTROL_DIR) return true
+    try { return existsSync(controlDbPath(recoveryOptions.controlDir)) } catch { return false }
+  }
+
+  /** 控制账本启用时登记本实例；冲突 → 返回 ok:false（调用方转只读）。 */
+  function claimInstance(root, projectId) {
+    if (!ledgerConfigured() || !projectId) return { ok: true, skipped: true }
+    try {
+      if (!recoveryService) recoveryService = createRecoveryService({ controlDir: recoveryOptions.controlDir })
+      return recoveryService.registerInstance({ projectId, root, instanceId, pid: process.pid })
+    } catch (error) {
+      return { ok: false, reason: 'control_ledger_unavailable', error }
+    }
+  }
+
+  /** 给可写 ProjectDb 装上动态只读守卫：打开时未登记入实例账本的旧句柄，在账本/恢复出现后下一次写前即拒绝。 */
+  function attachWritableGuard(db, workspace, registeredAtOpen) {
+    if (typeof db.writableGuard === 'function') return
+    db.writableGuard = () => {
+      const current = accessOf(workspace.root, db.projectId)
+      if (current.readOnly) return current
+      if (!registeredAtOpen && ledgerConfigured()) {
+        return { ...current, readOnly: true, reasons: [...new Set([...(current.reasons || []), 'instance_unregistered_after_recovery'])] }
+      }
+      return current
+    }
+  }
+
+  /** 恢复只读句柄：SQLite readOnly 连接，写入抛 PROJECT_READ_ONLY；不迁移、不 bootstrap、不写 project.json。 */
+  function openReadOnly(workspace, paths, access) {
+    if (!existsSync(paths.dbPath)) return undefined
+    const key = cacheKey(workspace.root)
+    const cached = readonlyProjects.get(key)
+    if (cached) {
+      cached.access = access
+      cached.recovery = access
+      try { return registerOpened(cached) } catch (error) { readonlyProjects.delete(key); try { cached.close() } catch { /* */ } throw error }
+    }
+    const json = readProjectJson(paths.jsonPath)
+    let db
+    try {
+      db = new ProjectDb(paths.dbPath, { readOnly: true, projectId: json?.projectId, root: workspace.root })
+    } catch (error) {
+      throw projectError('PROJECT_DB_ERROR', 'cannot open project database read-only at ' + paths.dbPath + ': ' + error.message, 500)
+    }
+    db.access = access
+    db.recovery = access
+    readonlyProjects.set(key, db)
+    try { return registerOpened(db) } catch (error) { readonlyProjects.delete(key); try { db.close() } catch { /* */ } throw error }
+  }
+
+  /** 读取句柄前先判定：只读时清掉可写缓存并返回只读句柄；可写时清掉只读缓存。 */
+  function gateOpen(workspace) {
+    const paths = projectPaths(workspace.root)
+    const json = readProjectJson(paths.jsonPath)
+    const projectId = json?.projectId || peekProjectId(workspace.root)
+    const access = accessOf(workspace.root, projectId)
+    const key = cacheKey(workspace.root)
+    if (access.readOnly) {
+      const cachedWritable = projects.get(key)
+      if (cachedWritable) { try { cachedWritable.close() } catch { /* */ } projects.delete(key) }
+      return { readOnly: true, access, handle: openReadOnly(workspace, paths, access) || null }
+    }
+    const cachedReadOnly = readonlyProjects.get(key)
+    if (cachedReadOnly) { try { cachedReadOnly.close() } catch { /* */ } readonlyProjects.delete(key) }
+    return { readOnly: false, access, handle: null }
+  }
+
+  function invalidate(reference) {
+    let root
+    try { root = rootForWorkspace(reference).root } catch { root = reference }
+    const key = cacheKey(root)
+    for (const map of [projects, readonlyProjects]) {
+      const db = map.get(key)
+      if (db) { try { db.close() } catch { /* */ } map.delete(key) }
+    }
+    return true
+  }
 
   /**
    * 无 GUI 的 profile（headless/CLI）没有 workspaceRegistry：此时以「已初始化的 .project」为唯一准入。
@@ -308,6 +446,7 @@ export function createRegistry(ctx) {
    */
   function migrateLegacyStore(root, options = {}) {
     const paths = projectPaths(root)
+    if (accessOf(root).readOnly) throw projectError('PROJECT_READ_ONLY', '项目处于恢复只读/归属冲突/归档状态，拒绝迁移存储：' + root, 423)
     const status = migrationStatus(root)
     if (paths.storeRoot === paths.legacyLocalDir) throw projectError('STORE_LOCAL_MODE', '当前是 local 模式（PROJECT_WORKBENCH_STORE=local），不需要迁移', 409)
     if (status.storeHasData && options.overwrite !== true) {
@@ -395,14 +534,34 @@ export function createRegistry(ctx) {
 
   function openDb(workspace) {
     const paths = projectPaths(workspace.root)
+    const preJson = readProjectJson(paths.jsonPath)
+    const prePid = preJson?.projectId || peekProjectId(workspace.root)
+    // T06：恢复标记 / 实例归属冲突 / 归档 → 只读进入，不走自动迁移、不 bootstrap、不写任何文件。
+    let access = accessOf(workspace.root, prePid)
+    if (access.readOnly) return openReadOnly(workspace, paths, access) || undefined
     // 老库兼容：数据还在工作区 .project/，外部 store 是空的 → 自动搬一次（**复制**，旧数据保留）。
     // 不静默升级库结构，只换位置；原件保留意味着随时可回滚（rm store 即回到旧布局）。
     if (paths.external && !existsSync(paths.dbPath) && existsSync(join(paths.legacyLocalDir, DB_FILE))) {
       try { migrateLegacyStore(workspace.root, { overwrite: false }) } catch (error) { /* 迁移失败则按未初始化处理 */ }
     }
     if (!existsSync(paths.dbPath)) return undefined
-    mkdirLayout(paths)
     const json = readProjectJson(paths.jsonPath)
+    const pid = json?.projectId || prePid || peekProjectId(workspace.root)
+    if (pid !== prePid) {
+      access = accessOf(workspace.root, pid)
+      if (access.readOnly) return openReadOnly(workspace, paths, access) || undefined
+    }
+    // 账本启用时登记本实例；冲突/账本不可用 → 不写项目库，只读返回。
+    let registeredAtOpen = false
+    if (ledgerConfigured() && pid) {
+      const claim = claimInstance(workspace.root, pid)
+      registeredAtOpen = claim.ok === true && claim.skipped !== true
+      if (!claim.ok) {
+        const reasons = [...(access.reasons || []), claim.reason === 'instance_excluded' ? 'instance_excluded' : 'instance_ownership_conflict']
+        return openReadOnly(workspace, paths, { ...access, readOnly: true, reasons: [...new Set(reasons)], timersAllowed: false, autoPublishAllowed: false }) || undefined
+      }
+    }
+    mkdirLayout(paths)
     let db
     try {
       db = new ProjectDb(paths.dbPath, {
@@ -417,6 +576,17 @@ export function createRegistry(ctx) {
     ensureProjectJson(db, paths, workspace, undefined)
     bootstrapStages(db, workspace, stageTemplateFor(readProjectJson(paths.jsonPath)).template)
     ensureProjectGitignore(paths.projectDir)
+    // 打开后再核对一次（例如另一实例在我们打开期间写入恢复标记）：只读则关闭可写句柄转只读。
+    const after = accessOf(workspace.root, db.projectId)
+    if (after.readOnly) {
+      try { db.close() } catch { /* */ }
+      return openReadOnly(workspace, paths, after) || undefined
+    }
+    db.access = after
+    db.recovery = after
+    // ADR-0018/T06 冷启动缺口：打开时没有控制账本的旧句柄不在实例台账里。之后账本/恢复出现时，
+    // 每次事务写前重读恢复状态；旧句柄不能借“当时还没启用”继续写，也不能自动追认为 active。
+    attachWritableGuard(db, workspace, registeredAtOpen)
     return db
   }
 
@@ -482,15 +652,23 @@ export function createRegistry(ctx) {
     // open({create:true}) 等价 ensure：未初始化的 workspace 也要能进（否则永远走不到创建分支）。
     const workspace = rootForWorkspace(reference, wantsCreate ? { allowCreate: true } : {})
     const key = cacheKey(workspace.root)
+    // ADR-0018：每次 open 都重新判定恢复访问；只读时关闭/跳过可写缓存，返回只读句柄。
+    const gate = gateOpen(workspace)
+    if (gate.readOnly) {
+      if (gate.handle) return gate.handle
+      if (wantsCreate) return ensure(workspace.root, { name: options.name, workspaceId: workspace.workspaceId })
+      return undefined
+    }
     const cached = projects.get(key)
-    if (cached) return cached
+    if (cached) return registerOpened(cached)
     const db = openDb(workspace)
     if (!db) {
       if (wantsCreate) return ensure(workspace.root, { name: options.name, workspaceId: workspace.workspaceId })
       return undefined
     }
+    if (db.readOnly || (db.access && db.access.readOnly)) return db
     projects.set(key, db)
-    return db
+    try { return registerOpened(db) } catch (error) { projects.delete(key); try { db.close() } catch { /* */ } throw error }
   }
 
   function ensure(reference, options = {}) {
@@ -499,11 +677,17 @@ export function createRegistry(ctx) {
       ? rootForWorkspace(options.workspaceId, { allowCreate: true })
       : rootForWorkspace(options.root !== undefined ? options.root : reference, { allowCreate: true })
     const key = cacheKey(workspace.root)
-    if (projects.has(key)) return projects.get(key)
+    const gate = gateOpen(workspace)
+    if (gate.readOnly) {
+      if (gate.handle) return gate.handle
+      throw projectError('PROJECT_READ_ONLY', '项目处于恢复只读/归属冲突/归档状态，不能初始化或写入：' + workspace.root, 423)
+    }
+    if (projects.has(key)) return registerOpened(projects.get(key))
     const paths = projectPaths(workspace.root)
     mkdirLayout(paths)
     ensureProjectGitignore(paths.projectDir)
     const json = readProjectJson(paths.jsonPath)
+    const dbExisted = existsSync(paths.dbPath)
     let db
     try {
       db = new ProjectDb(paths.dbPath, {
@@ -516,8 +700,31 @@ export function createRegistry(ctx) {
     }
     ensureProjectJson(db, paths, workspace, options.name)
     bootstrapStages(db, workspace, stageTemplateFor(readProjectJson(paths.jsonPath)).template)
+    // 只有全新数据库才配默认 PM Bot 与 unified 调度；已有旧库即使经 ensure 重开也保持原数据/旧模式，迁移须显式提交。
+    if (!dbExisted) {
+      try { ensureDefaultPmBot(db) } catch { /* 默认成员失败不阻断项目库打开；由控制面预检修复 */ }
+      if (db.getMeta('scheduler.mode') === undefined) db.setMeta('scheduler.mode', 'unified')
+    }
+    // 新建/重开：账本启用时登记本实例；冲突或标记只读 → 关闭可写句柄并只读返回（不再写入）。
+    const accessAfter = accessOf(workspace.root, db.projectId)
+    let finalAccess = accessAfter
+    let registeredAtOpen = false
+    if (!accessAfter.readOnly && ledgerConfigured()) {
+      const claim = claimInstance(workspace.root, db.projectId)
+      registeredAtOpen = claim.ok === true && claim.skipped !== true
+      if (!claim.ok) finalAccess = { ...accessAfter, readOnly: true, reasons: [...new Set([...(accessAfter.reasons || []), claim.reason === 'instance_excluded' ? 'instance_excluded' : 'instance_ownership_conflict'])], timersAllowed: false, autoPublishAllowed: false }
+    }
+    if (finalAccess.readOnly) {
+      try { db.close() } catch { /* */ }
+      const ro = openReadOnly(workspace, paths, finalAccess)
+      if (ro) return ro
+      throw projectError('PROJECT_READ_ONLY', '项目处于恢复只读/归属冲突状态，不能初始化或写入：' + workspace.root, 423)
+    }
+    db.access = finalAccess
+    db.recovery = finalAccess
+    attachWritableGuard(db, workspace, registeredAtOpen)
     projects.set(key, db)
-    return db
+    try { return registerOpened(db) } catch (error) { projects.delete(key); try { db.close() } catch { /* */ } throw error }
   }
 
   function listProjects() {
@@ -529,17 +736,28 @@ export function createRegistry(ctx) {
       } catch (error) {
         return { ...base, exists: false, error: { code: error.code || 'PROJECT_DB_ERROR', message: error.message } }
       }
-      if (!db) return { ...base, exists: false, initialized: false }
+      if (!db) {
+        // 已登记工作区可能只是尚未初始化：目录存在时不能说“目录不存在”，否则用户找不到初始化入口。
+        let exists = existsSync(entity.path)
+        if (!exists) { try { exists = existsSync(projectPaths(entity.path).jsonPath) || existsSync(projectPaths(entity.path).dbPath) } catch { /* 保留目录探测结果 */ } }
+        return { ...base, exists, initialized: false }
+      }
       const project = db.project() || {}
       const stages = listStages(db)
       const current = stages.find((stage) => stage.status === 'active') || stages[stages.length - 1] || null
       const pending = db.db.prepare("SELECT COUNT(*) AS n FROM decisions WHERE project_id = ? AND status = 'pending'").get(db.projectId)
+      const access = db.access || accessOf(entity.path, db.projectId)
       return {
         workspaceId: entity.id,
         root: entity.path,
         title: entity.title || entity.path,
         exists: true,
         initialized: true,
+        // ADR-0018 / T06：下游（control-hooks、派单入口）据此跳过自动派单/定时/补发。
+        readOnly: Boolean(access.readOnly),
+        timersAllowed: access.timersAllowed !== false,
+        autoPublishAllowed: access.autoPublishAllowed !== false,
+        access,
         project: {
           id: db.projectId,
           name: project.name || entity.title,
@@ -575,6 +793,8 @@ export function createRegistry(ctx) {
     const jsonPath = projectPaths(workspace.root).jsonPath
     const before = readProjectJson(jsonPath)
     if (!before || typeof before !== 'object') throw fail('NOT_FOUND', 'project.json 不存在或不可解析：' + jsonPath)
+    const access = accessOf(workspace.root, before.projectId)
+    if (access.readOnly) throw projectError('PROJECT_READ_ONLY', '项目处于恢复只读/归属冲突/归档状态，拒绝修改 project.json（' + access.reasons.join(',') + '）', 423)
     const after = { ...before, ...(patch && typeof patch === 'object' ? patch : {}) }
     const changed = Object.keys(after).filter((key) => JSON.stringify(after[key]) !== JSON.stringify(before[key]))
     if (changed.length === 0) return { jsonPath, before, after, changed: [] }
@@ -687,18 +907,52 @@ export function createRegistry(ctx) {
     return { applied: true, plan, stages: after, configChanged, configSynced: configChanged.includes('stageTemplate') }
   }
 
+  /** 恢复访问查询（面板/派单入口/T06 可读）：只读判定，不登记实例、不写文件。 */
+  function projectAccess(reference) {
+    const workspace = rootForWorkspace(reference)
+    return accessOf(workspace.root)
+  }
+
   function closeAll() {
     for (const db of projects.values()) {
       try { db.close() } catch { /* 已关闭 */ }
     }
     projects.clear()
+    for (const db of readonlyProjects.values()) {
+      try { db.close() } catch { /* 已关闭 */ }
+    }
+    readonlyProjects.clear()
+    if (recoveryService) {
+      // 正常停机：注销本实例；账本不可用不影响关闭。
+      try { recoveryService.retireInstance({ instanceId }) } catch { /* */ }
+      try { recoveryService.close() } catch { /* */ }
+      recoveryService = undefined
+    }
+  }
+
+  /**
+   * 宿主组合根显式启用受信验收权威（只有 index.js 在严格 opt-in 后调用，不是模型/工具入口）。
+   * 先登记当前已经打开的可写与只读句柄，再让之后每个通过 open/ensure 新建的句柄在返回前登记，
+   * 因此“启用时已有打开项目”也不会漏。返回计数仅用于启动日志，不含任何密钥。
+   */
+  function enableTrustedAcceptanceAuthority() {
+    const opened = new Set([...projects.values(), ...readonlyProjects.values()])
+    let registered = 0
+    let skipped = 0
+    for (const db of opened) {
+      if (registerTrustedAcceptanceAuthority(db)) registered += 1
+      else skipped += 1
+    }
+    trustAcceptanceAuthority = true
+    return { enabled: true, registered, skipped }
   }
 
   return {
     rootForWorkspace, open, ensure, listProjects, pmSession, projectJson, updateProjectJson, projectPaths,
-    activeStageTemplate, stageRemapPlan, applyStageRemap,
+    activeStageTemplate, stageRemapPlan, applyStageRemap, projectAccess, invalidate, instanceId,
     storeLayout: (reference) => projectPaths(rootForWorkspace(reference, { allowCreate: true }).root),
     migrationStatus, migrateLegacyStore,
+    enableTrustedAcceptanceAuthority,
     closeAll,
   }
 }

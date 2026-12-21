@@ -10,7 +10,21 @@
 //   v7  会话存活心跳（平台缺陷 P0-2 / P2-10）：sessions.last_seen_at
 //   v8  判据采信与交付唯一性（#12 / A1 / A4 / A6）：evidence.exit_code + merge_sha、
 //       slice_signatures（verified 后仍可追加签字）、deliveries（每切片一条 open 交付链）
-export const SCHEMA_VERSION = 9
+//   v10 Bot 记忆（ADR-0009 §9.2）：bot_memory_entries / versions / proposals /
+//       bot_session_memory / bot_memory_fts（SQLite 为权威，按项目隔离）
+//   v11 工程控制（ADR-0009 §4/§5/§7/§8/§10）：delivery_units / work_items / assignments /
+//       control_runs / workspace_bindings / control_decisions / reconcile_anomalies
+//   v12 治理补齐（ADR-0009 评审修订）：事件幂等/因果字段；记忆状态元数据（confidence/reviewed_*）；
+//       提案并发字段（base_version/conflict_status/superseded_by/accepted_version）；快照版本字段（renderer/policy）
+//   v13 高敏提案类别（ADR-0009 v2 §9.2）：bot_memory_proposals.category（高敏类别仅人可接受）
+//   v14 ProjectGoal 持久表（ADR-0009 §5/§7）：project_goals（目标进度分母与四轴聚合）
+//   v15 Bot 频道/群聊/日程（ADR-0010）：bot_channels / bot_channel_members / bot_messages / bot_schedules / bot_schedule_runs
+//   v16 ADR-0010 §8：bot_wake_pending（Bot 回复回流）、bot_channel_reads（已读游标）、线程查询索引
+//   v17 可靠性整改：bot_wake_pending 串行队列状态（state/delivered_at/error）+ bot_outbox 事务发件箱
+//   v18 Bot 统一架构：project_bots / project_appointments / bot_main_bindings / bot_dispatch_requests
+import { BOT_MEMORY_DDL, ENGINEERING_DDL, BOT_CHAT_DDL, BOT_UNIFICATION_DDL } from '../storage/schema.js'
+
+export const SCHEMA_VERSION = 19
 
 const STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
@@ -20,10 +34,9 @@ const STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS slices (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'workitem', key TEXT NOT NULL, title TEXT NOT NULL, parent_id TEXT, status TEXT NOT NULL DEFAULT 'open', owner_role TEXT, owner_session TEXT, current_handoff TEXT, acceptance_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(project_id, key))",
   "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slice_id TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', assignee_session TEXT, acceptance_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
   "CREATE INDEX IF NOT EXISTS ix_tasks_slice ON tasks(project_id, slice_id, status)",
-  "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, role TEXT, slice_id TEXT, dsh_session_id TEXT, parent_session_id TEXT, provider TEXT, model TEXT, reasoning_effort TEXT, status TEXT NOT NULL DEFAULT 'active', started_at TEXT NOT NULL, ended_at TEXT, handoff_id TEXT, context_json TEXT NOT NULL DEFAULT '{}', UNIQUE(project_id, dsh_session_id))",
+  "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, role TEXT, slice_id TEXT, dsh_session_id TEXT, parent_session_id TEXT, provider TEXT, model TEXT, reasoning_effort TEXT, status TEXT NOT NULL DEFAULT 'active', started_at TEXT NOT NULL, ended_at TEXT, handoff_id TEXT, context_json TEXT NOT NULL DEFAULT '{}', run_key TEXT, UNIQUE(project_id, dsh_session_id))",
   "CREATE INDEX IF NOT EXISTS ix_sessions_kind ON sessions(project_id, kind, status)",
   "CREATE INDEX IF NOT EXISTS ix_sessions_slice ON sessions(project_id, slice_id, status)",
-  "CREATE UNIQUE INDEX IF NOT EXISTS ux_sessions_active_role ON sessions(project_id, slice_id, role) WHERE status = 'active' AND kind = 'task'",
   "CREATE UNIQUE INDEX IF NOT EXISTS ux_sessions_active_name ON sessions(project_id, name) WHERE status = 'active'",
   "CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slice_id TEXT, type TEXT NOT NULL, logical_key TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', current_version INTEGER NOT NULL DEFAULT 0, owner_session TEXT, stage TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(project_id, logical_key))",
   "CREATE INDEX IF NOT EXISTS ix_documents_slice ON documents(project_id, slice_id, status)",
@@ -39,7 +52,7 @@ const STATEMENTS = [
   "CREATE INDEX IF NOT EXISTS ix_evidence_slice ON evidence(project_id, slice_id, created_at DESC)",
   "CREATE TABLE IF NOT EXISTS artifacts (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slice_id TEXT, kind TEXT NOT NULL, path TEXT NOT NULL, content_hash TEXT, bytes INTEGER, metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)",
   "CREATE INDEX IF NOT EXISTS ix_artifacts_slice ON artifacts(project_id, slice_id, created_at DESC)",
-  "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, seq INTEGER NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL, actor_session TEXT, role TEXT, slice_id TEXT, subject_type TEXT, subject_id TEXT, payload_json TEXT NOT NULL DEFAULT '{}', UNIQUE(project_id, seq))",
+  "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, seq INTEGER NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL, actor_session TEXT, role TEXT, slice_id TEXT, subject_type TEXT, subject_id TEXT, payload_json TEXT NOT NULL DEFAULT '{}', schema_version INTEGER NOT NULL DEFAULT 1, idempotency_key TEXT, causation_id TEXT, correlation_id TEXT, UNIQUE(project_id, seq))",
   "CREATE INDEX IF NOT EXISTS ix_events_seq ON events(project_id, seq DESC)",
   "CREATE INDEX IF NOT EXISTS ix_events_kind ON events(project_id, kind, at DESC)",
   "CREATE INDEX IF NOT EXISTS ix_events_subject ON events(project_id, subject_type, subject_id, seq DESC)",
@@ -72,7 +85,15 @@ const STATEMENTS = [
   // evidence 是它的读数投影（uri = criteria/<runId>）；run 有生命周期（running -> ok/failed/timeout/error），
   // evidence 是一次性事实；混在一张表里会让「跑到一半」没有载体。
   "CREATE TABLE IF NOT EXISTS criteria_runs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, criteria_name TEXT NOT NULL, argv_json TEXT NOT NULL, cwd TEXT, head_sha TEXT, exit_code INTEGER, duration_ms INTEGER, output_hash TEXT, output_tail TEXT, state TEXT NOT NULL DEFAULT 'running', evidence_id TEXT, session_id TEXT, slice_id TEXT, task_id TEXT, started_at TEXT NOT NULL, ended_at TEXT)",
-  "CREATE INDEX IF NOT EXISTS ix_criteria_runs_project ON criteria_runs(project_id, started_at DESC)"
+  "CREATE INDEX IF NOT EXISTS ix_criteria_runs_project ON criteria_runs(project_id, started_at DESC)",
+  // ---- v10：Bot 记忆（ADR-0009 §9.2），DDL 定义于 storage/schema.js ----
+  ...BOT_MEMORY_DDL,
+  // ---- v11：工程控制（ADR-0009 §4/§5/§7/§8/§10），DDL 定义于 storage/schema.js ----
+  ...ENGINEERING_DDL,
+  // ---- v15：Bot 频道 / 群聊 / 日程（ADR-0010），DDL 定义于 storage/schema.js ----
+  ...BOT_CHAT_DDL,
+  // ---- v18：Bot 统一架构（成员/任职/绑定/派单意图），DDL 定义于 storage/schema.js ----
+  ...BOT_UNIFICATION_DDL
 ]
 
 export const DDL = STATEMENTS.join(';\n') + ';'
@@ -133,6 +154,59 @@ export function migrate(db, at = new Date().toISOString()) {
     migrateV9(db)
     db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(9, at)
   }
+  if (current < 10) {
+    // v9 -> v10：Bot 记忆表（ADR-0009 §9.2）。DDL 全部幂等，已在 STATEMENTS 中执行；
+    // 这里只登记迁移版本，纯新增表无存量数据需要回填。
+    db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(10, at)
+  }
+  if (current < 11) {
+    // v10 -> v11：工程控制表（ADR-0009 §4/§5/§7/§8/§10）。DDL 幂等，已在 STATEMENTS 执行；
+    // 纯新增表，无存量回填。
+    db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(11, at)
+  }
+  if (current < 12) {
+    // v11 -> v12：评审修订补齐（ADR-0009 v2）：
+    //   1) events 幂等/因果字段（外部事实去重、可重放）；
+    //   2) 记忆状态元数据（confidence/reviewed_*/status_reason）；
+    //   3) 提案并发字段（base_version/expected_version/conflict_status/superseded_by/accepted_version）；
+    //   4) 快照渲染版本字段（renderer_version/prompt_contract_version/policy_version/budget_config_hash）。
+    // 全部 ALTER，幂等；新库在建表 DDL 里已含这些列。
+    migrateV12(db)
+    db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(12, at)
+  }
+  if (current < 13) {
+    // v12 -> v13：提案类别（高敏类别仅人可接受，ADR-0009 v2 §9.2）。
+    migrateV13(db)
+    db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(13, at)
+  }
+  if (current < 14) {
+    // v13 -> v14：ProjectGoal 持久表（ADR-0009 §5/§7）。DDL 幂等，已在 STATEMENTS 中执行。
+    db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(14, at)
+  }
+  if (current < 15) {
+    // v14 -> v15：Bot 频道/群聊/日程表（ADR-0010）。DDL 幂等，已在 STATEMENTS 中执行。
+    db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(15, at)
+  }
+  if (current < 16) {
+    // v15 -> v16：Bot 回复回流待处理队列 + 频道已读游标 + 线程索引（ADR-0010 §8）。DDL 幂等。
+    db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(16, at)
+  }
+  if (current < 17) {
+    // v16 -> v17：wake_pending 串行状态列 + bot_outbox 事务发件箱（可靠性整改）。
+    migrateV17(db)
+    db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(17, at)
+  }
+  if (current < 18) {
+    // v17 -> v18：Bot 统一架构的成员、任职、主会话绑定与派单意图表（DDL 已在上方幂等执行）；
+    // 任务会话加 run_key：统一派单的执行会话可并行，旧路径 run_key=NULL 仍受原唯一约束保护。
+    migrateV18(db)
+    db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(18, at)
+  }
+  if (current < 19) {
+    // v18 -> v19：可靠性迭代 I5/I6——统一派单意图增加宿主确认证据列与工作项未决预占唯一索引。
+    migrateV19(db)
+    db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(19, at)
+  }
   if (current < SCHEMA_VERSION) {
     db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(SCHEMA_VERSION, at)
   }
@@ -141,6 +215,25 @@ export function migrate(db, at = new Date().toISOString()) {
   // 全部语句都是 IF NOT EXISTS，重复执行无副作用；放在迁移之后，保证引用的列已存在。
   ensureGuards(db)
   return SCHEMA_VERSION
+}
+
+/** v17 -> v18：追加 sessions.run_key，并把旧路径的「同切片同角色唯一」索引限定到 run_key IS NULL。 */
+export function migrateV18(db) {
+  const cols = db.prepare('PRAGMA table_info(sessions)').all().map((row) => String(row.name))
+  if (!cols.includes('run_key')) db.exec('ALTER TABLE sessions ADD COLUMN run_key TEXT')
+  db.exec('DROP INDEX IF EXISTS ux_sessions_active_role')
+  db.exec("CREATE UNIQUE INDEX ux_sessions_active_role ON sessions(project_id, slice_id, role) WHERE status = 'active' AND kind = 'task' AND run_key IS NULL")
+  db.exec('CREATE INDEX IF NOT EXISTS ix_sessions_run_key ON sessions(project_id, run_key)')
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_sessions_active_run_key ON sessions(project_id, run_key) WHERE status = 'active' AND run_key IS NOT NULL")
+}
+
+/** v18 -> v19：统一派单请求增加宿主确认时间/会话行证据与未决工作项唯一预占索引（幂等）。 */
+export function migrateV19(db) {
+  const cols = db.prepare('PRAGMA table_info(bot_dispatch_requests)').all().map((row) => String(row.name))
+  if (!cols.includes('host_confirmed_at')) db.exec('ALTER TABLE bot_dispatch_requests ADD COLUMN host_confirmed_at TEXT')
+  if (!cols.includes('host_session_row_id')) db.exec('ALTER TABLE bot_dispatch_requests ADD COLUMN host_session_row_id TEXT')
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_bot_dispatch_requests_inflight_item ON bot_dispatch_requests(project_id, work_item_id) WHERE status IN ('pending_host','starting_host','host_confirmed','unknown')")
+  db.exec('CREATE INDEX IF NOT EXISTS ix_bot_dispatch_requests_bot_status ON bot_dispatch_requests(project_id, chosen_bot_id, status)')
 }
 
 /**
@@ -258,6 +351,16 @@ export function verifyMigration(db) {
         if (!names.includes(column)) issues.push('缺列 ' + table + '.' + column)
       }
     } catch (error) { issues.push('读不到 ' + table + ' 的列：' + String(error.message || error)) }
+  }
+  // v10/v11：Bot 记忆表与工程控制表必须存在（ADR-0009 §9.2 / §4/§5）。
+  for (const statement of [...BOT_MEMORY_DDL, ...ENGINEERING_DDL]) {
+    const match = /CREATE (?:VIRTUAL )?TABLE IF NOT EXISTS (\w+)/.exec(statement)
+    const name = match && match[1]
+    if (!name) continue
+    try {
+      const row = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name)
+      if (!row) issues.push('缺表 ' + name)
+    } catch (error) { issues.push('读不到表 ' + name + '：' + String(error.message || error)) }
   }
   return { ok: issues.length === 0, issues, version, triggers, columns }
 }
@@ -401,6 +504,83 @@ export function migrateV9(db) {
   const add = (name, ddl) => { if (columns.includes(name)) return; db.exec('ALTER TABLE evidence ADD COLUMN ' + ddl); summary.addedColumns.push('evidence.' + name) }
   add('source', 'source TEXT')
   add('head_sha', 'head_sha TEXT')
+  return summary
+}
+
+/**
+ * v12 迁移（ADR-0009 v2 评审修订）：给既有库补齐治理字段。
+ * 全部按列存在性跳过，幂等；新库在建表 DDL 里已包含这些列。
+ */
+export function migrateV12(db) {
+  const summary = { addedColumns: [] }
+  const addColumn = (table, column, ddl) => {
+    let columns
+    try { columns = db.prepare('PRAGMA table_info(' + table + ')').all().map((row) => String(row.name)) } catch (error) { return false }
+    if (columns.includes(column)) return false
+    db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + ddl)
+    summary.addedColumns.push(table + '.' + column)
+    return true
+  }
+  // 1) 事件：幂等键 + 因果/关联 + 事件版本
+  addColumn('events', 'schema_version', 'schema_version INTEGER NOT NULL DEFAULT 1')
+  addColumn('events', 'idempotency_key', 'idempotency_key TEXT')
+  addColumn('events', 'causation_id', 'causation_id TEXT')
+  addColumn('events', 'correlation_id', 'correlation_id TEXT')
+  // 幂等唯一索引只能在列补齐之后建（存量库升级路径；新库同样由这里建）。
+  try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_events_idempotency ON events(project_id, idempotency_key) WHERE idempotency_key IS NOT NULL') } catch (error) { /* 索引已存在或列缺失时跳过 */ }
+  // 2) 记忆状态元数据（entries + versions）
+  for (const table of ['bot_memory_entries', 'bot_memory_versions']) {
+    addColumn(table, 'confidence', 'confidence REAL')
+    addColumn(table, 'reviewed_by', 'reviewed_by TEXT')
+    addColumn(table, 'reviewed_at', 'reviewed_at TEXT')
+    addColumn(table, 'status_reason', 'status_reason TEXT')
+  }
+  // 3) 提案并发字段
+  addColumn('bot_memory_proposals', 'base_version', 'base_version INTEGER')
+  addColumn('bot_memory_proposals', 'expected_version', 'expected_version INTEGER')
+  addColumn('bot_memory_proposals', 'conflict_status', "conflict_status TEXT NOT NULL DEFAULT 'none'")
+  addColumn('bot_memory_proposals', 'superseded_by', 'superseded_by TEXT')
+  addColumn('bot_memory_proposals', 'accepted_version', 'accepted_version INTEGER')
+  // 4) 快照渲染版本字段
+  addColumn('bot_session_memory', 'renderer_version', "renderer_version TEXT NOT NULL DEFAULT '1'")
+  addColumn('bot_session_memory', 'prompt_contract_version', "prompt_contract_version TEXT NOT NULL DEFAULT '1'")
+  addColumn('bot_session_memory', 'policy_version', "policy_version TEXT NOT NULL DEFAULT '1'")
+  addColumn('bot_session_memory', 'budget_config_hash', 'budget_config_hash TEXT')
+  return summary
+}
+
+/** v13 迁移：提案类别（高敏类别只能人接受）。幂等。 */
+export function migrateV13(db) {
+  const summary = { addedColumns: [] }
+  try {
+    const columns = db.prepare('PRAGMA table_info(bot_memory_proposals)').all().map((row) => String(row.name))
+    if (!columns.includes('category')) {
+      db.exec("ALTER TABLE bot_memory_proposals ADD COLUMN category TEXT NOT NULL DEFAULT 'experience'")
+      summary.addedColumns.push('bot_memory_proposals.category')
+    }
+  } catch (error) { /* 表不存在时忽略 */ }
+  return summary
+}
+
+/** v17 迁移：wake_pending 串行队列状态列（新库 DDL 已建全；旧库补列）。幂等。 */
+export function migrateV17(db) {
+  const summary = { addedColumns: [] }
+  try {
+    const columns = db.prepare('PRAGMA table_info(bot_wake_pending)').all().map((row) => String(row.name))
+    if (columns.length === 0) return summary
+    if (!columns.includes('state')) {
+      db.exec("ALTER TABLE bot_wake_pending ADD COLUMN state TEXT NOT NULL DEFAULT 'queued'")
+      summary.addedColumns.push('bot_wake_pending.state')
+    }
+    if (!columns.includes('delivered_at')) {
+      db.exec('ALTER TABLE bot_wake_pending ADD COLUMN delivered_at TEXT')
+      summary.addedColumns.push('bot_wake_pending.delivered_at')
+    }
+    if (!columns.includes('error')) {
+      db.exec('ALTER TABLE bot_wake_pending ADD COLUMN error TEXT')
+      summary.addedColumns.push('bot_wake_pending.error')
+    }
+  } catch { /* 表不存在时忽略 */ }
   return summary
 }
 

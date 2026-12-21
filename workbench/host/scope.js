@@ -20,6 +20,8 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fail, requireProjectId } from './db.js'
 import { nowIso } from './util.js'
+// ADR-0013 §5：切片 scope 与工作树授权必须使用精确/glob 同一语义。
+import { matchesPattern as sharedMatchesPattern } from '../workspaces/path-policy.js'
 
 /**
  * 视为「非源码改动」的路径前缀：它们由插件自己写，不该算进任何人的写作用域。
@@ -82,15 +84,7 @@ function isIgnored(path) {
 
 /** 作用域模式匹配：目录型模式（以 / 结尾或以 /** 结尾）按前缀命中。 */
 export function matchesPattern(path, pattern) {
-  const normalized = normalizePath(path)
-  const raw = normalizePath(pattern)
-  if (!raw) return false
-  if (raw === '*' || raw === '**') return true
-  if (raw.endsWith('/')) return normalized === raw.slice(0, -1) || normalized.startsWith(raw)
-  const regex = globToRegExp(raw)
-  if (regex && regex.test(normalized)) return true
-  // 目录语义：声明 'src/refund' 应覆盖 'src/refund/x.js'
-  return normalized.startsWith(raw.replace(/\/+$/, '') + '/')
+  return sharedMatchesPattern(path, pattern)
 }
 
 // ---------------------------------------------------------------------------

@@ -6,6 +6,9 @@
 import * as store from './store.js'
 import { resolveActor, isProjectActor } from './orchestration.js'
 import { compileContext, pendingFullInjection, markDowngrade } from './context.js'
+import * as contextBudget from '../application/context-budget.js'
+import { buildBotMemoryInjection } from './bot-memory-prompt.js'
+import { estimateTokens } from './util.js'
 
 const SNAPSHOT_TTL_MS = 200
 const snapshots = new WeakMap()
@@ -52,6 +55,39 @@ function computeSnapshot(deps, agent) {
   })
   if (compiled.degraded && full) recordDowngrade(actor, compiled)
   compiled.full = full
+  // ADR-0012 §6：诊断必须使用与真实注入相同的实际文本（含 Bot 常驻记忆），未知块保持 unknown。
+  // Bot 记忆由独立 provider 注入（issueRefs:false 这里只规划文本，不提前签发回执）；两边共用同一份规划函数。
+  let botMemoryText = ''
+  try {
+    const injected = buildBotMemoryInjection(actor, { issueRefs: false, dryRun: true })
+    botMemoryText = injected && injected.text ? injected.text : ''
+  } catch (error) { botMemoryText = '' }
+  compiled.botMemory = { text: botMemoryText, tokens: estimateTokens(botMemoryText), estimated: true, source: 'estimate' }
+  try {
+    const parts = compiled.parts || {}
+    const appBudget = contextBudget.defaultBudget()
+    const hardLimit = Math.max(appBudget.hardLimit, Number(compiled.budget && compiled.budget.hardLimit) || 0)
+    compiled.budgetDiagnostics = contextBudget.diagnose(
+      {
+        // 语音/系统策略、任务说明、工具历史由宿主持有：这里拿不到就保持 undefined → unknown(null)，绝不填 0。
+        systemPolicy: undefined,
+        botMemory: botMemoryText,
+        l0: parts.l0 || '',
+        l1: parts.l1 || '',
+        l2: parts.l2 || '',
+        taskBrief: undefined,
+        toolHistory: undefined,
+      },
+      {
+        ...appBudget,
+        l0: compiled.budget ? compiled.budget.l0 : appBudget.l0,
+        l1: compiled.budget ? compiled.budget.l1 : appBudget.l1,
+        l2: compiled.budget ? compiled.budget.l2 : appBudget.l2,
+        hardLimit,
+      },
+    )
+    compiled.budgetDiagnostics.botMemoryText = botMemoryText
+  } catch (error) { /* 预算诊断失败不影响提示注入 */ }
   return compiled
 }
 
@@ -85,7 +121,10 @@ export function registerPrompts(ctx, registry, bus) {
     required: false,
     text: guard(function (context) {
       const snapshot = snapshotFor(deps, context && context.agent)
-      return snapshot ? snapshot.parts.l0 : ''
+      if (!snapshot) return ''
+      // ADR-0012：必需约束放不下 → 暂停提示，不注入被截断的限定语。
+      if (snapshot.paused) return snapshot.text || '【上下文暂停】必需约束在预算内放不下：请缩小范围后再继续。'
+      return snapshot.parts.l0
     }),
   })
   // L1/L2：会话启动/切切片时注入（由 session-hooks 的 per-session 状态控制）
@@ -95,7 +134,7 @@ export function registerPrompts(ctx, registry, bus) {
     required: false,
     text: guard(function (context) {
       const snapshot = snapshotFor(deps, context && context.agent)
-      if (!snapshot || !snapshot.full) return ''
+      if (!snapshot || !snapshot.full || snapshot.paused) return ''
       return [snapshot.parts.l1, snapshot.parts.l2].filter(function (part) { return part && part.length > 0 }).join('\n\n')
     }),
   })

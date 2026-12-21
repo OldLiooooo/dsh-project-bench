@@ -8,6 +8,7 @@
 // - agent/pre-step 比较当前切片，切片变化时 markSliceChange：下一步重新注入 L1/L2；
 // - prompts 只读 pendingFullInjection，pre-step 侧 consumeFullInjection 落账。
 import { estimateTokens, truncateToTokens } from './util.js'
+import { applyBudget, planPromptBudget } from '../application/context-budget.js'
 import { defaultBudget } from './project-defaults.js'
 import { PM_ROLE, roleCardText } from './roles.js'
 import * as docsApi from './docs.js'
@@ -68,6 +69,7 @@ function resolveBudget(explicit) {
     l0: Math.max(1, Number(value.l0) || 400),
     l1: Math.max(0, Number(value.l1) || 300),
     l2: Math.max(0, Number(value.l2) || 900),
+    botMemory: Math.max(0, Number(value.botMemory ?? 0)),
     recall: Math.max(1, Number(value.recall) || 500),
     hardLimit: Math.max(1, Number(value.hardLimit) || 2000),
   }
@@ -344,8 +346,9 @@ export function buildL1(options = {}) {
 export function buildL2(db, options = {}) {
   const lines = []
   const sliceId = options.sliceId
-  if (options.roleKind === 'pm' || !sliceId) {
+  if (options.roleKind === 'pm') {
     // ADR-0005：PM 接手时**先**看交接，再看在办切片。
+    // ADR-0012：只有 PM 任职才注入 PM 交接/在办切片；普通 Bot/任务会话即使没有切片也不等于 PM。
     //
     // 为什么放最前：新 PM 的第一需求不是「有哪些切片」，而是「上一任做到哪、交代了什么」。
     // 实测（lumio，978 轮）换 PM 时新 PM 从零开始，只能靠 L0 进度 + 摘要瞎猜，
@@ -391,6 +394,7 @@ export function buildL2(db, options = {}) {
     return lines.join('\n')
   }
 
+  if (!sliceId) return '【工作台 L2】当前任务会话未绑定切片。'
   const slice = sliceRow(db, sliceId)
   if (!slice) return '【工作台 L2】当前切片不存在（id=' + sliceId + '）'
   lines.push('【工作台 L2】切片：' + textOf(slice.key) + ' ' + textOf(slice.title) + '｜状态 ' + textOf(slice.status) + '｜owner ' + textOf(slice.owner_role || '-'))
@@ -447,31 +451,52 @@ export function compileContext(db, options = {}) {
     l1: options.includeL1 === false ? '' : buildL1(opts),
     l2: options.includeL2 === false ? '' : buildL2(db, opts),
   }
-  const caps = { l0: budget.l0, l1: budget.l1, l2: budget.l2 }
-  const parts = { l0: '', l1: '', l2: '' }
-  let degraded = false
-  for (const layer of ['l0', 'l1', 'l2']) {
-    const capped = truncateToTokens(raw[layer], caps[layer])
-    parts[layer] = capped
-    if (capped !== raw[layer]) degraded = true
+  // ADR-0009 §11.1 / ADR-0012 §6：统一走同一份预算规划器（先块预算，再 toolHistory→taskBrief→l2→l1→botMemory→l0 压 hardLimit）。
+  // 调用方可以把宿主提供的实际文本（systemPolicy/botMemory/taskBrief/toolHistory）传进来一起分配；
+  // 返回的 parts/text 就是最终实际注入文本，diagnostics 基于同一份实际文本生成。
+  const extra = {
+    systemPolicy: options.systemPolicy !== undefined ? String(options.systemPolicy) : '',
+    botMemory: options.botMemory !== undefined ? String(options.botMemory) : '',
+    taskBrief: options.taskBrief !== undefined ? String(options.taskBrief) : '',
+    toolHistory: options.toolHistory !== undefined ? String(options.toolHistory) : '',
   }
-  const join = (value) => [value.l0, value.l1, value.l2].filter((part) => part && part.length > 0).join('\n\n')
+  const blockBudget = {
+    systemPolicy: 0, botMemory: 0, taskBrief: 0, toolHistory: 0,
+    l0: budget.l0, l1: budget.l1, l2: budget.l2, hardLimit: budget.hardLimit,
+    ...(options.blockBudgets && typeof options.blockBudgets === 'object' ? options.blockBudgets : {}),
+  }
+  // 兼容旧调用：没提供某个外部块时保持空串占位（已知为 0）；调用方要表达“未知”请用 promptBudgetPlan/diagnose。
+  const applied = planPromptBudget(
+    { systemPolicy: extra.systemPolicy, botMemory: extra.botMemory, l0: raw.l0, l1: raw.l1, l2: raw.l2, taskBrief: extra.taskBrief, toolHistory: extra.toolHistory },
+    blockBudget,
+    { hardConstraints: options.hardConstraints, hostUsage: options.hostUsage },
+  )
+  const parts = {
+    l0: (applied.blocks && applied.blocks.l0) || '',
+    l1: (applied.blocks && applied.blocks.l1) || '',
+    l2: (applied.blocks && applied.blocks.l2) || '',
+    systemPolicy: (applied.blocks && applied.blocks.systemPolicy) || '',
+    botMemory: (applied.blocks && applied.blocks.botMemory) || '',
+    taskBrief: (applied.blocks && applied.blocks.taskBrief) || '',
+    toolHistory: (applied.blocks && applied.blocks.toolHistory) || '',
+  }
+  const coreChanged = ['l0', 'l1', 'l2'].some((layer) => parts[layer] !== raw[layer])
+  const externalChanged = ['systemPolicy', 'botMemory', 'taskBrief', 'toolHistory'].some((key) => (applied.blocks[key] || '') !== extra[key])
+  const degraded = coreChanged || externalChanged
+  const join = (value) => ['systemPolicy', 'l0', 'l1', 'l2', 'botMemory', 'taskBrief', 'toolHistory']
+    .map((key) => value[key]).filter((part) => part && part.length > 0).join('\n\n')
   let text = join(parts)
-  if (estimateTokens(text) > budget.hardLimit) {
-    degraded = true
-    parts.l2 = ''
-    text = join(parts)
-    if (estimateTokens(text) > budget.hardLimit) {
-      parts.l1 = ''
-      text = join(parts)
-    }
-    parts.l0 = truncateToTokens(parts.l0, budget.l0)
-    text = join(parts)
-  }
-  if (degraded) {
+  if (applied.paused) {
+    // ADR-0012：必需约束放不下 → 暂停并请求缩小范围，不能带着被截断的限定语继续。
+    text = '【上下文暂停】必需约束在预算内放不下（' + applied.pauseReason + '）：请缩小范围或调高预算后再继续；未注入被截断的约束。'
+  } else if (degraded) {
     text = (text ? text + '\n\n' : '') + '【上下文已降级】注入超出预算，使用 project_recall/doc_get 按需查询。'
   }
-  return { text, used: estimateTokens(text), parts, degraded, budget }
+  return {
+    text, used: estimateTokens(text), parts, degraded, budget,
+    paused: Boolean(applied.paused), pauseReason: applied.pauseReason, action: applied.action,
+    missingConstraints: applied.missingConstraints || [], budgetDiagnostics: applied.diagnostics,
+  }
 }
 
 // ---------------------------------------------------------------------------

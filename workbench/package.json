@@ -15,6 +15,17 @@
     "client.js",
     "cordis.patch.yml",
     "host/**/*.js",
+    "domain/**/*.js",
+    "application/**/*.js",
+    "storage/**/*.js",
+    "memory/**/*.js",
+    "bots/**/*.js",
+    "runtime/**/*.js",
+    "workspaces/**/*.js",
+    "evidence/**/*.js",
+    "integrations/**/*.js",
+    "reconcile/**/*.js",
+    "ui/**/*.js",
     "presets/**",
     "roles/**",
     "skills/**",
@@ -22,7 +33,7 @@
     "icon.svg"
   ],
   "engines": {
-    "dsh": ">=0.2.2-rc.1"
+    "dsh": "^0.3.0-rc.1"
   },
   "dsh": {
     "manifestVersion": 1,

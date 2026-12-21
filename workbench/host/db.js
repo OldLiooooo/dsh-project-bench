@@ -95,6 +95,22 @@ export class ProjectDb {
     if (file && file !== ':memory:') mkdirSync(dirname(file), { recursive: true })
     this.file = file
     this.txDepth = 0
+    // ADR-0018：恢复保护 / 实例冲突时 registry 返回只读句柄。只读连接由 SQLite 自身拒绝一切写入，
+    // 且不跑迁移/PRAGMA journal_mode，避免「以读为名先写了库」。
+    this.readOnly = options.readOnly === true
+    // ADR-0018/T06：可在打开后由 registry 注入动态写守卫，每次事务/元数据/事件写前重读恢复标记与实例归属。
+    // 解决“打开时无账本→旧句柄缓存后恢复只读/被排除，却仍能写”的冷启动缺口。
+    this.writableGuard = typeof options.writableGuard === 'function' ? options.writableGuard : null
+    if (this.readOnly) {
+      this.db = new DatabaseSync(file, { readOnly: true })
+      this.db.exec('PRAGMA busy_timeout = 5000')
+      this.db.exec('PRAGMA foreign_keys = ON')
+      this.migration = { fromVersion: null, rawFromVersion: null, toVersion: SCHEMA_VERSION, backupPath: null, verified: null, readOnly: true }
+      const only = this.db.prepare('SELECT id FROM projects LIMIT 1').get()
+      this.projectId = options.projectId || (only && only.id)
+      this.root = options.root || inferProjectRoot(file)
+      return
+    }
     this.db = new DatabaseSync(file)
     this.db.exec('PRAGMA journal_mode = WAL')
     this.db.exec('PRAGMA busy_timeout = 5000')
@@ -103,6 +119,13 @@ export class ProjectDb {
     // P0：迁移前备份 + 迁移后自检。顺序不能换 —— 备份必须在 migrate 之前，
     // 因为 migrations 是不可逆的；自检必须在 migrate 之后，因为要确认新结构真的立起来了。
     const fromVersion = file === ':memory:' ? SCHEMA_VERSION : currentSchemaVersion(this.db)
+    // ADR-0018 T41：旧构建面对更新的 schema 不写入（不降级、不"顺手"迁移）。只读连接在上面已返回。
+    if (fromVersion > SCHEMA_VERSION) {
+      try { this.db.close() } catch (error) { /* ignore */ }
+      throw fail('SCHEMA_TOO_NEW',
+        '数据库 schema v' + fromVersion + ' 高于本构建支持的 v' + SCHEMA_VERSION + '：拒绝打开写入，请保留数据并使用兼容版本或匹配备份。',
+        { file, fromVersion, supported: SCHEMA_VERSION })
+    }
     // 全新库（fromVersion===0，表都还没建）不需要备份：没有数据可保护，备份出来也是空文件。
     // 只有「已有数据、且需要跨版本升级」才备份 —— 这也是日常打开零成本的原因。
     this.migration = { fromVersion: fromVersion === 0 ? SCHEMA_VERSION : fromVersion, rawFromVersion: fromVersion, toVersion: SCHEMA_VERSION, backupPath: null, verified: null }
@@ -157,7 +180,27 @@ export class ProjectDb {
   }
 
   project() { return this.db.prepare('SELECT * FROM projects WHERE id = ?').get(this.projectId) }
+  /**
+   * 写前核对：只读句柄或动态守卫（恢复标记/实例被排除/归属冲突）任一拒绝即抛 PROJECT_READ_ONLY。
+   * 不使用缓存布尔作长期授权；恢复/排除可在旧进程仍持有句柄时发生。
+   */
+  assertWritable() {
+    if (this.readOnly) throw fail('PROJECT_READ_ONLY', 'project is read-only (recovery protection / instance conflict): ' + (this.file || ''))
+    if (typeof this.writableGuard === 'function') {
+      let verdict
+      try { verdict = this.writableGuard() } catch (error) {
+        throw fail('PROJECT_READ_ONLY', 'project readonly guard unavailable: ' + String(error && error.message || error), { reason: 'guard_unavailable' })
+      }
+      if (verdict === false || (verdict && (verdict.readOnly === true || verdict.ok === false))) {
+        // 保持原 SQLite 连接句柄不变但永久降级本句柄；调用方需重新 open 获取只读句柄。
+        this.readOnly = true
+        throw fail('PROJECT_READ_ONLY', 'project is read-only (recovery protection / instance conflict): ' + (this.file || ''), { reasons: verdict && verdict.reasons || ['guard_denied'] })
+      }
+    }
+  }
+
   setMeta(key, value) {
+    this.assertWritable()
     this.db.prepare('INSERT INTO project_meta(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value))
   }
 
@@ -170,6 +213,7 @@ export class ProjectDb {
 
   /** Run fn inside BEGIN IMMEDIATE; nested calls reuse the outer transaction. */
   tx(fn) {
+    this.assertWritable()
     if (this.txDepth > 0) return fn()
     this.txDepth = 1
     this.db.exec('BEGIN IMMEDIATE')
@@ -188,14 +232,23 @@ export class ProjectDb {
    * seq is allocated from MAX(seq)+1 in the same transaction (append-only, no gaps).
    */
   appendEvent(input) {
+    this.assertWritable()
     const at = input.at || nowIso()
+    // v12：幂等键。外部事实/重试可能重复投递同一事件——同 (project, idempotency_key) 只落一条，
+    // 重复调用返回已有事件（duplicate:true），不推进 revision。
+    if (input.idempotencyKey) {
+      const existing = this.db.prepare('SELECT id, seq, at FROM events WHERE project_id = ? AND idempotency_key = ?').get(this.projectId, input.idempotencyKey)
+      if (existing) return { id: existing.id, seq: Number(existing.seq), at: existing.at, duplicate: true }
+    }
     const last = this.db.prepare('SELECT MAX(seq) AS s FROM events WHERE project_id = ?').get(this.projectId)
     const seq = (last && last.s ? Number(last.s) : 0) + 1
     const id = newId('evt')
-    this.db.prepare('INSERT INTO events(id, project_id, seq, at, kind, actor_session, role, slice_id, subject_type, subject_id, payload_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    this.db.prepare('INSERT INTO events(id, project_id, seq, at, kind, actor_session, role, slice_id, subject_type, subject_id, payload_json, schema_version, idempotency_key, causation_id, correlation_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
       .run(id, this.projectId, seq, at, input.kind ?? 'event/unknown', input.actorSession ?? null, input.role ?? null, input.sliceId ?? null,
-        input.subjectType ?? null, input.subjectId ?? null, jsonText(input.payload ?? {}))
-    return { id, seq, at }
+        input.subjectType ?? null, input.subjectId ?? null, jsonText(input.payload ?? {}),
+        Number.isFinite(Number(input.schemaVersion)) ? Number(input.schemaVersion) : 1,
+        input.idempotencyKey ?? null, input.causationId ?? null, input.correlationId ?? input.traceId ?? null)
+    return { id, seq, at, duplicate: false }
   }
 
   listEvents(options = {}) {
@@ -236,6 +289,9 @@ export function mapEvent(row) {
     sliceId: row.slice_id ?? undefined,
     subjectType: row.subject_type ?? undefined,
     subjectId: row.subject_id ?? undefined,
+    causationId: row.causation_id ?? undefined,
+    correlationId: row.correlation_id ?? undefined,
+    traceId: row.correlation_id ?? row.causation_id ?? undefined,
     payload: parseJson(row.payload_json, {}),
   }
 }

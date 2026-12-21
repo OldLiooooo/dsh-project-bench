@@ -25,10 +25,21 @@ function tokenTotal(usage) {
   return pick('inputTokens') + pick('cacheReadTokens') + pick('cacheWriteTokens') + pick('outputTokens')
 }
 
-/** 记录一次模型回合（assistant/message 带 usage）。 */
+/**
+ * usage 是否带有可读的数值字段（ADR-0017 T29：缺用量 = unknown，不能显示为 0）。
+ * 显式写 0 是已知的 0；缺字段/null/非数值才是 unknown。
+ */
+export function usageKnown(usage) {
+  if (!usage || typeof usage !== 'object') return false
+  const keys = ['inputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'outputTokens', 'totalTokens', 'tokens']
+  return keys.some((key) => usage[key] !== undefined && usage[key] !== null && usage[key] !== '' && Number.isFinite(Number(usage[key])) && Number(usage[key]) >= 0)
+}
+
+/** 记录一次模型回合（assistant/message 带 usage）。缺 usage 的回合记为 unknown，不计作 0 token。 */
 export function recordTurn(dshSessionId, usage, at) {
   if (typeof dshSessionId !== 'string' || dshSessionId === '') return
   const tokens = tokenTotal(usage)
+  const unknown = !usageKnown(usage)
   const stamp = Number.isFinite(at) ? Number(at) : Date.now()
   let list = samples.get(dshSessionId)
   if (!list) {
@@ -39,7 +50,7 @@ export function recordTurn(dshSessionId, usage, at) {
     list = []
     samples.set(dshSessionId, list)
   }
-  list.push({ at: stamp, tokens: tokens })
+  list.push({ at: stamp, tokens: tokens, unknown: unknown })
   if (list.length > MAX_SAMPLES_PER_SESSION) list.splice(0, list.length - MAX_SAMPLES_PER_SESSION)
 }
 
@@ -61,7 +72,7 @@ export function prune(now) {
 export function ratesOf(dshSessionId, now) {
   const stamp = Number.isFinite(now) ? Number(now) : Date.now()
   const list = samples.get(dshSessionId)
-  if (!Array.isArray(list) || list.length === 0) return { rpm: 0, tpm: 0, turns: 0, tokens: 0, lastAt: null }
+  if (!Array.isArray(list) || list.length === 0) return { rpm: 0, tpm: 0, turns: 0, tokens: 0, lastAt: null, unknownTurns: 0, usageComplete: true }
   const from = stamp - WINDOW_MS
   // 注意：不能「从尾部往前扫，遇到旧样本就 break」——样本可能是乱序到达的
   // （重连补发、并发子会话），一 break 就会把窗口内的样本一起丢掉。
@@ -69,14 +80,17 @@ export function ratesOf(dshSessionId, now) {
   let turns = 0
   let tokens = 0
   let lastAt = null
+  let unknownTurns = 0
   for (let i = 0; i < list.length; i += 1) {
     const sample = list[i]
     if (lastAt === null || sample.at > lastAt) lastAt = sample.at
     if (sample.at < from || sample.at > stamp) continue
     turns += 1
     tokens += sample.tokens
+    if (sample.unknown) unknownTurns += 1
   }
-  return { rpm: turns, tpm: tokens, turns: turns, tokens: tokens, lastAt: lastAt }
+  // tpm 只合计已知样本；unknownTurns>0 时 usageComplete=false —— 调用方不能把 tpm 当作完整用量（更不能把未知当 0）。
+  return { rpm: turns, tpm: tokens, turns: turns, tokens: tokens, lastAt: lastAt, unknownTurns: unknownTurns, usageComplete: unknownTurns === 0 }
 }
 
 /** 全部会话的速率快照（给 /snapshot 用）。key = dshSessionId。 */
@@ -86,7 +100,7 @@ export function ratesSnapshot(now) {
   const out = {}
   for (const key of samples.keys()) {
     const rate = ratesOf(key, stamp)
-    if (rate.rpm > 0 || rate.tpm > 0) out[key] = { rpm: rate.rpm, tpm: rate.tpm, lastAt: rate.lastAt }
+    if (rate.rpm > 0 || rate.tpm > 0 || rate.unknownTurns > 0) out[key] = { rpm: rate.rpm, tpm: rate.tpm, lastAt: rate.lastAt, unknownTurns: rate.unknownTurns }
   }
   return out
 }
@@ -157,12 +171,14 @@ export function aggregateByChannel(rows, limitOf) {
     let bucket = buckets.get(channelId)
     if (!bucket) {
       const meta = channelMeta(channelId)
-      bucket = { id: meta.id, code: meta.code, label: meta.label, sessions: 0, rpm: 0, tpm: 0, models: [] }
+      bucket = { id: meta.id, code: meta.code, label: meta.label, sessions: 0, rpm: 0, tpm: 0, unknownTurns: 0, usageComplete: true, models: [] }
       buckets.set(channelId, bucket)
     }
     bucket.sessions += 1
     bucket.rpm += Number(row.rpm) || 0
     bucket.tpm += Number(row.tpm) || 0
+    const unknown = Number(row.unknownTurns) || 0
+    if (unknown > 0) { bucket.unknownTurns += unknown; bucket.usageComplete = false }
     if (row.model && !bucket.models.includes(row.model)) bucket.models.push(row.model)
   }
   const channels = Array.from(buckets.values()).map((bucket) => {
@@ -183,8 +199,8 @@ export function aggregateByChannel(rows, limitOf) {
     return Object.assign(bucket, { limit: limit })
   }).sort(function (left, right) { return right.sessions - left.sessions || right.rpm - left.rpm })
   const totals = channels.reduce(function (acc, channel) {
-    return { sessions: acc.sessions + channel.sessions, rpm: acc.rpm + channel.rpm, tpm: acc.tpm + channel.tpm }
-  }, { sessions: 0, rpm: 0, tpm: 0 })
+    return { sessions: acc.sessions + channel.sessions, rpm: acc.rpm + channel.rpm, tpm: acc.tpm + channel.tpm, unknownTurns: acc.unknownTurns + channel.unknownTurns, usageComplete: acc.usageComplete && channel.usageComplete }
+  }, { sessions: 0, rpm: 0, tpm: 0, unknownTurns: 0, usageComplete: true })
   return { channels: channels, totals: totals }
 }
 

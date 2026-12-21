@@ -40,6 +40,8 @@ import { defaultExportMap, checkGateDeliverables } from './project-defaults.js'
 import { runProjectCheckers, summarizeCheckRun } from './checkers.js'
 import { replayPendingExports, outboxStatus } from './export.js'
 import { resolveIdentity, ensureIdentity, recordApprovalSigner, separationOf } from './identity.js'
+import { resolveNow, readDecisionMeta, bindingDriftForApproval, staleError, classifyPendingDecision } from './decision-policy.js'
+import { ensureLegacyPmMapping, findPmMainSessionRow } from './bot-membership.js'
 import {
   overview, listStages, currentStage, pmEnsure,
   mapDecisionRow, mapSessionRow,
@@ -617,19 +619,76 @@ async function preflightGateApproval(db, decision, options = {}) {
  * - kind='gate' 批准时执行门禁动作；驳回时只记事件/审批行。
  * - 落定后唤醒 PM 会话。
  */
+function projectDecisionError(code, message, details, status) {
+  const error = projectError(code, message, status || (code === 'INVALID' ? 400 : code === 'NOT_FOUND' ? 404 : 409))
+  if (details !== undefined) error.details = details
+  return error
+}
+
+/** 把统一守卫的领域错误转换为 HTTP 可映射的 project error（保留 details，映射 409/400）。 */
+function asProjectDecisionError(error) {
+  if (error && error.status !== undefined && error.code) return error
+  const code = error && error.code ? error.code : 'INVALID'
+  const status = code === 'INVALID' ? 400 : code === 'NOT_FOUND' ? 404 : 409
+  return projectDecisionError(code, String(error && error.message ? error.message : error), error && error.details, status)
+}
+
+function bindingContext(options, input, extra) {
+  return {
+    ...(extra || {}),
+    projectJson: options.projectJson,
+    current: {
+      intentRevision: options.intentRevision !== undefined ? options.intentRevision : input.intentRevision,
+      criteriaRevision: options.criteriaRevision !== undefined ? options.criteriaRevision : input.criteriaRevision,
+      appointmentGeneration: options.appointmentGeneration !== undefined ? options.appointmentGeneration : input.appointmentGeneration,
+      targetRef: options.targetRef !== undefined ? options.targetRef : input.targetRef,
+      acceptanceCriteria: options.acceptanceCriteria !== undefined ? options.acceptanceCriteria : input.acceptanceCriteria,
+    },
+  }
+}
+
 export async function resolveDecisionAction(ctx, db, input = {}, options = {}) {
   const id = input.id
   if (typeof id !== 'string' || !id) throw projectError('INVALID', 'decision id is required')
   const status = input.status
   if (status !== 'approved' && status !== 'rejected') throw projectError('INVALID', "status must be 'approved' or 'rejected'")
   const getDecision = requireFunction('store.getDecision', storeApi.getDecision)
-  const resolveDecision = requireFunction('store.resolveDecision', storeApi.resolveDecision)
-  const before = getDecision(db, id)
+  const expireDecisionIfDue = requireFunction('store.expireDecisionIfDue', storeApi.expireDecisionIfDue)
+  const resolveInTx = requireFunction('store.resolveDecisionInTransaction', storeApi.resolveDecisionInTransaction)
+  // 服务端时钟：在任何读取/写入之前取得并严格校验；非法时间零写入。
+  let now
+  try { now = resolveNow(db, options.now !== undefined ? options.now : input.now) } catch (error) { throw asProjectDecisionError(error) }
+  let before = getDecision(db, id)
   if (!before) throw projectError('NOT_FOUND', 'decision not found: ' + id, 404)
-  if (before.status !== 'pending') throw projectError('CONFLICT', 'decision is already ' + before.status, 409)
-  if (status === 'approved' && before.irreversible && input.confirmed !== true) {
-    throw projectError('CONFIRM_REQUIRED', 'irreversible decision requires confirmed=true', 409)
+  if (before.status === 'expired') {
+    throw projectDecisionError('DECISION_EXPIRED', '决策已过期，不能再裁决：' + id, { decisionId: id, status: 'expired', deadline: before.deadline ?? null, now: now.iso, revision: before.revision }, 409)
   }
+  if (before.status !== 'pending') throw projectError('CONFLICT', 'decision is already ' + before.status, 409)
+  if (status === 'approved' && (before.irreversible || before.highImpact) && input.confirmed !== true) {
+    throw projectError('CONFIRM_REQUIRED', 'irreversible/high-impact decision requires confirmed=true', 409)
+  }
+  // 不跑定时扫描也拒绝：先独立事务落过期（CAS pending），提交后再返回 DECISION_EXPIRED。
+  // 若另一连接已先合法批准（且当时未到期），这里得到 conflict，不会把已批准改写成过期。
+  let due
+  try { due = expireDecisionIfDue(db, id, { now: now.iso }) } catch (error) { throw asProjectDecisionError(error) }
+  if (due && due.conflict) {
+    const current = due.decision || getDecision(db, id)
+    if (current && current.status === 'expired') throw projectDecisionError('DECISION_EXPIRED', '决策已过期，不能再裁决：' + id, { decisionId: id, status: 'expired', deadline: current.deadline ?? null, now: now.iso }, 409)
+    throw projectError('CONFLICT', 'decision is already ' + (current ? current.status : 'changed'), 409)
+  }
+  if (due && due.expired) throw projectDecisionError('DECISION_EXPIRED', due.message || '决策已过期，不能再裁决：' + id, due.details, 409)
+  if (due && due.ok && due.decision) before = due.decision
+  // 统一守卫预检（只读）：非法期限/缺期限高影响/旧批准缺范围/选项漂移 → DECISION_STALE，零写入。
+  const meta = readDecisionMeta(db, 'main', id)
+  const classification = classifyPendingDecision({ decision: before, meta, nowMs: now.ms, approvalLike: status === 'approved' })
+  if (classification.action === 'reject') {
+    const error = classification.code === 'DECISION_STALE'
+      ? staleError(classification.reason, { ...(classification.details || {}), decisionId: id })
+      : (() => { const e = new Error(classification.message); e.code = classification.code; e.details = classification.details; return e })()
+    throw asProjectDecisionError(error)
+  }
+  const drift = bindingDriftForApproval(db, before, meta, bindingContext(options, input))
+  if (drift) throw asProjectDecisionError(staleError(drift.reason, { decisionId: id, expected: drift.expected, current: drift.current }))
   const identity = options.identityObj || resolveIdentity({ identity: input.identity, decidedBy: input.decidedBy, actingAs: input.actingAs, clientHint: input.clientHint })
   const decidedBy = identity.subject
   const rationale = typeof input.rationale === 'string' ? input.rationale : null
@@ -646,10 +705,22 @@ export async function resolveDecisionAction(ctx, db, input = {}, options = {}) {
 
   // ② commit（事务内）：决策落定 → 冻结 → 阶段推进 → approvals → 导出意图。
   //    导出只落 outbox 意图，不写文件（文件系统不参与回滚）。
+  //    到期不在这里抛异常：resolveInTx 先写过期状态/事件，等本事务提交后再抛 DECISION_EXPIRED。
   let actions = null
   let approvalEpoch = null
+  let outcome = null
   db.tx(() => {
-    resolveDecision(db, { id, status, decidedBy, rationale, answer, confirmed: input.confirmed === true })
+    outcome = resolveInTx(db, {
+      id, status, decidedBy, rationale, answer, confirmed: input.confirmed === true,
+      expectedRevision: options.expectedRevision !== undefined ? options.expectedRevision : input.expectedRevision,
+      now: now.iso,
+    })
+    if (!outcome || !outcome.ok) return
+    // async preflight 期间可能变化：事务内再核对范围/证据/标准绑定；失败则连同裁决一起回滚（零写入）。
+    if (status === 'approved') {
+      const driftNow = bindingDriftForApproval(db, outcome.decision, readDecisionMeta(db, 'main', id), bindingContext(options, input))
+      if (driftNow) throw asProjectDecisionError(staleError(driftNow.reason, { decisionId: id, expected: driftNow.expected, current: driftNow.current }))
+    }
     if (before.kind === 'gate') {
       const approval = pendingApprovalFor(db, before)
       approvalEpoch = approval ? Number(approval.epoch ?? 1) : null
@@ -664,6 +735,10 @@ export async function resolveDecisionAction(ctx, db, input = {}, options = {}) {
         : applyGateRejection(db, before, { decidedBy, identity, clientHint: input.clientHint, rationale })
     }
   })
+  if (!outcome || !outcome.ok) {
+    if (outcome && outcome.error) throw asProjectDecisionError(outcome.error)
+    throw projectDecisionError(outcome && outcome.code ? outcome.code : 'INVALID', outcome && outcome.message ? outcome.message : '决策裁决失败', outcome && outcome.details)
+  }
 
   // ③ apply + ④ settle（事务外文件写 + 事务内结算）。
   let exportResult = null
@@ -837,6 +912,7 @@ export function bindPmSession(db, input = {}) {
         .prepare("UPDATE sessions SET status = 'active', kind = 'pm', name = ?, started_at = ?, ended_at = NULL, failure_code = NULL, failure_detail = NULL, failure_at = NULL, context_json = ? WHERE id = ?")
         .run(name, at, jsonText(context), existing.id)
       db.appendEvent({ kind: 'session/create', subjectType: 'session', subjectId: existing.id, payload: { name, kind: 'pm', dshSessionId, reason: 'pm rebound' } })
+      ensureLegacyPmMapping(db, { id: existing.id, kind: 'pm', status: 'active', dshSessionId })
       sessionId = existing.id
       return
     }
@@ -852,6 +928,7 @@ export function bindPmSession(db, input = {}) {
         input.provider ?? null, input.model ?? null, input.reasoningEffort ?? null,
         'active', at, null, handover ? handover.docId : null, jsonText(context))
     db.appendEvent({ kind: 'session/create', subjectType: 'session', subjectId: sessionId, payload: { name, kind: 'pm', dshSessionId, handoverDocId: handover ? handover.docId : undefined } })
+    ensureLegacyPmMapping(db, { id: sessionId, kind: 'pm', status: 'active', dshSessionId })
   })
   const row = db.db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId)
   return Object.assign(mapSessionRow(row), {

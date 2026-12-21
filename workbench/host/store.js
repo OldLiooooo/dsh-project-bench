@@ -6,6 +6,14 @@
 import { fail, requireProjectId, timeline, timelineMarkdown } from './db.js'
 import { newId, nowIso, jsonText, parseJson } from './util.js'
 import { ROLE_WORDS, READONLY_ROLES } from './project-defaults.js'
+import { syncUnifiedRunOnSessionEnd } from './run-lifecycle.js'
+import { settleWorkspaceForEndedSession } from '../application/workspace-admission.js'
+import { domainError, CODES } from '../domain/errors.js'
+import * as decisionDomain from '../domain/decision.js'
+import {
+  resolveNow, getDecisionPolicy, readDecisionMeta, writeDecisionMeta, makeInitialMeta, enrichDecision,
+  resolveNewDecisionDeadline, classifyPendingDecision, makeApprovalRecord, staleError,
+} from './decision-policy.js'
 
 export { timeline, timelineMarkdown }
 
@@ -17,7 +25,7 @@ export const SESSION_READONLY_ROLES = READONLY_ROLES
 export const PM_SESSION_NAME = '项目办公室'
 // qa（v5）：独立验收会话。它不算 task —— 不算 task 就不会去抢租约写作用域，
 // 也不会被「同切片同角色只能一个 active」挡在验收这一步之外。
-export const SESSION_KINDS = ['pm', 'task', 'qa', 'subagent']
+export const SESSION_KINDS = ['pm', 'task', 'qa', 'subagent', 'bot']
 export const SLICE_TYPES = ['workitem', 'module']
 // 注：'archived' 曾经想加进来，但 schema.js 的 guard_sessions_status_* 触发器是
 // `status NOT IN ('active','done','failed','interrupted','ended')`，加新值要改触发器 + 迁移，
@@ -112,6 +120,8 @@ export function mapSession(row) {
     endedAt: row.ended_at ?? undefined,
     handoffId: row.handoff_id ?? undefined,
     context: parseJson(row.context_json, {}),
+    /** 统一派单的执行键；NULL 表示旧直接启动路径（仍受同切片同角色唯一约束）。 */
+    runKey: row.run_key ?? undefined,
     /** 派活第几次（同切片同角色重复派活时区分新旧，重试/对账用）。 */
     attempt: Number(row.attempt === undefined || row.attempt === null ? 1 : row.attempt),
     /** 失败原因（v4）：会话失败必须能回答「为什么」，而不是只留一个 status='failed'。 */
@@ -577,8 +587,9 @@ export function createSession(db, input = {}) {
     throw fail('INVALID', '会话名称不能为空')
   }
   const dshSessionId = input.dshSessionId ?? null
+  const runKey = input.runKey === undefined || input.runKey === null || input.runKey === '' ? null : String(input.runKey)
   return db.tx(() => {
-    if (kind === 'task' && sliceId) {
+    if (kind === 'task' && sliceId && !runKey) {
       const dup = db.db.prepare("SELECT id FROM sessions WHERE project_id = ? AND slice_id = ? AND role = ? AND status = 'active' AND kind = 'task'").get(projectId, sliceId, role)
       if (dup) {
         throw fail('DUPLICATE_ACTIVE_SESSION', '同一(切片,角色)已有 active 任务会话：' + dup.id, { sessionId: dup.id, sliceId: sliceId, role: role })
@@ -594,9 +605,9 @@ export function createSession(db, input = {}) {
       ? Number(input.attempt)
       : nextAttempt(db, projectId, sliceId, role, kind)
     try {
-      db.db.prepare('INSERT INTO sessions(id, project_id, name, kind, role, slice_id, dsh_session_id, parent_session_id, provider, model, reasoning_effort, status, started_at, context_json, attempt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      db.db.prepare('INSERT INTO sessions(id, project_id, name, kind, role, slice_id, dsh_session_id, parent_session_id, provider, model, reasoning_effort, status, started_at, context_json, attempt, run_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
         .run(id, projectId, name, kind, role ?? null, sliceId, dshSessionId, input.parentSessionId ?? null,
-          input.provider ?? null, input.model ?? null, input.reasoningEffort ?? null, 'active', at, jsonText(asJsonField(input.context, {})), attempt)
+          input.provider ?? null, input.model ?? null, input.reasoningEffort ?? null, 'active', at, jsonText(asJsonField(input.context, {})), attempt, runKey)
     } catch (error) {
       throw mapSessionConstraint(error)
     }
@@ -616,6 +627,7 @@ export function createSession(db, input = {}) {
         provider: input.provider || undefined,
         model: input.model || undefined,
         attempt: attempt,
+        runKey: runKey || undefined,
       },
     })
     return getSession(db, id)
@@ -834,7 +846,7 @@ export function endSession(db, input = {}) {
   const failureDetail = input.failureDetail === undefined || input.failureDetail === null
     ? (failed ? String(input.failureDetailHint || '') || undefined : undefined)
     : String(input.failureDetail)
-  return db.tx(() => {
+  const ended = db.tx(() => {
     const before = getSession(db, id)
     if (!before) throw fail('NOT_FOUND', 'session not found: ' + id)
     if (before.status !== 'active') {
@@ -869,8 +881,27 @@ export function endSession(db, input = {}) {
         failureDetail: failed && failureDetail ? failureDetail : undefined,
       },
     })
+    // I5：正常收工/失败与统一 Run 生命周期在同一事务同步；旧路径无 context.runId 自动跳过。
+    syncUnifiedRunOnSessionEnd(db, before, { status, failureCode: failed ? failureCode : undefined, failureDetail: failed ? failureDetail : undefined })
     return getSession(db, id)
   })
+  // T32/R16: restricted-worker sessions opt in to releasing their workspace lease on a confirmed
+  // clean end. This runs AFTER the session terminal transaction commits. HOST_RESTART is ambiguous
+  // (another process may still be writing), so it becomes held-orphan with the disk lock retained.
+  // Other sessions have no workspaceReleasePolicy and are unchanged.
+  if (ended && ended.status && ended.status !== 'active') {
+    try {
+      const settlement = settleWorkspaceForEndedSession(db, ended, { failureCode: ended.failureCode || failureCode, writerStopConfirmed: input.writerStopConfirmed === true, reason: input.workspaceReleaseReason || 'session-ended' })
+      // Ordinary sessions without the explicit restricted-worker policy keep their exact old
+      // return shape and lifecycle behaviour.
+      if (!(settlement && settlement.skipped && settlement.reason === 'POLICY_NOT_ENABLED')) {
+        Object.defineProperty(ended, 'workspaceSettlement', { value: settlement, enumerable: false, configurable: true })
+      }
+    } catch (error) {
+      Object.defineProperty(ended, 'workspaceSettlement', { value: { ok: false, status: 'unknown', reason: 'WORKSPACE_SETTLEMENT_ERROR', error: String((error && error.message) || error) }, enumerable: false, configurable: true })
+    }
+  }
+  return ended
 }
 
 /**
@@ -912,9 +943,16 @@ export function updateSession(db, input = {}) {
 export function getDecision(db, decisionId) {
   if (!decisionId) return undefined
   const row = db.db.prepare('SELECT * FROM decisions WHERE id = ? AND project_id = ?').get(decisionId, requireProjectId(db))
-  return mapDecision(row)
+  if (!row) return undefined
+  return enrichDecision(mapDecision(row), readDecisionMeta(db, 'main', decisionId))
 }
 
+/**
+ * 新建主账本决策（ADR-0015 T03/T15/T16）：
+ * - 服务端时钟 + 服务端期限策略：缺期限自动签发；显式期限必须严格 ISO、未过期且在策略窗口内，否则零写入拒绝。
+ * - 高影响（不可逆/发布/范围/验收）禁止配置超时默认选项。
+ * - revision=1 与范围绑定（意图/标准/证据/对象）写入 decision meta，供裁决 CAS 与批准前复核。
+ */
 export function createDecision(db, input = {}) {
   const projectId = requireProjectId(db)
   const title = requiredText(input.title, 'title')
@@ -926,18 +964,46 @@ export function createDecision(db, input = {}) {
   if (!Array.isArray(options)) throw fail('INVALID', 'options 必须是数组')
   const irreversible = input.irreversible === true
   return db.tx(() => {
+    const now = resolveNow(db, input.now)
+    const at = now.iso
     const id = newId('decision')
-    const at = nowIso()
+    const defaultOption = input.defaultOption === undefined || input.defaultOption === null || String(input.defaultOption).trim() === ''
+      ? null : String(input.defaultOption)
+    const draft = {
+      id, projectId, kind, title, question, options, recommended: input.recommended ?? null,
+      consequences: input.consequences ?? null, impact: input.impact ?? input.consequences ?? null,
+      irreversible, sliceId: sliceId ?? undefined, stage: input.stage ?? null, gate: input.gate ?? null,
+      blockingScope: input.blockingScope ?? null, defaultOption: defaultOption ?? undefined,
+      intentId: input.intentId, intentRevision: input.intentRevision, criteriaRevision: input.criteriaRevision,
+      subjectId: input.subjectId, targetRef: input.targetRef, appointmentGeneration: input.appointmentGeneration,
+      requestedAction: input.requestedAction, scope: input.scope, acceptanceCriteria: input.acceptanceCriteria,
+    }
+    const highImpact = decisionDomain.isHighImpactDecision(draft)
+    if (highImpact && defaultOption !== null) {
+      throw fail('INVALID', '高影响决策（不可逆/发布/范围/验收）禁止配置超时默认选项，必须由人明确答复', {
+        reason: 'HIGH_IMPACT_DEFAULT_FORBIDDEN', kind, irreversible,
+      })
+    }
+    const deadline = resolveNewDecisionDeadline(db, input, draft, now)
+    draft.deadline = deadline
+    draft.createdAt = at
+    // 授权非法/证据绑定非法在 INSERT 之前拒绝（同一事务，零写入）。
+    const meta = makeInitialMeta('main', draft, input, now)
     db.db.prepare('INSERT INTO decisions(id, project_id, slice_id, kind, title, question, options_json, recommended, consequences, status, irreversible, deadline, default_option, stage, gate, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
       .run(id, projectId, sliceId, kind, title, question, jsonText(options), input.recommended ?? null, input.consequences ?? null,
-        'pending', irreversible ? 1 : 0, input.deadline ?? null, input.defaultOption ?? null, input.stage ?? null, input.gate ?? null, input.createdBy ?? null, at)
+        'pending', irreversible ? 1 : 0, deadline, defaultOption, input.stage ?? null, input.gate ?? null, input.createdBy ?? null, at)
+    writeDecisionMeta(db, 'main', id, meta)
     db.appendEvent({
       kind: 'decision/create',
       sliceId: sliceId || undefined,
       subjectType: 'decision',
       subjectId: id,
       actorSession: input.createdBy ?? undefined,
-      payload: { title: title, kind: kind, irreversible: irreversible, gate: input.gate || undefined, stage: input.stage || undefined },
+      at,
+      payload: {
+        title: title, kind: kind, irreversible: irreversible, gate: input.gate || undefined, stage: input.stage || undefined,
+        deadline, highImpact, revision: 1, policyVersion: meta.policyVersion,
+      },
     })
     return getDecision(db, id)
   })
@@ -961,55 +1027,188 @@ export function optionValueOf(option, index) {
   return letter
 }
 
-export function resolveDecision(db, input = {}) {
-  const id = requiredText(input.id || input.decisionId, 'id')
-  const status = requiredText(input.status, 'status')
-  if (status !== 'approved' && status !== 'rejected') throw fail('INVALID', '决策结果必须是 approved/rejected')
-  const confirmedInput = input.confirmed === true || (input.payload && input.payload.confirmed === true)
-  return db.tx(() => {
-    const before = getDecision(db, id)
-    if (!before) throw fail('NOT_FOUND', 'decision not found: ' + id)
-    if (before.status !== 'pending') throw fail('INVALID', '决策已落定（' + before.status + '），不能重复裁决：' + id)
-    if (before.irreversible && (!input.decidedBy || !confirmedInput)) {
-      throw fail('INVALID', '不可逆决策必须由人确认：decidedBy 非空且 confirmed=true', { decisionId: id })
-    }
-    // answer = 人选的那一项。有选项的决策必须点名选了哪个，否则「批准」在语义上无法落地
-    // （批准了「哪一条」是决策的核心信息，不能只记 approved/rejected）。
-    const options = Array.isArray(before.options) ? before.options : []
-    const rawAnswer = input.answer === undefined || input.answer === null ? '' : String(input.answer).trim()
-    let answer = null
-    if (rawAnswer !== '') {
-      const allowed = new Set(options.map((option, index) => optionValueOf(option, index)))
-      if (!allowed.has(rawAnswer)) {
-        throw fail('INVALID', '选项不存在：' + rawAnswer + '（可选：' + Array.from(allowed).join('/') + '）', { decisionId: id, answer: rawAnswer })
-      }
-      answer = rawAnswer
-    }
-    // 注意分层：这里**不**强制 answer。
-    // 「多选一时必须点名选了哪一条」的强制放在人操作的那一层（决策卡按钮在没选时 disabled），
-    // 因为那才是歧义真正产生的地方；API 层保持向后兼容，不误伤既有调用方与历史数据。
-    // 但只要给了 answer，就必须是真实存在的选项（上面已校验）。
-    const at = nowIso()
-    db.db.prepare('UPDATE decisions SET status = ?, decided_by = ?, rationale = ?, answer = ?, decided_at = ? WHERE id = ?')
-      .run(status, input.decidedBy ?? null, input.rationale ?? null, answer, at, id)
-    db.appendEvent({
-      kind: 'decision/resolve',
-      sliceId: before.sliceId,
-      subjectType: 'decision',
-      subjectId: id,
-      payload: {
-        title: before.title,
-        status: status,
-        decidedBy: input.decidedBy ?? undefined,
-        rationale: input.rationale ?? undefined,
-        answer: answer ?? undefined,
-        confirmed: confirmedInput,
-        irreversible: before.irreversible,
-        gate: before.gate || undefined,
-      },
-    })
-    return getDecision(db, id)
+function mainFailure(code, message, details) {
+  return { ok: false, code, message, details, error: domainError(code, message, details) }
+}
+
+/**
+ * 主账本到期落库（事务内调用）：先写过期状态 + revision + 恰好一条 decision/expired 事件，再返回结果；
+ * 调用方（resolveDecision / resolveDecisionAction）必须在事务提交后才抛 DECISION_EXPIRED，避免异常回滚过期事实。
+ */
+function persistMainExpiry(db, before, next, meta, now) {
+  const policy = getDecisionPolicy(db)
+  const changes = db.db.prepare("UPDATE decisions SET status = ?, decided_by = ?, answer = ?, decided_at = ? WHERE id = ? AND project_id = ? AND status = 'pending'")
+    .run(next.status, next.decidedBy ?? null, next.answer ?? null, next.decidedAt ?? now.iso, before.id, db.projectId)
+  if (Number(changes.changes) !== 1) return { conflict: true }
+  const base = meta || { version: 1, ledger: 'main', policyVersion: null, revision: 0, createdAt: before.createdAt, updatedAt: now.iso, binding: null, defaultAuthorization: null, approval: null }
+  const revision = Number(base.revision || 0) + 1
+  const defaultApplied = next.defaultApplied === true
+  const metaNext = {
+    ...base,
+    revision,
+    updatedAt: now.iso,
+    approval: defaultApplied ? makeApprovalRecord(policy, base, { nowIso: now.iso, nowMs: now.ms, source: 'policy-default', humanApproved: false, revision }) : null,
+    lastTransition: {
+      type: 'expired', at: now.iso, from: 'pending', to: next.status, revision,
+      defaultApplied, defaultBlocked: next.defaultBlocked ?? null, humanApproved: false,
+      approvalSource: defaultApplied ? 'policy-default' : null, deadline: before.deadline ?? null,
+    },
+  }
+  writeDecisionMeta(db, 'main', before.id, metaNext)
+  db.appendEvent({
+    kind: 'decision/expired',
+    at: now.iso,
+    sliceId: before.sliceId,
+    subjectType: 'decision',
+    subjectId: before.id,
+    payload: {
+      decisionId: before.id, from: 'pending', to: next.status, deadline: before.deadline ?? null,
+      defaultOption: before.defaultOption ?? null, defaultApplied, defaultBlocked: next.defaultBlocked ?? null,
+      answer: next.answer ?? undefined, decidedBy: next.decidedBy ?? undefined,
+      approvalSource: defaultApplied ? 'policy-default' : undefined, humanApproved: false,
+      at: now.iso, now: now.iso, revision,
+    },
   })
+  const decision = enrichDecision({
+    ...before, status: next.status, decidedBy: next.decidedBy ?? undefined, answer: next.answer ?? before.answer,
+    decidedAt: next.decidedAt ?? now.iso, rationale: before.rationale,
+    humanApproved: false, approvalSource: defaultApplied ? 'policy-default' : undefined, defaultApplied,
+  }, metaNext)
+  const details = {
+    decisionId: before.id, status: next.status, deadline: before.deadline ?? null, now: now.iso,
+    revision, expired: true, defaultApplied, defaultBlocked: next.defaultBlocked ?? null, requiresResubmit: true,
+  }
+  return {
+    ok: false, code: CODES.DECISION_EXPIRED, expired: true, decision,
+    message: '决策已到答复截止时间（now >= deadline），已过期，不能裁决：' + before.id, details,
+    error: domainError(CODES.DECISION_EXPIRED, '决策已到答复截止时间（now >= deadline），已过期，不能裁决：' + before.id, details),
+  }
+}
+
+/**
+ * 事务内裁决核心：读当前决策与 revision → 统一守卫 → CAS `pending` → 写一条事件。
+ * 永不因「到期」抛异常：返回 outcome 由调用方在提交后抛 DECISION_EXPIRED（保证过期已持久化）。
+ * 只应在 db.tx 内调用。
+ */
+export function resolveDecisionInTransaction(db, input = {}) {
+  const id = typeof (input.id || input.decisionId) === 'string' ? String(input.id || input.decisionId).trim() : ''
+  const status = input.status
+  if (!id) return mainFailure(CODES.INVALID, 'decision id is required')
+  if (status !== 'approved' && status !== 'rejected') return mainFailure(CODES.INVALID, '决策结果必须是 approved/rejected')
+  let now
+  try { now = resolveNow(db, input.now) } catch (error) { return mainFailure(CODES.INVALID, error.message, error.details) }
+  const before = getDecision(db, id)
+  if (!before) return mainFailure(CODES.NOT_FOUND, 'decision not found: ' + id, { decisionId: id })
+  if (before.status === 'expired') {
+    const details = { decisionId: id, status: 'expired', now: now.iso, deadline: before.deadline ?? null, revision: before.revision }
+    return { ok: false, code: CODES.DECISION_EXPIRED, expired: true, decision: before, details, message: '决策已过期，不能再裁决：' + id, error: domainError(CODES.DECISION_EXPIRED, '决策已过期，不能再裁决：' + id, details) }
+  }
+  if (before.status !== 'pending') return mainFailure(CODES.CONFLICT, '决策已落定（' + before.status + '），不能重复裁决：' + id, { decisionId: id, status: before.status, revision: before.revision })
+  const meta = readDecisionMeta(db, 'main', id)
+  const expectedRaw = input.expectedRevision !== undefined ? input.expectedRevision : input.expected_revision
+  if (expectedRaw !== undefined && expectedRaw !== null) {
+    const expected = Number(expectedRaw)
+    if (!Number.isInteger(expected) || expected < 0) return mainFailure(CODES.INVALID, 'expectedRevision 必须是非负整数', { field: 'expectedRevision' })
+    if (expected !== before.revision) {
+      return mainFailure(CODES.CONFLICT, '决策已被更新（期望 revision ' + expected + '，当前 ' + before.revision + '），请刷新后重试', {
+        reason: 'REVISION_CONFLICT', decisionId: id, expectedRevision: expected, currentRevision: before.revision,
+      })
+    }
+  }
+  const policy = getDecisionPolicy(db)
+  const classification = classifyPendingDecision({ decision: before, meta, nowMs: now.ms, approvalLike: status === 'approved' })
+  if (classification.action === 'expire') {
+    const next = decisionDomain.expireDecision(before, now.iso)
+    const outcome = persistMainExpiry(db, before, next, meta, now)
+    if (outcome.conflict) return mainFailure(CODES.CONFLICT, '决策状态已被并发修改：' + id, { decisionId: id })
+    return outcome
+  }
+  if (classification.action === 'reject') {
+    const error = classification.reason === 'OPTION_DRIFT' || classification.code === CODES.DECISION_STALE
+      ? staleError(classification.reason, { ...(classification.details || {}), decisionId: id })
+      : domainError(classification.code, classification.message, classification.details)
+    return { ok: false, code: error.code, message: error.message, details: error.details, error }
+  }
+  const confirmedInput = input.confirmed === true || (input.payload && input.payload.confirmed === true)
+  if (decisionDomain.isHighImpactDecision(before) && (!input.decidedBy || !confirmedInput)) {
+    return mainFailure(CODES.INVALID, '高影响/不可逆决策必须由人确认：decidedBy 非空且 confirmed=true', { decisionId: id, reason: 'CONFIRM_REQUIRED' })
+  }
+  const options = Array.isArray(before.options) ? before.options : []
+  const rawAnswer = input.answer === undefined || input.answer === null ? '' : String(input.answer).trim()
+  let answer = null
+  if (rawAnswer !== '') {
+    const allowed = new Set(options.map((option, index) => optionValueOf(option, index)))
+    if (!allowed.has(rawAnswer)) {
+      return mainFailure(CODES.INVALID, '选项不存在：' + rawAnswer + '（可选：' + Array.from(allowed).join('/') + '）', { decisionId: id, answer: rawAnswer })
+    }
+    answer = rawAnswer
+  }
+  const at = now.iso
+  const decidedBy = input.decidedBy ?? null
+  const changes = db.db.prepare("UPDATE decisions SET status = ?, decided_by = ?, rationale = ?, answer = ?, decided_at = ? WHERE id = ? AND project_id = ? AND status = 'pending'")
+    .run(status, decidedBy, input.rationale ?? null, answer, at, id, db.projectId)
+  if (Number(changes.changes) !== 1) return mainFailure(CODES.CONFLICT, '决策状态已被并发修改：' + id, { decisionId: id })
+  const base = meta || { version: 1, ledger: 'main', policyVersion: null, revision: 0, createdAt: before.createdAt, updatedAt: at, binding: null, defaultAuthorization: null, approval: null }
+  const revision = Number(base.revision || 0) + 1
+  const metaNext = {
+    ...base,
+    revision,
+    updatedAt: at,
+    policyVersion: base.policyVersion || policy.policyVersion,
+    approval: status === 'approved' ? makeApprovalRecord(policy, base, { nowIso: at, nowMs: now.ms, source: 'human', humanApproved: true, revision }) : null,
+    lastTransition: { type: status, at, from: 'pending', to: status, revision, decidedBy: decidedBy ?? undefined, answer: answer ?? undefined, confirmed: confirmedInput, humanApproved: true },
+  }
+  writeDecisionMeta(db, 'main', id, metaNext)
+  db.appendEvent({
+    kind: 'decision/resolve',
+    at,
+    sliceId: before.sliceId,
+    subjectType: 'decision',
+    subjectId: id,
+    payload: {
+      title: before.title, status: status, from: 'pending', to: status, decidedBy: input.decidedBy ?? undefined,
+      rationale: input.rationale ?? undefined, answer: answer ?? undefined, confirmed: confirmedInput,
+      irreversible: before.irreversible, gate: before.gate || undefined, revision, decisionRevision: revision,
+      approvalSource: 'human', humanApproved: true, at,
+    },
+  })
+  return { ok: true, decision: getDecision(db, id) }
+}
+
+/**
+ * 主账本裁决（兼容原入口）。到期时先把过期状态/事件提交，再在事务外抛 DECISION_EXPIRED。
+ * 其它拒绝也在提交（零写入）后抛错；旧调用方重复裁决仍得到 INVALID（冲突语义在 project 层为 CONFLICT）。
+ */
+export function resolveDecision(db, input = {}) {
+  let outcome
+  if (db.txDepth > 0) outcome = resolveDecisionInTransaction(db, input)
+  else db.tx(() => { outcome = resolveDecisionInTransaction(db, input) })
+  if (outcome.ok) return outcome.decision
+  if (outcome.code === CODES.CONFLICT) throw fail('INVALID', outcome.message, outcome.details)
+  if (outcome.error) throw outcome.error
+  throw fail(outcome.code || 'INVALID', outcome.message, outcome.details)
+}
+
+/**
+ * 若主账本决策已到期则立即持久化过期（单独事务、CAS pending）。供 project 在 async preflight 前调用：
+ * 不跑定时扫描也会拒绝；若竞争对方已先批准且未到期，则返回 conflict 而非误记过期。
+ */
+export function expireDecisionIfDue(db, id, options = {}) {
+  let outcome = null
+  db.tx(() => {
+    const now = resolveNow(db, options.now)
+    const cur = getDecision(db, id)
+    if (!cur) { outcome = { ok: false, code: CODES.NOT_FOUND, decision: undefined }; return }
+    if (cur.status === 'expired') { outcome = { ok: true, expired: true, already: true, decision: cur, now: now.iso }; return }
+    if (cur.status !== 'pending') { outcome = { ok: true, conflict: true, decision: cur, now: now.iso }; return }
+    const meta = readDecisionMeta(db, 'main', id)
+    const time = decisionDomain.deadlineState(cur, now.ms)
+    if (time.state !== 'expired') { outcome = { ok: true, pending: true, decision: cur, timeState: time.state, now: now.iso }; return }
+    const next = decisionDomain.expireDecision(cur, now.iso)
+    const result = persistMainExpiry(db, cur, next, meta, now)
+    outcome = result.conflict ? { ok: false, code: CODES.CONFLICT, conflict: true } : { ...result, expired: true, now: now.iso }
+  })
+  return outcome
 }
 
 export function listDecisions(db, options = {}) {
@@ -1019,7 +1218,7 @@ export function listDecisions(db, options = {}) {
   if (options.sliceId) { sql += ' AND slice_id = ?'; params.push(options.sliceId) }
   if (options.kind) { sql += ' AND kind = ?'; params.push(options.kind) }
   sql += ' ORDER BY created_at DESC'
-  return db.db.prepare(sql).all(...params).map(mapDecision)
+  return db.db.prepare(sql).all(...params).map((row) => enrichDecision(mapDecision(row), readDecisionMeta(db, 'main', row.id)))
 }
 
 // ---------------------------------------------------------------------------

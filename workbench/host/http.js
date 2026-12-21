@@ -1,6 +1,12 @@
 // 客户端数据通道（T2 host-api）：/project-workbench/api 前缀路由 + SSE 变更推送。
-// 安全：每个 handler 第一行先过 ctx.connection.requestRejection(req)（Host/Origin 围栏 + 登录 cookie），
-// 未认证一律 401/403；POST 只接受人的面板操作（初始化/决策拍板/PM 绑定），agent 没有写入口。
+//
+// 安全（DSH ≥0.2.2-rc.3 的模型，别再自己调鉴权）：
+//   路由以 `auth: 'required'` 注册，Host/Origin 围栏与登录凭据由 WebServer + Connection 在**调用 handler 之前**
+//   完成；准入通过的调用方身份以 handler 末尾的 `peer` 参数传进来（PeerScope，principal 固定于创建时）。
+//   旧写法 `ctx.connection.requestRejection(req)` 与 `ctx.connection.identity(req)` 已被官方删除
+//   （upgrade-guide/v0.2.2-rc.2/connection-page-peer），继续调用只会让每个请求 401。
+//   这里仍然 fail-closed：拿不到 peer 就 401，不因为「宿主没给」而放行。
+// POST 只接受人的面板操作（初始化/决策拍板/PM 绑定），agent 没有写入口。
 import fs from 'node:fs'
 import path from 'node:path'
 import { projectError } from './registry.js'
@@ -14,13 +20,15 @@ import { markSessionStartInjection } from './context.js'
 import { invalidateActorCache } from './orchestration.js'
 import * as storeApi from './store.js'
 import * as docsApi from './docs.js'
+import { handleBotMemoryGet, handleBotMemoryPost } from './bot-memory-http.js'
+import { handleControlRoomGet, handleAnomaliesGet, handleDeliveriesGet, handleControlPost } from './control-http.js'
 
 export const API_PREFIX = '/project-workbench/api'
 export const HEARTBEAT_MS = 25000
 const MAX_BODY_BYTES = 64 * 1024
 
-const GET_ROUTES = new Set(['/', '/projects', '/snapshot', '/slice', '/doc', '/timeline', '/events', '/identities'])
-const POST_ROUTES = new Set(['/init', '/decision', '/pm', '/rotate-pm', '/notes', '/exports/replay'])
+const GET_ROUTES = new Set(['/', '/projects', '/snapshot', '/slice', '/doc', '/timeline', '/events', '/identities', '/bot-memory', '/control-room', '/anomalies', '/deliveries'])
+const POST_ROUTES = new Set(['/init', '/decision', '/pm', '/rotate-pm', '/notes', '/exports/replay', '/bot-memory', '/control'])
 
 const STATUS_BY_CODE = {
   INVALID: 400,
@@ -106,6 +114,10 @@ const DETAIL_KEYS = [
   'holder', 'expiresAt', 'epoch', 'presented', 'gate', 'stage', 'currentStage', 'requestedStage',
   'submittedVersion', 'currentVersion', 'submittedHash', 'currentHash', 'files', 'batchId', 'allowedTypes',
   'attempt', 'failureCode', 'taskRolledBack', 'path', 'kind', 'uri', 'evidenceId', 'artifactId',
+  // Bot 统一派单/成员管理：拒绝原因、可选替代者、停用影响等结构化说明。
+  'reason', 'alternatives', 'supportedModes', 'targetBotId', 'mode', 'impact', 'pending', 'unifiedRuns',
+  'requestId', 'requestKey', 'replayed', 'expectedRevision', 'currentRevision', 'botId', 'role',
+  'ownerBotId', 'assignmentId', 'unifiedRuns', 'ready', 'blocked',
 ]
 
 function trimIssues(issues) {
@@ -205,27 +217,18 @@ function normalizeRoute(pathname) {
   return pathname.slice(API_PREFIX.length)
 }
 
-/** 鉴权（fail-closed）：connection 服务不可用时也拒绝，而不是放行。 */
-function rejectRequest(ctx, req, res) {
-  const connection = ctx?.connection
-  if (!connection || typeof connection.requestRejection !== 'function') {
-    sendJson(res, 401, { error: { code: 'UNAUTHORIZED', message: 'connection service is not available; refusing unauthenticated access' } })
-    return true
-  }
-  let rejection
-  try {
-    rejection = connection.requestRejection(req)
-  } catch (error) {
-    try { ctx?.logger?.warn?.('project-workbench: requestRejection failed: ' + error.message) } catch { /* logger 不可用 */ }
-    sendJson(res, 403, { error: { code: 'FORBIDDEN', message: 'request rejected' } })
-    return true
-  }
-  if (rejection === undefined || rejection === null || rejection === false || rejection === 0) return false
-  const status = typeof rejection === 'number' ? rejection : 401
-  sendJson(res, status, {
+/**
+ * 鉴权（fail-closed）：等宿主把 Peer 传进来。
+ *
+ * 0.3.0-rc.1 的 WebServer 只会把**已准入**的调用交给 handler（路由 `auth` 默认就是 'required'），
+ * 所以这里只需要确认 peer 存在；peer 不存在 = 这次调用没有通过准入，一律 401，绝不「宿主没给就放行」。
+ */
+function rejectRequest(res, peer) {
+  if (peer) return false
+  sendJson(res, 401, {
     error: {
-      code: status === 403 ? 'FORBIDDEN' : 'UNAUTHORIZED',
-      message: status === 403 ? 'request rejected by host/origin fence' : 'authentication required',
+      code: 'UNAUTHORIZED',
+      message: 'admitted peer is missing; refusing unauthenticated access',
     },
   })
   return true
@@ -274,27 +277,32 @@ function referenceOf(value) {
 }
 
 /**
- * 宿主注入的登录主体（如果宿主提供了）。
+ * 宿主注入的登录主体：从已准入的 Peer 上读，**不猜**。
  *
- * 这里**不猜**：只有宿主明确给出 subject 时才算 host 身份。
- * 拿不到就返回 undefined，交给 resolveIdentity 退到 declared/local 并如实标注来源。
- * 假装「反正是本人」，正是原实现 decidedBy='user' 的病根。
+ * 0.3.0-rc.1 里 `ctx.connection.identity(req)` 已不存在；唯一可信来源是 `peer.principal`
+ * （PeerScope，见 docs/subsystems/typert.md）：它由宿主在创建 Peer 时固定，任何 wire 字段都改不了。
+ *
+ * 但**本版本的 Principal 只有 `{ kind: 'owner' }`**——它说明「这是本机所有者」，不说明「是谁」。
+ * 所以：
+ *   · principal 里真的带了标识（subject / id / user）才认作 host 身份；
+ *   · 只有一个 kind 时**不编造 subject** —— 编一个 'owner' 会把所有人合并成同一主体，
+ *     还会盖掉面板上人自己填的 actingAs。这种情况交给 resolveIdentity 退到 declared/local，
+ *     并在身份记录里如实标注来源。
+ * 为什么不退回请求头：请求头客户端可伪造，那属于 'declared'，由 resolveIdentity 单独处理。
  */
-function hostIdentity(ctx, req) {
+function hostIdentity(peer) {
   try {
-    const connection = ctx && ctx.connection
-    if (connection && typeof connection.identity === 'function') {
-      const value = connection.identity(req)
-      if (value && typeof value === 'object' && typeof value.subject === 'string' && value.subject.trim()) {
-        return { subject: value.subject, displayName: value.displayName, source: 'host', clientHint: req.headers?.['user-agent'] }
-      }
+    const principal = peer && peer.principal
+    if (!principal || typeof principal !== 'object') return undefined
+    const subject = [principal.subject, principal.id, principal.user]
+      .find((value) => typeof value === 'string' && value.trim())
+    if (!subject) return undefined
+    return {
+      subject: subject.trim(),
+      displayName: typeof principal.displayName === 'string' ? principal.displayName : undefined,
+      source: 'host',
     }
   } catch (error) { /* 宿主未提供身份能力：退到 declared/local */ }
-  const header = req && req.headers ? (req.headers['x-workbench-identity'] || req.headers['x-remote-user']) : undefined
-  if (typeof header === 'string' && header.trim()) {
-    // 直接来自请求头的身份只能算 declared（客户端可伪造），但至少**记下出处**。
-    return { subject: header.trim(), displayName: header.trim(), source: 'declared', clientHint: req.headers?.['user-agent'] }
-  }
   return undefined
 }
 
@@ -344,7 +352,7 @@ export function createApi(ctx, registry, bus) {
       root: item.root,
       title: item.title,
       exists: Boolean(item.exists),
-      initialized: Boolean(item.exists),
+      initialized: item.initialized === true || Boolean(item.project),
       projectId: item.project?.id ?? null,
       name: item.project?.name ?? item.title,
       stage: item.project?.stage ?? null,
@@ -494,6 +502,34 @@ export function createApi(ctx, registry, bus) {
       case '/doc': handleDoc(url, res); return
       case '/timeline': handleTimeline(url, res); return
       case '/events': handleEvents(req, res, url); return
+      case '/bot-memory': {
+        const { db } = requireProject(url.searchParams)
+        const params = Object.fromEntries(url.searchParams.entries())
+        handleBotMemoryGet(db, params,
+          (status, payload) => sendJson(res, status, payload),
+          (error) => {
+            const mapped = projectError(error.code || 'INVALID', error.message, error.status || 400)
+            if (error && error.details !== undefined) mapped.details = error.details
+            return sendError(res, mapped)
+          })
+        return
+      }
+      case '/control-room': {
+        const { db } = requireProject(url.searchParams)
+        handleControlRoomGet(db, (status, payload) => sendJson(res, status, payload))
+        return
+      }
+      case '/anomalies': {
+        const { db } = requireProject(url.searchParams)
+        const status = url.searchParams.get('status') || undefined
+        handleAnomaliesGet(db, { status }, (s, payload) => sendJson(res, s, payload))
+        return
+      }
+      case '/deliveries': {
+        const { db } = requireProject(url.searchParams)
+        handleDeliveriesGet(db, (s, payload) => sendJson(res, s, payload))
+        return
+      }
       default:
         sendError(res, projectError('NOT_FOUND', 'unknown route: ' + route, 404))
     }
@@ -503,7 +539,7 @@ export function createApi(ctx, registry, bus) {
   // POST（人操作）
   // -------------------------------------------------------------------------
 
-  async function handlePost(route, req, res) {
+  async function handlePost(route, req, res, peer) {
     const body = await readJsonBody(req)
     const reference = referenceOf(body.root) ?? referenceOf(body.workspaceId)
     const workspace = registry.rootForWorkspace(reference)
@@ -523,7 +559,7 @@ export function createApi(ctx, registry, bus) {
         // 身份（v4）：优先宿主注入的主体，其次面板显式 actingAs，最后 decidedBy 字符串/local。
         // 来源会随审批一起落库（approval_signers.source），不再是一个没有出处的 'user'。
         const identity = resolveIdentity({
-          identity: hostIdentity(ctx, req),
+          identity: hostIdentity(peer),
           decidedBy: body.decidedBy,
           actingAs: body.actingAs,
           clientHint: req.headers?.['user-agent'],
@@ -572,6 +608,36 @@ export function createApi(ctx, registry, bus) {
         const notesRevision = db.revision()
         emitChange(workspace.root, notesRevision)
         sendJson(res, 200, { ok: true, root: workspace.root, workspaceId: workspace.workspaceId, note: result.note, revision: notesRevision })
+        return
+      }
+      case '/bot-memory': {
+        // ADR-0009 §9 / §11：Bot 记忆的人入口（面板）。与 Bot 工具共用 memory-service 权限门。
+        const db = registry.open(workspace.root)
+        if (!db) throw projectError('NOT_INITIALIZED', 'project is not initialized: ' + workspace.root, 409)
+        handleBotMemoryPost(db, body,
+          (status, payload) => sendJson(res, status, payload),
+          (error) => {
+            const mapped = projectError(error.code || 'INVALID', error.message, error.status || 400)
+            if (error && error.details !== undefined) mapped.details = error.details
+            return sendError(res, mapped)
+          })
+        emitChange(workspace.root, db.revision())
+        return
+      }
+      case '/control': {
+        // ADR-0009 §11/§14：工程控制平面人入口（对账/决策/派单/晋级）。
+        const db = registry.open(workspace.root)
+        if (!db) throw projectError('NOT_INITIALIZED', 'project is not initialized: ' + workspace.root, 409)
+        // 仅从这里可信传输层注入已准入主体；wake 管理动作另需组合根 reviewAuthorizer 对 owner 明确放行。
+        const controlContext = { operator: body.operator, request: { authenticatedOwner: Boolean(peer && peer.principal && peer.principal.kind === 'owner'), requestedOperator: body.operator } }
+        await handleControlPost(db, body,
+          (status, payload) => sendJson(res, status, payload),
+          (error) => {
+            const mapped = projectError(error.code || 'INVALID', error.message, error.status || 400)
+            if (error && error.details !== undefined) mapped.details = error.details
+            return sendError(res, mapped)
+          }, controlContext)
+        emitChange(workspace.root, db.revision())
         return
       }
       case '/exports/replay': {
@@ -725,6 +791,36 @@ export function createApi(ctx, registry, bus) {
         sendJson(res, 200, { ok: true, root: workspace.root, workspaceId: workspace.workspaceId, note: result.note, revision: notesRevision })
         return
       }
+      case '/bot-memory': {
+        // ADR-0009 §9 / §11：Bot 记忆的人入口（面板）。与 Bot 工具共用 memory-service 权限门。
+        const db = registry.open(workspace.root)
+        if (!db) throw projectError('NOT_INITIALIZED', 'project is not initialized: ' + workspace.root, 409)
+        handleBotMemoryPost(db, body,
+          (status, payload) => sendJson(res, status, payload),
+          (error) => {
+            const mapped = projectError(error.code || 'INVALID', error.message, error.status || 400)
+            if (error && error.details !== undefined) mapped.details = error.details
+            return sendError(res, mapped)
+          })
+        emitChange(workspace.root, db.revision())
+        return
+      }
+      case '/control': {
+        // ADR-0009 §11/§14：工程控制平面人入口（对账/决策/派单/晋级）。
+        const db = registry.open(workspace.root)
+        if (!db) throw projectError('NOT_INITIALIZED', 'project is not initialized: ' + workspace.root, 409)
+        // 仅从这里可信传输层注入已准入主体；wake 管理动作另需组合根 reviewAuthorizer 对 owner 明确放行。
+        const controlContext = { operator: body.operator, request: { authenticatedOwner: Boolean(peer && peer.principal && peer.principal.kind === 'owner'), requestedOperator: body.operator } }
+        await handleControlPost(db, body,
+          (status, payload) => sendJson(res, status, payload),
+          (error) => {
+            const mapped = projectError(error.code || 'INVALID', error.message, error.status || 400)
+            if (error && error.details !== undefined) mapped.details = error.details
+            return sendError(res, mapped)
+          }, controlContext)
+        emitChange(workspace.root, db.revision())
+        return
+      }
       case '/exports/replay': {
         // 导出补偿（v4）：把 pending/failed 的导出意图重新落地。
         // 与「重新批准」解耦：阶段推进是人签的字，文件是可再生的派生物。
@@ -851,8 +947,8 @@ function readRateLimits(registry, root) {
   return Object.keys(merged).length > 0 ? { channels: merged } : undefined
 }
 
-async function handler(req, res) {
-    if (rejectRequest(ctx, req, res)) return
+async function handler(req, res, peer) {
+    if (rejectRequest(res, peer)) return
     try {
       const url = new URL(String(req.url || '/'), 'http://localhost')
       const route = normalizeRoute(url.pathname)
@@ -871,7 +967,7 @@ async function handler(req, res) {
       }
       if (method === 'POST') {
         if (!knownPost) { sendMethodNotAllowed(res, knownGet ? 'GET' : 'GET, POST'); return }
-        await handlePost(route, req, res)
+        await handlePost(route, req, res, peer)
         return
       }
       sendMethodNotAllowed(res, 'GET, POST')
@@ -899,7 +995,9 @@ async function handler(req, res) {
 export function registerHttp(ctx, registry, bus) {
   const api = createApi(ctx, registry, bus)
   if (ctx?.webServer && typeof ctx.webServer.register === 'function') {
-    const route = { kind: 'prefix', path: API_PREFIX, handler: api.handler }
+    // auth 显式写死 'required'（不依赖官方默认值）：这条路由承载面板数据与人操作，
+    // 必须由 Host/Origin 围栏 + 登录凭据准入，准入通过的 Peer 会作为 handler 的第三个参数传进来。
+    const route = { kind: 'prefix', path: API_PREFIX, auth: 'required', handler: api.handler }
     if (typeof ctx.effect === 'function') {
       ctx.effect(() => {
         const disposeRoute = ctx.webServer.register(route)

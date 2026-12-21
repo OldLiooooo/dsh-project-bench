@@ -13,9 +13,9 @@
 //
 // 退出码：0 成功/健康；1 操作失败；2 参数错误；3 实例未运行。
 import { spawn, spawnSync } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { request as requestHttp } from 'node:http'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import process from 'node:process'
 
@@ -57,6 +57,36 @@ export function pathsFor(stateDir = DEFAULT_STATE_DIR) {
 }
 
 function ensureDir(dir) { mkdirSync(dir, { recursive: true }); return dir }
+
+/** 将尚不存在的目标沿最近存在的祖先解析真实路径，防止工作区内 junction/symlink 指向个人目录。 */
+function prospectiveRealPath(target) {
+  let current = resolve(target)
+  const suffix = []
+  while (!existsSync(current)) {
+    const parent = dirname(current)
+    if (parent === current) break
+    suffix.unshift(basename(current))
+    current = parent
+  }
+  const base = existsSync(current) ? realpathSync(current) : current
+  return resolve(base, ...suffix)
+}
+
+/**
+ * 2026-12-20 事故防线：DSH_HOME 只能是当前工作区内的独立子目录。
+ * 即使 PowerShell 的只读 $HOME/C:\Users\oldap 被误传为 --home，也必须在 mkdir/读取配置/启动进程之前拒绝。
+ */
+export function assertIsolatedHome(home, options = {}) {
+  const workspaceRoot = resolve(options.workspaceRoot || WORKSPACE_ROOT)
+  const target = resolve(home)
+  const rootReal = prospectiveRealPath(workspaceRoot)
+  const targetReal = prospectiveRealPath(target)
+  const rel = relative(rootReal, targetReal)
+  if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) {
+    throw new InstanceError('UNISOLATED_HOME', '拒绝启动：DSH_HOME 必须是工作区内的独立子目录，不能用用户主目录、个人 .dsh 或工作区外路径：' + target, { target, workspaceRoot: rootReal })
+  }
+  return target
+}
 
 export function readState(stateDir = DEFAULT_STATE_DIR) {
   const { stateFile } = pathsFor(stateDir)
@@ -197,7 +227,7 @@ export async function waitForUrl(stateDir = DEFAULT_STATE_DIR, options = {}) {
 
 /** 启动实例；已运行且未 --force 时幂等返回。 */
 export async function startInstance(options = {}) {
-  const home = resolve(options.home || DEFAULT_HOME)
+  const home = assertIsolatedHome(resolve(options.home || DEFAULT_HOME))
   const port = Number(options.port || DEFAULT_PORT)
   const stateDir = resolve(options.stateDir || DEFAULT_STATE_DIR)
   const exe = options.exe || DEFAULT_EXE
@@ -276,10 +306,16 @@ export function readUrl(stateDir = DEFAULT_STATE_DIR) {
 /** 停止实例（含进程树），等待端口释放。 */
 export async function stopInstance(options = {}) {
   const stateDir = resolve(options.stateDir || DEFAULT_STATE_DIR)
-  const port = Number(options.port || DEFAULT_PORT)
+  const state = readState(stateDir)
+  const statePort = state && Number.isInteger(Number(state.port)) ? Number(state.port) : null
+  const explicitPort = options.port !== undefined && options.port !== null ? Number(options.port) : null
+  if (statePort !== null && explicitPort !== null && explicitPort !== statePort) {
+    throw new InstanceError('STATE_PORT_MISMATCH', '停止参数与本次 state 记录不一致：state.port=' + statePort + '，--port=' + explicitPort + '；拒绝按错误端口结束或宣称已停止', { statePort, requestedPort: explicitPort })
+  }
+  // state 是本实例所有权的记录；不能像 2026-12-20 误停那样省略 --port 后记录 52999 并只检查错误端口。
+  const port = statePort !== null ? statePort : (explicitPort !== null ? explicitPort : DEFAULT_PORT)
   const timeoutMs = Number(options.timeoutMs || 20000)
   let pid = options.pid
-  const state = readState(stateDir)
   if (!pid && state && isAlive(state.pid)) pid = state.pid
   let pids = []
   if (pid) pids.push(pid)
@@ -308,8 +344,8 @@ export async function stopInstance(options = {}) {
 /** 实例状态 + 可选健康检查。 */
 export async function statusInstance(options = {}) {
   const stateDir = resolve(options.stateDir || DEFAULT_STATE_DIR)
-  const port = Number(options.port || DEFAULT_PORT)
   const state = readState(stateDir)
+  const port = state && Number.isInteger(Number(state.port)) ? Number(state.port) : Number(options.port || DEFAULT_PORT)
   const running = Boolean(state && isAlive(state.pid))
   const listeners = listenerPids(port)
   const url = readUrl(stateDir)

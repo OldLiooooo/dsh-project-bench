@@ -11,6 +11,7 @@ import {
   sessionLiveness,
 } from './store.js'
 import { ratesSnapshot as usageRatesSnapshot, aggregateByChannel, METER_WINDOW_MS } from './usage-meter.js'
+import { readDecisionMeta, enrichDecision } from './decision-policy.js'
 import {
   mapDocument as mapDocumentRow,
   getDocument,
@@ -20,6 +21,7 @@ import {
 } from './docs.js'
 import { readPressure, latestHandover } from './pm-rotation.js'
 import { listNotes } from './pm-notes.js'
+import { findPmMainSessionRow } from './bot-membership.js'
 
 const TREE_NODE_LIMIT = 200
 const TREE_TIMELINE_LIMIT = 8
@@ -88,18 +90,55 @@ export function listSessions(db, options = {}) {
     .map(mapSessionRow)
 }
 
+/**
+ * ADR-0015 控制面账本的待决策（文档级 legacy decisions 之外）。投影给项目决策收件箱只读展示，
+ * 并带 _ledger 标记让前端把裁决请求路由到 /control decide；不把两套账本混写成同一张表。
+ */
+export function listPendingControlDecisions(db) {
+  let rows = []
+  try { rows = db.db.prepare("SELECT * FROM control_decisions WHERE project_id = ? AND status = 'pending' ORDER BY created_at DESC").all(db.projectId) } catch { return [] }
+  return rows.map((row) => {
+    let data = {}
+    try { data = JSON.parse(row.data_json || '{}') || {} } catch { data = {} }
+    const raw = {
+      ...data, id: row.id, kind: row.kind || data.kind || 'product-behavior', question: data.question || row.question,
+      status: row.status, irreversible: Boolean(row.irreversible) || data.irreversible === true, createdAt: data.createdAt || row.created_at,
+      title: data.title || data.question || row.question,
+    }
+    return { ...enrichDecision(raw, readDecisionMeta(db, 'control', row.id)), _ledger: 'control' }
+  })
+}
+
+/** 控制面账本已离开 pending 的决策（已批准/过期/取消），供收件箱“已拍板”列表只读展示；不混入 legacy decisions。 */
+export function listResolvedControlDecisions(db) {
+  let rows = []
+  try { rows = db.db.prepare("SELECT * FROM control_decisions WHERE project_id = ? AND status != 'pending' ORDER BY decided_at DESC, created_at DESC").all(db.projectId) } catch { return [] }
+  return rows.map((row) => {
+    let data = {}
+    try { data = JSON.parse(row.data_json || '{}') || {} } catch { data = {} }
+    const raw = {
+      ...data, id: row.id, kind: row.kind || data.kind || 'product-behavior', question: data.question || row.question,
+      status: row.status, irreversible: Boolean(row.irreversible) || data.irreversible === true,
+      createdAt: data.createdAt || row.created_at, title: data.title || data.question || row.question,
+      decidedBy: data.decidedBy || null, decidedAt: data.decidedAt || row.decided_at || null,
+    }
+    const enriched = enrichDecision(raw, readDecisionMeta(db, 'control', row.id))
+    return { ...enriched, _ledger: 'control', sourceStatus: row.status, status: row.status === 'decided' ? 'approved' : row.status }
+  })
+}
+
 export function listPendingDecisions(db) {
-  return db.db
+  const legacy = db.db
     .prepare("SELECT * FROM decisions WHERE project_id = ? AND status = 'pending' ORDER BY created_at DESC")
     .all(db.projectId)
-    .map(mapDecisionRow)
+    .map((row) => ({ ...mapDecisionRow(row), _ledger: 'legacy' }))
+  // 项目收件箱是统一人工入口：同时展示两套真实账本各自的 pending 行；裁决仍走各自带守卫的路径。
+  return [...legacy, ...listPendingControlDecisions(db)].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
 }
 
 export function pmEnsure(db) {
-  const row = db.db
-    .prepare("SELECT * FROM sessions WHERE project_id = ? AND kind = 'pm' AND status = 'active' ORDER BY started_at DESC LIMIT 1")
-    .get(db.projectId)
-  return row ? mapSessionRow(row) : undefined
+  // 统一成员解析：在任 PM Bot 的主会话（仍优先保留旧 kind=pm 行，不复制历史）。
+  return findPmMainSessionRow(db) || undefined
 }
 
 /** slices 表没有 stage 列：按最近文档/决策的 stage 归组，缺省归到当前阶段。 */
@@ -429,7 +468,8 @@ export function buildSnapshot(db, options = {}) {
   } catch (error) { handover = null }
   // ADR-0005 §2.5：PM 的上下文压力（内存观测值，重启后第一步重算）。
   // 面板用它在 composer 上把「交接换人」按钮点亮成警告色 —— 用户不需要自己盯 token 数。
-  const pmRow = pmEnsure(db) ?? null
+  const pmRowRaw = pmEnsure(db) ?? null
+  const pmRow = pmRowRaw ? { ...pmRowRaw, botId: (pmRowRaw.context && pmRowRaw.context.botId) || ('pm:' + db.projectId) } : null
   const pmPressure = pmRow && pmRow.dshSessionId ? (() => {
     try { return readPressure(pmRow.dshSessionId) } catch (error) { return null }
   })() : null
@@ -452,6 +492,7 @@ export function buildSnapshot(db, options = {}) {
     notes: notes,
     handover: handover,
     pendingDecisions,
+    resolvedControlDecisions: listResolvedControlDecisions(db),
     recentTimeline: db.listEvents({ limit: timelineLimit }),
   }
 }

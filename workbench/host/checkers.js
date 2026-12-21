@@ -47,6 +47,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { sha256 } from './util.js'
+import { canonicalJson } from '../application/delivery-provenance.js'
 
 /** 默认判据清单（相对项目根）。顺序即执行顺序。 */
 export const DEFAULT_CHECKERS = [
@@ -56,6 +57,10 @@ export const DEFAULT_CHECKERS = [
 
 export const DEFAULT_CHECKER_TIMEOUT_MS = 20000
 export const TRUST_MODES = ['in-process', 'worker']
+
+// 只有 runProjectCheckers 真正执行后返回的结果对象才会登记在这里；
+// issueObservedEvidence 拒绝任何调用方自造的「看起来像结果」的普通对象（防伪造 observed）。
+const GENUINE_RUNS = new WeakSet()
 
 /** worker 里跑的引导代码：只做「加载模块 + 调函数 + 回传纯 JSON」，不含任何策略。 */
 const WORKER_BOOTSTRAP = `
@@ -327,7 +332,7 @@ export async function runProjectCheckers(root, options = {}) {
     trust.mode = 'worker'
     trust.note = '判据在 worker 隔离执行（超时可强制终止）；注意：worker 不是安全边界，与宿主同进程空间'
   }
-  return {
+  const result = {
     ok: issues.length === 0,
     skipped: executed === 0 || checks.every((check) => check.status === 'skipped'),
     reason: executed === 0 ? 'no-checker-executed' : (checks.every((check) => check.status === 'skipped') ? 'no-checker-executed' : undefined),
@@ -336,6 +341,98 @@ export async function runProjectCheckers(root, options = {}) {
     durationMs: Date.now() - startedAt,
     trust,
   }
+  GENUINE_RUNS.add(result)
+  return result
+}
+
+/**
+ * ADR-0014 T11/T35：把一次**实际执行**的宿主机检结果签发成 observed 证据。
+ *
+ * 只有满足以下条件才会签发（否则抛错，fail-closed）：
+ *   - 结果来自 runProjectCheckers 的真实运行对象（checks 非空、未 skipped、ok=true、无 issues）；
+ *   - 所有实际执行的判据都在独立 worker（trust.mode='worker'，无 in-process 降级）；
+ *   - 调用方给出完整绑定：projectId / deliveryUnitId / commitSha / standardVersion / environmentFingerprint；
+ *   - authority 是受保护的签发权威（本地密钥或受信 collector），签名只在本函数内产生。
+ * Bot 自述（evidence_add）无法伪造这条路径：签名覆盖去掉 provenance 后的全部字段，任何注入都会验签失败。
+ *
+ * @param {object} options { authority, run, projectId, deliveryUnitId, commitSha, standardVersion,
+ *   environmentFingerprint, criterionIds?, criterionVersions?, artifactDigest?, checkDefinition?,
+ *   command?, sliceId?, workItemId?, runId?, observedAt?, expiresAt?, type?, id?, maxAgeMs? }
+ */
+function nonEmptyString(value) {
+  return typeof value === 'string' && value.trim() !== ''
+}
+
+export function issueObservedEvidence(options = {}) {
+  const o = options && typeof options === 'object' ? options : {}
+  const authority = o.authority
+  if (!authority || typeof authority.issueObserved !== 'function') {
+    const error = new Error('observed 证据需要受保护的签发权威（authority.issueObserved）')
+    error.code = 'UNTRUSTED_OBSERVER'
+    throw error
+  }
+  const run = o.run
+  if (!run || typeof run !== 'object' || !GENUINE_RUNS.has(run)) {
+    const error = new Error('observed 证据只能由 runProjectCheckers 真实执行返回的结果签发（拒绝自造/伪造的执行结果）')
+    error.code = 'UNTRUSTED_OBSERVER'
+    error.details = { genuineRun: false }
+    throw error
+  }
+  const realRun = Boolean(run && typeof run === 'object' && Array.isArray(run.checks))
+  const executed = realRun ? run.checks.filter((c) => c && c.status !== 'skipped') : []
+  const allWorker = realRun && executed.length > 0 && executed.every((c) => c.status === 'pass' && c.trust === 'worker')
+  if (!realRun || run.skipped === true || run.ok !== true || (Array.isArray(run.issues) && run.issues.length > 0) || !allWorker
+    || !run.trust || run.trust.mode !== 'worker' || run.trust.degraded === true || Number(run.trust.inProcess || 0) > 0) {
+    const error = new Error('只有独立 worker 实际执行且全部通过的宿主机检才能签发 observed 证据')
+    error.code = 'UNTRUSTED_OBSERVER'
+    error.details = { skipped: run && run.skipped, ok: run && run.ok, trust: run && run.trust, checks: realRun ? run.checks.map((c) => ({ name: c.name, status: c.status, trust: c.trust })) : [] }
+    throw error
+  }
+  const missing = ['projectId', 'commitSha', 'standardVersion', 'environmentFingerprint']
+    .filter((key) => typeof o[key] !== 'string' || o[key].trim() === '')
+  if (!nonEmptyString(o.deliveryUnitId) && !nonEmptyString(o.sliceId)) missing.push('deliveryUnitId|sliceId')
+  if (missing.length > 0) {
+    const error = new Error('observed 证据缺少绑定字段：' + missing.join(','))
+    error.code = 'MISSING_PREREQUISITE'
+    error.details = { missing }
+    throw error
+  }
+  const checkDefinition = o.checkDefinition && typeof o.checkDefinition === 'object'
+    ? o.checkDefinition
+    : { name: 'runProjectCheckers', version: '1', checks: executed.map((c) => c.name).sort() }
+  const runDigest = sha256(canonicalJson(run.checks.map((c) => ({ name: c.name, status: c.status, resultHash: c.resultHash || null, module: c.module || null }))))
+  const observedAt = o.observedAt || (authority.now ? authority.now() : new Date().toISOString())
+  const fields = {
+    id: o.id || undefined,
+    type: o.type || 'test',
+    sourceSystem: 'host-checker',
+    origin: 'observed',
+    command: o.command || 'host:runProjectCheckers',
+    exitCode: 0,
+    outputHash: runDigest,
+    checkRunDigest: runDigest,
+    checkDefinition,
+    checkDefinitionHash: sha256(canonicalJson(checkDefinition)),
+    independence: { executor: 'host-checker', trust: 'worker', degraded: false, runsInProcess: 0, checkCount: executed.length },
+    projectId: o.projectId,
+    deliveryUnitId: o.deliveryUnitId || undefined,
+    sliceId: o.sliceId || undefined,
+    workItemId: o.workItemId || null,
+    runId: o.runId || null,
+    commitSha: o.commitSha,
+    standardVersion: o.standardVersion,
+    environmentFingerprint: o.environmentFingerprint,
+    criterionIds: Array.isArray(o.criterionIds) ? o.criterionIds.map(String) : [],
+    criterionVersions: o.criterionVersions && typeof o.criterionVersions === 'object' ? o.criterionVersions : undefined,
+    artifactDigest: o.artifactDigest || runDigest,
+    // 发布后验证（T38）：把证据绑定到本次 deploymentId + environment + artifactDigest。
+    deploymentId: o.deploymentId || undefined,
+    environment: o.environment || undefined,
+    postCheckId: o.postCheckId || undefined,
+    observedAt,
+    expiresAt: o.expiresAt || undefined,
+  }
+  return authority.issueObserved(fields)
 }
 
 /** 把机检结果写成一条可读摘要（存进 evidence.result_summary / 错误消息）。 */

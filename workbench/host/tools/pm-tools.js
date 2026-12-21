@@ -3,11 +3,28 @@ import { randomUUID } from 'node:crypto'
 import { fail } from '../db.js'
 import { newId, nowIso, estimateTokens, sha256 } from '../util.js'
 import { TASK_ROLES, ROLE_HELP, isKnownRole, taskSessionName } from '../roles.js'
-import { resolveSlice, spawnTaskSession, canDeliverToSession } from '../orchestration.js'
+import { resolveSlice, spawnTaskSession, spawnQaSession, canDeliverToSession } from '../orchestration.js'
+import { schedulerMode, executeUnifiedDispatch, workPolicy, setWorkPolicy } from '../unified-dispatch.js'
+import { capacityServiceForDb } from '../capacity-bridge.js'
+
+/** T27：容量账本启用后，没有 reserve/attempt/settle 生命周期的旧派单/追加消息入口必须失败关闭。 */
+function assertLegacyCapacityGate(actor, path) {
+  let service = null
+  try { service = capacityServiceForDb(actor.db) } catch { service = { unavailable: true } }
+  if (service) {
+    throw fail('LEGACY_PATH_UNSUPPORTED_WITH_CAPACITY', '共享容量账本已启用：' + path + ' 没有容量预留/结算生命周期，拒绝绕过；请走统一派单，或先停用容量账本/让现有 Run 收工', {
+      path, scheduler: schedulerMode(actor.db), reason: 'CAPACITY_REQUIRES_UNIFIED_DISPATCH',
+    })
+  }
+}
+import { controlPlaneFor } from '../control-plane.js'
 import { validateGateTarget } from '../project.js'
 import * as store from '../store.js'
+import { parseDecisionTime } from '../../domain/decision.js'
+import { resolveNow, digestJson, evidenceRefsDigest } from '../decision-policy.js'
 import { checkDeliverableType } from '../project-defaults.js'
 import { runProjectCheckers, summarizeCheckRun } from '../checkers.js'
+import { assertSliceHasTrustedEvidence, assertTrustedEvidenceAmong } from '../../evidence/trust.js'
 import { reconcile } from '../reconcile.js'
 import { processHealth } from '../health.js'
 import {
@@ -15,14 +32,14 @@ import {
   notifyWrite, currentStageOf, exportMapOf, rootOf,
 } from './spec-helpers.js'
 
-/** 规范化截止时间：接受 ISO 字符串；非法则报错而不是静默丢。 */
+/** 规范化截止时间：接受严格 ISO 8601 带时区字符串；非法（含已过期）由服务端策略在写前拒绝，不静默丢。 */
 function normalizeDeadline(value) {
   if (value === undefined) return undefined
-  const at = Date.parse(String(value))
-  if (!Number.isFinite(at)) {
-    throw fail('INVALID', 'deadline 必须是可解析的时间（ISO 8601，如 2026-11-25T18:00:00+08:00）：' + value)
+  const ms = parseDecisionTime(String(value))
+  if (ms === null) {
+    throw fail('INVALID', 'deadline 必须是合法 ISO 8601 带时区时间（如 2026-12-21T18:00:00+08:00）：' + value, { field: 'deadline', reason: 'DEADLINE_INVALID' })
   }
-  return new Date(at).toISOString()
+  return new Date(ms).toISOString()
 }
 
 /**
@@ -402,6 +419,22 @@ export const sliceVerify = {
     const verifiedBy = requireText(args.verifiedBy, 'verifiedBy')
     // verifierSession 默认取当前会话：否则「谁验的」与「哪个会话验的」会脱节，建造者校验失效。
     const verifierSession = optionalText(args.verifierSession) || actor.dshSessionId
+    // ADR-0014 / T11·T35：签字推进前必须存在「已验证 provenance」的切片证据。
+    // Bot/QA 的 evidence_add 自述为 declared（只展示/留痕），不能推进验收；
+    // 唯一可信来源是宿主 checker 在独立 worker 真实执行后签名的 observed 证据或受信 collector 证据。
+    // 仅追加「驳回」签字不推进任何状态，因此不要求可信证据（如实记录否定结论）。
+    const rejecting = args.appendSignature === true && optionalText(args.verdict) === 'rejected'
+    // 只有「会推进/追加通过结论」的调用才要求可信证据；状态非法（open/in_progress/重复验收）仍由领域层先给 INVALID。
+    const advancing = !rejecting && (slice.status === 'review' || slice.status === 'done' || (slice.status === 'verified' && args.appendSignature === true))
+    let evidenceTrustSummary
+    if (advancing) {
+      try {
+        evidenceTrustSummary = assertSliceHasTrustedEvidence(actor.db, slice.id)
+      } catch (error) {
+        if (error && error.code === 'UNTRUSTED_EVIDENCE') throw fail('UNTRUSTED_EVIDENCE', error.message, error.details)
+        throw error
+      }
+    }
     const result = deps.store.verifySlice(actor.db, {
       id: slice.id,
       verifiedBy: verifiedBy,
@@ -418,6 +451,7 @@ export const sliceVerify = {
         appended: true,
         slice: { id: result.slice.id, key: result.slice.key, status: result.slice.status, verifiedBy: result.slice.verifiedBy },
         signatures: signatures.map(function (row) { return { subject: row.subject, kind: row.kind, verdict: row.verdict, signedAt: row.signed_at } }),
+        ...(evidenceTrustSummary ? { evidenceTrust: { trusted: evidenceTrustSummary.trusted, total: evidenceTrustSummary.total, declared: evidenceTrustSummary.declaredCount, unknown: evidenceTrustSummary.unknownCount } } : {}),
         note: '已追加一条复验签字：切片仍是 verified（终态不回退），签字是 append-only 的事实流。',
       }
     }
@@ -427,7 +461,8 @@ export const sliceVerify = {
         id: result.slice.id, key: result.slice.key, title: result.slice.title,
         status: result.slice.status, verifiedBy: result.slice.verifiedBy, verifiedAt: result.slice.verifiedAt,
       },
-      note: '切片已验收。进度只统计 verified 状态的切片；verified 是终态，返工请开新切片。',
+      evidenceTrust: { trusted: evidenceTrustSummary.trusted, total: evidenceTrustSummary.total, declared: evidenceTrustSummary.declaredCount, unknown: evidenceTrustSummary.unknownCount },
+      note: '切片已验收（签字依据：已验证 provenance 的 observed/受信 collector 证据）。进度只统计 verified 状态的切片；verified 是终态，返工请开新切片。',
     }
   },
 }
@@ -470,11 +505,53 @@ export const sessionSpawnTask = {
     provider: S('子会话 provider（可选，默认继承 PM）'),
     model: S('子会话 model（可选，默认继承 PM）'),
     reasoningEffort: S('推理强度（可选）'),
+    mode: S('统一派单模式：auto 自动匹配 / direct 指定成员（旧项目未启用 unified 时不可用；旧调用不传=兼容自动）'),
+    targetBotId: S('direct 模式必填：指定执行的项目成员 Bot ID；不合格会明确拒绝，不改派'),
+    workItemId: S('统一模式可选：已有工作项 id（项目归属与服务端记录一致）'),
+    risk: S('统一模式风险档位 quick/standard/strict（默认 standard）'),
+    requestKey: S('统一模式请求幂等键（可选；同一键同内容只执行一次，内容变化拒绝）'),
   }, ['role', 'action', 'prompt']),
   actors: ['pm'],
   execute: async function (args, _exec, actor, deps, ctx) {
     const role = requireText(args.role, 'role')
     if (!isKnownRole(role)) throw fail('INVALID', '未知角色：' + role + '（可用：' + ROLE_HELP + '）')
+    const action0 = requireText(args.action, 'action')
+    // Project restricted-write mode applies to every entry, including legacy. Never fall back to
+    // project-task just because this project has not enabled unified dispatch yet.
+    if (actor.db.getMeta('execution.restrictedWrite') === '1') throw fail('RESTRICTED_WRITE_UNAVAILABLE', '受限写能力尚未通过新的隔离真实宿主验收；旧路径也不得退回普通 Worker')
+    const unified = schedulerMode(actor.db) === 'unified'
+    if (!unified && (args.mode !== undefined || args.targetBotId !== undefined || args.workItemId !== undefined || args.requestKey !== undefined)) {
+      throw fail('MISSING_PREREQUISITE', '指定/统一派单需要项目显式启用 unified 调度；旧项目未改动，不能忽略新参数后按旧路径派单')
+    }
+    if (unified) {
+      // session_spawn_task 始终是任务/实现类执行会话（角色“测试”也只是写测试，不是独立 QA preset）。
+      const workType = role === '调研' ? 'research' : role === 'UX' ? 'design' : role === '产品' ? 'docs' : 'implement'
+      const dispatched = await executeUnifiedDispatch({
+        ctx, deps, actor, parentAgent: _exec && _exec.agent, signal: _exec && _exec.signal,
+        input: {
+          source: 'pm-tool', mode: args.mode || (args.targetBotId ? 'direct' : 'auto'), targetBotId: optionalText(args.targetBotId),
+          workItemId: optionalText(args.workItemId), sliceId: optionalText(args.sliceId), sliceKey: optionalText(args.sliceKey), taskId: optionalText(args.taskId),
+          taskType: workType === 'research' ? 'research' : workType === 'design' ? 'design' : workType === 'docs' ? 'docs' : 'implement',
+          workItemType: workType, risk: optionalText(args.risk) || 'standard', kind: 'implementation',
+          role, action: action0, brief: args.prompt, acceptance: optionalText(args.acceptance), provider: optionalText(args.provider), model: optionalText(args.model),
+          reasoningEffort: optionalText(args.reasoningEffort),
+          requestKey: optionalText(args.requestKey) || ('legacy-session_spawn_task:' + (optionalText(args.taskId) || optionalText(args.workItemId) || optionalText(args.sliceId) || optionalText(args.sliceKey) || 'none') + ':' + role + ':' + (args.mode || (args.targetBotId ? 'direct:' + args.targetBotId : 'auto')) + ':' + action0),
+        },
+      })
+      notifyWrite(deps, actor)
+      const sliceOut = dispatched.session && dispatched.session.sliceId ? store.getSlice(actor.db, dispatched.session.sliceId) : undefined
+      return {
+        session: minimalSession(dispatched.session), dshSessionId: dispatched.dshSessionId, name: dispatched.session.name,
+        slice: sliceOut ? { id: sliceOut.id, key: sliceOut.key, title: sliceOut.title } : undefined,
+        lease: dispatched.spawned && dispatched.spawned.lease ? { sliceId: dispatched.spawned.lease.sliceId, expiresAt: dispatched.spawned.lease.expiresAt } : null,
+        promptTokens: dispatched.spawned && dispatched.spawned.assignment ? estimateTokens(dispatched.spawned.assignment.text) : undefined,
+        assignmentId: dispatched.assignment && dispatched.assignment.id, runId: dispatched.run && dispatched.run.id,
+        assignedBotId: dispatched.chosen && dispatched.chosen.botId, mode: dispatched.mode, replayed: dispatched.replayed === true,
+      }
+    }
+    // Legacy path (unified returned above): no capacity reservation/settlement exists here. If the
+    // shared ledger is enabled, fail before resolving slices/writing sessions or starting a host.
+    assertLegacyCapacityGate(actor, 'legacy-session_spawn_task')
     const slice = resolveSlice(deps, actor, { sliceId: optionalText(args.sliceId), sliceKey: optionalText(args.sliceKey) })
     const action = requireText(args.action, 'action')
     const brief = requireText(args.prompt, 'prompt')
@@ -560,6 +637,9 @@ export const sessionSendTask = {
   actors: ['pm'],
   execute: async function (args, _exec, actor, deps, ctx) {
     const message = requireText(args.message, 'message')
+    // Every message may trigger another model turn. Until steering is included in a shared-capacity
+    // reservation, an enabled ledger must fail closed here instead of silently bypassing limits.
+    assertLegacyCapacityGate(actor, 'session_send_task')
     let target
     if (args.sessionId) target = deps.store.getSession(actor.db, args.sessionId)
     else if (args.dshSessionId) target = deps.store.findSessionByDshId(actor.db, args.dshSessionId)
@@ -634,12 +714,47 @@ export const sessionSpawnQa = {
     prompt: S('验收交代：验什么、按什么标准、已知风险与重点回归面'),
     provider: S('子会话 provider（可选，默认继承 PM）'),
     model: S('子会话 model（可选，默认继承 PM）'),
+    mode: S('统一派单模式：auto / direct（旧项目未启用 unified 时不可用）'),
+    targetBotId: S('direct 模式指定验收 Bot；与实现者有独立性冲突时拒绝，不改派'),
+    workItemId: S('统一模式：已有 QA 工作项 id（可选）'),
+    risk: S('统一模式风险档位（默认 standard）'),
+    requestKey: S('统一模式请求幂等键（可选）'),
   }, ['action', 'prompt']),
   actors: ['pm'],
   execute: async function (args, _exec, actor, deps, ctx) {
-    const slice = resolveSlice(deps, actor, { sliceId: optionalText(args.sliceId), sliceKey: optionalText(args.sliceKey) })
     const action = requireText(args.action, 'action')
     const brief = requireText(args.prompt, 'prompt')
+    // Restricted-write project mode has no validated QA path yet; fail closed instead of silently
+    // launching a normal full-tool QA session when unified is off (or through a non-QA role).
+    if (actor.db.getMeta('execution.restrictedWrite') === '1') throw fail('RESTRICTED_WRITE_UNAVAILABLE', '受限写能力尚未通过新的隔离真实宿主验收；旧路径也不得以普通 QA 会话继续')
+    const unified = schedulerMode(actor.db) === 'unified'
+    if (!unified && (args.mode !== undefined || args.targetBotId !== undefined || args.workItemId !== undefined || args.requestKey !== undefined)) {
+      throw fail('MISSING_PREREQUISITE', '指定/统一验收派单需要项目显式启用 unified 调度；旧项目未改动，新参数不会被忽略')
+    }
+    if (unified) {
+      const dispatched = await executeUnifiedDispatch({
+        ctx, deps, actor, parentAgent: _exec && _exec.agent, signal: _exec && _exec.signal,
+        input: {
+          source: 'pm-tool', mode: args.mode || (args.targetBotId ? 'direct' : 'auto'), targetBotId: optionalText(args.targetBotId),
+          workItemId: optionalText(args.workItemId), sliceId: optionalText(args.sliceId), sliceKey: optionalText(args.sliceKey),
+          taskType: 'qa', workItemType: 'qa', kind: 'qa', qaPreset: true, role: '测试', risk: optionalText(args.risk) || 'standard',
+          action, brief, provider: optionalText(args.provider), model: optionalText(args.model),
+          requestKey: optionalText(args.requestKey) || ('legacy-session_spawn_qa:' + (optionalText(args.workItemId) || optionalText(args.sliceId) || optionalText(args.sliceKey) || 'none') + ':' + (args.mode || (args.targetBotId ? 'direct:' + args.targetBotId : 'auto')) + ':' + action),
+        },
+      })
+      notifyWrite(deps, actor)
+      const sliceOut = store.getSlice(actor.db, dispatched.session.sliceId)
+      return {
+        session: minimalSession(dispatched.session), dshSessionId: dispatched.dshSessionId, name: dispatched.session.name,
+        slice: { id: sliceOut.id, key: sliceOut.key, title: sliceOut.title },
+        assignmentId: dispatched.assignment && dispatched.assignment.id, runId: dispatched.run && dispatched.run.id,
+        assignedBotId: dispatched.chosen && dispatched.chosen.botId, mode: dispatched.mode, replayed: dispatched.replayed === true,
+        note: '验收执行会话属于 Run，不占用 Bot 主会话；只读、不占租约，产出证据并可独立签字。',
+      }
+    }
+    // Legacy QA path (unified returned above) also bypasses the shared capacity reservation/settlement.
+    assertLegacyCapacityGate(actor, 'legacy-session_spawn_qa')
+    const slice = resolveSlice(deps, actor, { sliceId: optionalText(args.sliceId), sliceKey: optionalText(args.sliceKey) })
     // P2-10：判据与 task 派单一致 —— 心跳超阈值的 active 验收会话视为失联，不再挡复验。
     // 旧实现只看 status='active'，于是一条已经死掉的 QA 行会让该切片**永久**拉不起复验
     // （与 v6.3 修掉的「QA 行永远是终态 active」是同一个坑的第二个入口）。
@@ -730,11 +845,19 @@ export const decisionCreate = {
     recommended: S('推荐选项（理由一句话）'),
     consequences: S('不返工/选错的后果'),
     irreversible: B('是否不可逆（不可逆必须用户二次确认）'),
+    kind: S('决策类别（可选：risk/product-behavior/scope-change/production/irreversible 等）'),
+    impact: S('影响说明（可选；也可由服务端按类别/文本识别高影响）'),
     sliceId: S('关联切片 id（可选）'),
     stage: S('关联阶段 key（可选，默认当前阶段）'),
     gate: S('关联门禁 key（可选）'),
-    deadline: S('答复截止（ISO 时间，如 2026-11-25T18:00:00+08:00）。设计 §6.3 的超时策略靠它：非不可逆超时用推荐值继续，不可逆超时挂起并提醒'),
-    defaultOption: S('超时后默认采用的选项 value（可选；只有非不可逆时才有意义）'),
+    deadline: S('答复截止（严格 ISO 8601 带时区，可省略由服务端按策略签发；非法或已过期会被拒绝）'),
+    defaultOption: S('低风险超时后采用的选项 value（可选；高影响事项禁止；且须另有显式授权才会采用，不算人工批准）'),
+    intentId: S('意图 id（可选，绑定批准适用范围）'),
+    intentRevision: S('意图版本（可选，批准时核对）'),
+    criteriaRevision: S('验收标准版本（可选，批准时核对）'),
+    targetRef: S('目标引用（可选，如分支/环境）'),
+    subjectId: S('对象 id（可选，默认 gate/slice/decision）'),
+    blockingScope: S('阻断范围（可选）'),
   }, ['title', 'question', 'options']),
   actors: ['pm'],
   execute: async function (args, _exec, actor, deps) {
@@ -748,20 +871,26 @@ export const decisionCreate = {
       recommended: optionalText(args.recommended),
       consequences: optionalText(args.consequences),
       irreversible: args.irreversible === true,
+      kind: optionalText(args.kind),
+      impact: optionalText(args.impact),
       sliceId: optionalText(args.sliceId),
       stage: stage,
       gate: optionalText(args.gate),
       deadline: normalizeDeadline(optionalText(args.deadline)),
       defaultOption: optionalText(args.defaultOption),
+      intentId: optionalText(args.intentId),
+      intentRevision: args.intentRevision,
+      criteriaRevision: args.criteriaRevision,
+      targetRef: optionalText(args.targetRef),
+      subjectId: optionalText(args.subjectId),
+      blockingScope: optionalText(args.blockingScope),
       createdBy: actor.dshSessionId,
     })
     notifyWrite(deps, actor)
     const notes = ['决策卡已加入待决策；等用户在面板答复，不要代批。']
-    if (decision.deadline) {
-      notes.push('截止 ' + decision.deadline + '（逾期会在概览与决策收件箱标红）。')
-      if (decision.irreversible) notes.push('不可逆决策逾期不自动采用默认值，必须人来拍板（设计 §6.3）。')
-      else if (decision.defaultOption) notes.push('非不可逆：逾期可按默认值 ' + decision.defaultOption + ' 继续，并在报告里标注这是假设。')
-    }
+    if (decision.deadline) notes.push('答复截止 ' + decision.deadline + '（服务端策略签发；now >= deadline 即过期，逾期裁决返回 DECISION_EXPIRED）。')
+    if (decision.highImpact) notes.push('高影响决策（不可逆/发布/范围/验收）：到期只标过期，不自动通过；批准须人明确确认。')
+    else if (decision.defaultOption) notes.push('低风险默认选项：只有另有显式授权记录时到期才会采用，且不算人工批准；否则到期仅标过期。')
     return { decision: decision, note: notes.join(' ') }
   },
 }
@@ -803,7 +932,7 @@ export const gateSubmit = {
       const versionRow = version > 0 ? deps.docs.getDocVersion(actor.db, doc.id, version) : undefined
       if (version <= 0) throw fail('INVALID', '门禁文档还没有任何版本，不能提交：' + docId)
       docVersions.push({ docId: doc.id, version: version, hash: versionRow ? versionRow.contentHash : null })
-      docs.push({ id: doc.id, type: doc.type, title: doc.title, version: version, currentVersion: version, hash: versionRow ? versionRow.contentHash : null })
+      docs.push({ id: doc.id, type: doc.type, title: doc.title, version: version, currentVersion: version, hash: versionRow ? versionRow.contentHash : null, sliceId: doc.sliceId || null })
     }
     if (evidenceIds.length === 0) throw fail('NO_EVIDENCE', '门禁提交至少需要 1 条证据（evidenceIds）')
     // ④ 交付物集合守卫（v6.6，lumio 问题 #7）：门禁必须点名文档，且类型要在本阶段白名单内。
@@ -844,6 +973,35 @@ export const gateSubmit = {
       if (!item) throw fail('NOT_FOUND', '证据不存在：' + evidenceId)
       evidence.push({ id: item.id, kind: item.kind, command: item.command, exitCode: item.exitCode, createdAt: item.createdAt, resultSummary: item.resultSummary })
     }
+    // ADR-0014 / T11·T35：门禁提交必须至少有一条「已验证 provenance」的证据（宿主 checker 签名的 observed
+    // 或受信 collector）。evidence_add 的 Bot/QA 自述（declared）只展示、只留痕，不推进门禁；旧库中
+    // 自填 validity:'valid' / 布尔绿灯没有签名信封，一律 unknown，保守拒绝。
+    let gateEvidenceTrust
+    try {
+      gateEvidenceTrust = assertTrustedEvidenceAmong(actor.db, evidenceIds)
+    } catch (error) {
+      if (error && error.code === 'UNTRUSTED_EVIDENCE') throw fail('UNTRUSTED_EVIDENCE', error.message, error.details)
+      throw error
+    }
+    // 证据必须属于本次交付的文档切片：别处/无关切片的 trusted 证据不能替本门禁背书。
+    const gateSliceIds = new Set(docs.map((d) => d.sliceId).filter(Boolean))
+    if (gateSliceIds.size > 0) {
+      const scopedTrusted = []
+      const rejectedScope = []
+      for (const id of gateEvidenceTrust.trusted) {
+        let ev
+        try { ev = deps.store.getEvidence(actor.db, id) } catch { ev = undefined }
+        // 旧项目/项目级证据可能没有 sliceId（历史兼容，保留人工审核）；一旦声明了切片就必须与本次交付文档一致，绝不接受别切片证据。
+        if (ev && (!ev.sliceId || gateSliceIds.has(ev.sliceId))) scopedTrusted.push(id)
+        else rejectedScope.push({ id, sliceId: ev && ev.sliceId || null, reason: 'evidence-slice-not-in-gate-deliverables' })
+      }
+      if (scopedTrusted.length === 0) {
+        throw fail('UNTRUSTED_EVIDENCE', '受信证据与本次门禁文档的切片不匹配，不能用于提交此门禁', {
+          evidenceIds, gateSliceIds: [...gateSliceIds], rejectedScope, items: gateEvidenceTrust.items,
+        })
+      }
+      gateEvidenceTrust = { ...gateEvidenceTrust, trusted: scopedTrusted, trustedCount: scopedTrusted.length, rejectedScope }
+    }
     // A1 判据采信：门禁必须至少有一条「跑过命令、且退出码为 0」的证据。
     //
     // 为什么必须硬拦：gate/approve 原先只证明「有人点了按钮」。机检绿了会另记一条 check 证据，
@@ -867,6 +1025,25 @@ export const gateSubmit = {
         })
       }
     }
+    // ADR-0015：提交时即绑定本次批准的答复期限、意图、标准、证据、对象与阻断范围；批准时逐项复核。
+    const allEvidenceIds = checkEvidence ? evidenceIds.concat([checkEvidence.id]) : evidenceIds
+    const projectJsonForBinding = deps.registry && typeof deps.registry.projectJson === 'function' ? deps.registry.projectJson(actor.root) : undefined
+    const bindingNow = resolveNow(actor.db)
+    const intentBinding = {
+      subjectId: optionalText(args.subjectId) || gate,
+      targetRef: optionalText(args.targetRef) || stage,
+      requestedAction: 'gate-approve',
+      intentId: optionalText(args.intentId),
+      intentRevision: args.intentRevision !== undefined ? args.intentRevision : ((projectJsonForBinding && projectJsonForBinding.intentRevision) ?? 1),
+      criteriaRevision: args.criteriaRevision !== undefined ? args.criteriaRevision : ((projectJsonForBinding && projectJsonForBinding.criteriaRevision) ?? 1),
+      appointmentGeneration: args.appointmentGeneration,
+      blockingScope: optionalText(args.blockingScope) || ('gate:' + gate),
+      evidenceRefs: allEvidenceIds,
+      evidenceDigest: evidenceRefsDigest(actor.db, allEvidenceIds),
+      standardsDigest: projectJsonForBinding !== undefined ? digestJson(projectJsonForBinding) : undefined,
+      documentDigest: digestJson(docVersions),
+      acceptanceCriteria: args.acceptanceCriteria !== undefined ? args.acceptanceCriteria : (projectJsonForBinding && projectJsonForBinding.acceptanceCriteria),
+    }
     const decision = deps.store.createDecision(actor.db, {
       kind: 'gate',
       title: '门禁 ' + gate + ' 提交',
@@ -878,6 +1055,7 @@ export const gateSubmit = {
       sliceId: optionalText(args.sliceId),
       stage: stage,
       gate: gate,
+      intent: intentBinding,
       createdBy: actor.dshSessionId,
     })
     let approvalId
@@ -891,14 +1069,18 @@ export const gateSubmit = {
         .get(actor.db.projectId, gate)
       approvalEpoch = Number(previous && previous.e !== null && previous.e !== undefined ? previous.e : 0) + 1
       approvalId = newId('appr')
-      const allEvidenceIds = checkEvidence ? evidenceIds.concat([checkEvidence.id]) : evidenceIds
       const snapshot = JSON.stringify({
         decisionId: decision.id, gate: gate, stage: stage, summary: summary,
         docIds: docIds, docVersions: docVersions, evidenceIds: allEvidenceIds,
         checks: machineCheck.checks,
         // v4：判据的「信任级别」也是快照的一部分 —— 批准时要能回答「当时是隔离跑的还是一进程内跑的」。
         checkTrust: machineCheck.trust,
-        submittedBy: actor.dshSessionId, submittedAt: new Date().toISOString(), epoch: approvalEpoch,
+        submittedBy: actor.dshSessionId, submittedAt: bindingNow.iso, epoch: approvalEpoch,
+        // T16：答复截止与批准可使用期限分开；批准可使用期限在批准时由服务端签发。
+        answerDeadline: decision.deadline, policyVersion: decision.policyVersion,
+        decisionRevision: decision.revision, intent: decision.binding || intentBinding,
+        intentRevision: intentBinding.intentRevision, criteriaRevision: intentBinding.criteriaRevision,
+        targetRef: intentBinding.targetRef, subjectId: intentBinding.subjectId, blockingScope: intentBinding.blockingScope,
       })
       actor.db.db.prepare('INSERT INTO approvals(id, project_id, stage, gate, decision_id, status, evidence_ids_json, snapshot_json, approved_by, approved_at, epoch) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
         .run(approvalId, actor.db.projectId, stage || null, gate, decision.id, 'pending', JSON.stringify(allEvidenceIds), snapshot, null, null, approvalEpoch)
@@ -922,6 +1104,7 @@ export const gateSubmit = {
       stage: stage,
       documents: docs,
       evidenceCount: evidence.length + (checkEvidence ? 1 : 0),
+      evidenceTrust: { trusted: gateEvidenceTrust.trusted, total: gateEvidenceTrust.total, declared: gateEvidenceTrust.declaredCount, unknown: gateEvidenceTrust.unknownCount },
       approvalEpoch: approvalEpoch,
       supersededApprovals: superseded,
       machineCheck: {
@@ -1278,6 +1461,79 @@ export const docExport = {
   },
 }
 
+/** I8：PM 决定是否把全局 Bot 模板加入本项目团队；复制资料后仍独立配置，不自动授 PM。 */
+export const joinBotFromTemplate = {
+  name: 'join_bot_from_template',
+  description: '把已存在的全局 Bot 模板加入当前项目团队（替代重复注册）。只复制模板资料到项目成员，不改全局模板、不自动授 PM；加入后即可被自动/指定派单。',
+  parameters: params({ botId: S('全局 Bot 模板的稳定 ID') }, ['botId']),
+  actors: ['pm'],
+  execute: async function (args, _exec, actor, deps) {
+    const botId = requireText(args.botId, 'botId')
+    const result = controlPlaneFor(actor.db).adoptGlobalBot(botId)
+    notifyWrite(deps, actor)
+    return { joined: result.joined, alreadyMember: result.alreadyMember, bot: result.bot, note: result.joined ? '已加入当前项目；可继续按项目需要调整配置或任命。' : '该 Bot 已是当前项目成员，未重复加入。' }
+  },
+}
+
+/** I8：是否允许同一 Bot 在本项目同时接多个不同方向任务，由在任 PM 显式决定。 */
+export const configureWorkPolicy = {
+  name: 'configure_work_policy',
+  description: '由 PM 决定团队工作方式。parallelSameBot=true 允许同一 Bot 在本项目同时处理多个不同 WorkItem/方向（适合多个独立方向并行推进，不限插件）；false 时每个 Bot 在本项目同时只接一个方向。无论开关如何，同一工作项只有一个负责人、同一交付单元不得自建自验，跨项目记忆/运行隔离。默认关闭。',
+  parameters: params({ parallelSameBot: B('true 启用同一 Bot 多方向并行；false 关闭'), reason: S('决定理由（可选，写入团队策略审计）') }, ['parallelSameBot']),
+  actors: ['pm'],
+  execute: async function (args, _exec, actor, deps) {
+    if (typeof args.parallelSameBot !== 'boolean') throw fail('INVALID', 'parallelSameBot 必须是 true 或 false')
+    const result = setWorkPolicy(actor.db, { parallelSameBot: args.parallelSameBot, by: actor.botId || 'pm', reason: optionalText(args.reason) })
+    notifyWrite(deps, actor)
+    return {
+      changed: result.changed, policy: workPolicy(actor.db), previous: result.previous === undefined ? undefined : result.previous,
+      note: args.parallelSameBot ? '已启用同一 Bot 多方向并行：仍受工作项唯一、交付单元独立验收约束。' : '已关闭：每个 Bot 在本项目同时只接一个方向；进行中的 Run 不被中断，新派单将受此策略约束。',
+    }
+  },
+}
+
+/** I2：统一派单入口（PM）。auto 确定性选人；direct 只能由指定成员执行，失败明确拒绝不改派。 */
+export const dispatchWorkItem = {
+  name: 'dispatch_work_item',
+  description: '统一派单：为工作项选择唯一负责人并启动隔离 Run。mode=auto 按项目成员能力/风险/可用性确定性选人；mode=direct 必填 targetBotId，仅该成员可执行，不合格零启动且不改派。同一 requestKey 同内容只执行一次；无需填写 DSH Session ID。',
+  parameters: params({
+    workItemId: S('工作项 id（统一任务库；属于当前项目）'),
+    deliveryUnitId: S('交付单元 id（可选，用于核对归属）'),
+    mode: S('auto（自动匹配，默认）或 direct（指定成员）'),
+    targetBotId: S('direct 必填：当前项目成员 Bot ID'),
+    risk: S('风险档位 quick/standard/strict（默认 standard）'),
+    role: S('执行角色（可选，默认按工作项类型推断）'),
+    taskType: S('任务类型（可选，implement/qa/design/research/docs 等）'),
+    action: S('动作短语（可选）'), prompt: S('任务/验收交代（可选）'),
+    acceptance: S('验收补充文本（可选）'), requestKey: S('请求幂等键（可选；建议自动化显式提供）'),
+    provider: S('provider（可选）'), model: S('model（可选）'), reasoningEffort: S('推理强度（可选）'),
+    goal: S('目标摘要（可选）'),
+  }, ['workItemId']),
+  actors: ['pm'],
+  execute: async function (args, _exec, actor, deps, ctx) {
+    if (schedulerMode(actor.db) !== 'unified') throw fail('MISSING_PREREQUISITE', '当前项目仍是 legacy 调度；先由用户显式启用 unified，再使用统一派单')
+    const result = await executeUnifiedDispatch({
+      ctx, deps, actor, parentAgent: _exec && _exec.agent, signal: _exec && _exec.signal,
+      input: {
+        source: 'pm-tool', workItemId: requireText(args.workItemId, 'workItemId'), deliveryUnitId: optionalText(args.deliveryUnitId),
+        mode: args.mode || (args.targetBotId ? 'direct' : 'auto'), targetBotId: optionalText(args.targetBotId),
+        risk: optionalText(args.risk) || 'standard', role: optionalText(args.role), taskType: optionalText(args.taskType), workItemType: optionalText(args.taskType),
+        action: optionalText(args.action), brief: optionalText(args.prompt), acceptance: optionalText(args.acceptance),
+        provider: optionalText(args.provider), model: optionalText(args.model), reasoningEffort: optionalText(args.reasoningEffort), goal: optionalText(args.goal),
+        requestKey: optionalText(args.requestKey) || ('pm-dispatch:' + args.workItemId + ':' + (args.mode || (args.targetBotId ? 'direct:' + args.targetBotId : 'auto')) + ':' + (optionalText(args.action) || 'default')),
+      },
+    })
+    notifyWrite(deps, actor)
+    return {
+      mode: result.mode, assignedBotId: result.chosen && result.chosen.botId, chosen: result.chosen,
+      assignmentId: result.assignment && result.assignment.id, runId: result.run && result.run.id,
+      session: result.session ? minimalSession(result.session) : null, dshSessionId: result.dshSessionId,
+      requestKey: result.request && result.request.requestKey, requestId: result.request && result.request.id,
+      replayed: result.replayed === true, candidates: result.request && result.request.result ? result.request.result.candidates : undefined,
+    }
+  },
+}
+
 export function createPmTools(_ctx, _deps) {
-  return [projectInit, sliceCreate, sliceUpdate, sliceScope, scopePolicy, stageConfig, sliceVerify, taskCreate, sessionSpawnTask, sessionSpawnQa, sessionSendTask, deliveryOpen, deliveryMarkMerged, projectReconcile, processHealthTool, decisionCreate, gateSubmit, exportProject, importInbox, docExport, periodRoll, weeklyReport]
+  return [projectInit, sliceCreate, sliceUpdate, sliceScope, scopePolicy, stageConfig, sliceVerify, taskCreate, joinBotFromTemplate, configureWorkPolicy, dispatchWorkItem, sessionSpawnTask, sessionSpawnQa, sessionSendTask, deliveryOpen, deliveryMarkMerged, projectReconcile, processHealthTool, decisionCreate, gateSubmit, exportProject, importInbox, docExport, periodRoll, weeklyReport]
 }

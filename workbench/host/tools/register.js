@@ -1,11 +1,21 @@
 // 工具注册（T4）：按契约 §7 汇总全部模型可见工具。
-// 每个工具注册时都带 when({agent}) 过滤：非项目会话整组隐藏；PM/任务按权限分离。
-// execute 里再解析一次 actor（防御 when 与执行之间的状态变化），未知会话明确报 NOT_PROJECT_SESSION。
+//
+// 可见性模型（DSH ≥0.2.3-alpha.2 起，`register(tool, { when })` 已被官方移除）：
+//   官方替代方案是 `AgentToolRegistry.set(agent, names)`——但那是**包导入**，
+//   本项目全程只用 ctx 服务（零 @deepseek-ai 依赖），不引入这条依赖。
+//   于是保留「注册全集 + 执行前拒绝」：
+//     · 注册：`ctx.tools.register(definition)` 单参；
+//     · 过滤：`tools/pre-execute` 里按 spec.actors 复核，不通过就 deny（见 registerToolVisibilityGuard）；
+//     · execute 里再解析一次 actor（防御两次判定之间的状态变化），未知会话明确报 NOT_PROJECT_SESSION。
+//   代价：非目标会话的模型**会看到**这些工具、调用时被拒（而不是看不见）；
+//   安全语义不比原来弱——原来 when 也只是可见性，真正的权限一直在 execute 与守门里。
 import { fail } from '../db.js'
 import { resolveActor, isProjectActor, isToolVisibleActor } from '../orchestration.js'
 import { OBJECT_OUTPUT } from './spec-helpers.js'
 import { describeBuild } from '../build.js'
 import { registerCommandGuard } from './command-guard.js'
+import { registerRestrictedToolSurface } from './restricted-surface.js'
+import { botToolDecision } from '../bot-membership.js'
 
 /**
  * 工具输出必须是 lossless JSON（DSH 会校验；undefined/函数/循环引用都会让调用失败）。
@@ -185,6 +195,44 @@ function actorAllowed(spec, actor) {
 }
 
 /**
+ * 工具可见性守门：`when` 的替代品（官方 0.2.3-alpha.2 起移除了步时工具条件）。
+ *
+ * 只对我们自己注册的工具生效（按名字查表），命中时按 spec.actors 复核：
+ *   · 不是项目会话 → DENY，理由与 execute 里 NOT_PROJECT_SESSION 保持一致，模型能据此换路子；
+ *   · 是项目会话但角色不符 → DENY，理由写明「本工具仅 xxx 可用」。
+ * 解析失败一律放过（宁可让它走到 execute 再报，也不能误杀）。
+ *
+ * @returns {Function} disposer
+ */
+export function registerToolVisibilityGuard(ctx, deps, specs) {
+  if (!ctx || typeof ctx.on !== 'function') return function () {}
+  const byName = new Map()
+  for (const spec of specs) byName.set(spec.name, spec)
+  const handler = async function (exec, next) {
+    try {
+      const name = exec && typeof exec.name === 'string' ? exec.name : ''
+      const spec = name ? byName.get(name) : undefined
+      if (spec) {
+        const actor = resolveActor(deps, exec.agent)
+        if (!actorAllowed(spec, actor)) {
+          if (!isToolVisibleActor(actor)) {
+            return { kind: 'deny', reason: '当前会话不是项目会话（PM/任务会话）或项目尚未初始化；项目工具不可用。' }
+          }
+          const kind = actor && typeof actor.kind === 'string' ? actor.kind : '未知'
+          return { kind: 'deny', reason: '工具 ' + spec.name + ' 仅 ' + spec.actors.join('/') + ' 可用；当前是 ' + kind + '。' }
+        }
+        // I3：Bot 配置的显式禁用/能力工具范围优先于角色工具面；撤权立即生效。
+        const decision = botToolDecision(actor, name)
+        if (!decision.allowed) return { kind: 'deny', reason: decision.reason }
+      }
+    } catch (error) { /* 解析失败不拦截：宁可放过，不可误杀 */ }
+    return next()
+  }
+  ctx.on('tools/pre-execute', handler)
+  return function () { try { ctx.off?.('tools/pre-execute', handler) } catch (error) { /* ignore */ } }
+}
+
+/**
  * 注册全部项目工具。
  * @param {object} ctx Cordis 上下文（需 ctx.tools）
  * @param {object} deps {ctx, registry, bus, store, docs, leases, exporter, importer, project, projectDefaults}
@@ -224,19 +272,20 @@ export function registerToolDefinitions(ctx, deps, options = {}) {
         if (!Array.isArray(spec.actors) || !spec.actors.includes(actor.kind)) {
           throw fail('PERMISSION_DENIED', '工具 ' + spec.name + ' 仅 ' + spec.actors.join('/') + ' 可用；当前是 ' + actor.kind + '。')
         }
+        const botDecision = botToolDecision(actor, spec.name)
+        if (!botDecision.allowed) throw fail('PERMISSION_DENIED', botDecision.reason)
         return capToolOutput(await spec.execute(args || {}, exec, actor, deps, deps.ctx))
       },
     }
-    const when = function (context) {
-      try {
-        const actor = resolveActor(deps, context && context.agent)
-        return actorAllowed(spec, actor)
-      } catch (error) {
-        return false
-      }
-    }
-    const dispose = ctx.tools.register(definition, { when: when })
+    // 官方 0.2.3-alpha.2 起 `register(tool, { when })` 的第二参已移除：可见性改由
+    // registerToolVisibilityGuard 在执行前复核（见文件头「可见性模型」）。
+    const dispose = ctx.tools.register(definition)
     registered.push({ name: spec.name, dispose: dispose })
+  }
+  // 可见性守门：when 的替代品。注册在 PM 边界之前，先按「这个会话能不能用这个工具」裁决。
+  const visibilityDispose = registerToolVisibilityGuard(ctx, deps, specs)
+  if (typeof visibilityDispose === 'function') {
+    ctx.effect?.(() => () => visibilityDispose(), 'workbench: tool visibility guard')
   }
   // ADR-0004 §2.2：PM 越界工具的执行前守门（与工具注册同生命周期）。
   const guardDispose = registerPmBoundaryGuard(ctx, deps)
@@ -249,6 +298,13 @@ export function registerToolDefinitions(ctx, deps, options = {}) {
   const commandGuardDispose = registerCommandGuard(ctx, deps)
   if (typeof commandGuardDispose === 'function') {
     ctx.effect?.(() => () => commandGuardDispose(), 'workbench: destructive git command guard')
+  }
+  // T32：受限 worker 预置仍会被宿主注入 cua_run_code 等全局工具。用 DSH 0.3.0-rc.4 的
+  // 每 Agent allow-list mask 隐藏未授权工具，并加单调 guard + 路径/租约复核兜底。
+  // 在真实隔离宿主重新验证前，派单入口仍保留失败关闭（这里只安装防线，不代表 T32 已通过）。
+  const restrictedSurface = registerRestrictedToolSurface(ctx, deps)
+  if (restrictedSurface && typeof restrictedSurface.dispose === 'function') {
+    ctx.effect?.(() => () => restrictedSurface.dispose(), 'workbench: restricted worker tool surface')
   }
   return registered
 }

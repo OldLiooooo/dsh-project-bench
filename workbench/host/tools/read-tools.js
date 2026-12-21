@@ -98,7 +98,7 @@ export const projectStatus = {
   name: 'project_status',
   description: '查看当前项目状态：项目名、阶段与门禁、在办切片、待决策、活跃任务会话、你的角色身份。任何项目会话可调用，用于每步确认全局状态。',
   parameters: params({}, []),
-  actors: ['pm', 'task', 'qa', 'ended'],
+  actors: ['pm', 'task', 'qa', 'bot', 'ended'],
   execute: async function (_args, _exec, actor, deps) {
     const overview = deps.project.overview(actor.db, actor.root)
     const decisions = deps.store.listDecisions(actor.db, { status: 'pending' }).slice(0, 10).map(function (decision) {
@@ -166,7 +166,7 @@ export const sessionList = {
     sliceId: S('只看某个切片的会话（可选）'),
     limit: N('返回条数，默认 20、最多 50'),
   }, []),
-  actors: ['pm', 'task', 'qa', 'ended'],
+  actors: ['pm', 'task', 'qa', 'bot', 'ended'],
   execute: async function (args, _exec, actor, deps) {
     const limit = Math.max(1, Math.min(Number(args.limit) || 20, 50))
     const kind = optionalText(args.kind)
@@ -221,7 +221,7 @@ export const projectBrief = {
     sliceId: S('切片 id（可选；任务会话默认本切片）'),
     sliceKey: S('切片 key（可选，PM 用）'),
   }, []),
-  actors: ['pm', 'task', 'qa', 'ended'],
+  actors: ['pm', 'task', 'qa', 'bot', 'ended'],
   execute: async function (args, _exec, actor, deps) {
     let sliceId = args.sliceId
     if (!sliceId && args.sliceKey) sliceId = resolveSlice(deps, actor, { sliceKey: args.sliceKey }).id
@@ -248,7 +248,7 @@ export const projectRecall = {
     hint: S('检索方向提示：doc/decision/event（可选）'),
     limit: N('最大命中数，默认 5，最多 10'),
   }, ['query']),
-  actors: ['pm', 'task', 'qa', 'ended'],
+  actors: ['pm', 'task', 'qa', 'bot', 'ended'],
   execute: async function (args, _exec, actor, deps) {
     const query = typeof args.query === 'string' ? args.query.trim() : ''
     if (!query) throw fail('INVALID', 'query 必须是非空字符串')
@@ -310,7 +310,7 @@ export const docList = {
     limit: N('最多返回条数，默认 20，最大 50（可选）'),
     cursor: S('上一页返回的 nextCursor（可选）'),
   }, []),
-  actors: ['pm', 'task', 'qa', 'ended'],
+  actors: ['pm', 'task', 'qa', 'bot', 'ended'],
   execute: async function (args, _exec, actor, deps) {
     const filter = {}
     if (args.sliceId) filter.sliceId = args.sliceId
@@ -342,7 +342,7 @@ export const docGet = {
     logicalKey: S('文档逻辑键，如 prd/payment-refund（与 id 二选一）'),
     version: N('版本号（可选，默认最新版）'),
   }, []),
-  actors: ['pm', 'task', 'qa', 'ended'],
+  actors: ['pm', 'task', 'qa', 'bot', 'ended'],
   execute: async function (args, _exec, actor, deps) {
     let doc
     if (args.id) doc = deps.docs.getDocument(actor.db, args.id)
@@ -373,7 +373,7 @@ export const taskList = {
     limit: N('最多返回条数，默认 20，最大 50（可选）'),
     cursor: S('上一页返回的 nextCursor（可选）'),
   }, []),
-  actors: ['pm', 'task', 'qa', 'ended'],
+  actors: ['pm', 'task', 'qa', 'bot', 'ended'],
   execute: async function (args, _exec, actor, deps) {
     const filter = {}
     if (args.sliceId) filter.sliceId = args.sliceId
@@ -402,7 +402,7 @@ export const sliceList = {
     limit: N('最多返回条数，默认 20，最大 50（可选）'),
     cursor: S('上一页返回的 nextCursor（可选）'),
   }, []),
-  actors: ['pm', 'task', 'qa', 'ended'],
+  actors: ['pm', 'task', 'qa', 'bot', 'ended'],
   execute: async function (args, _exec, actor, deps) {
     const limit = clampLimit(args)
     let slices = deps.store.listSlices(actor.db, { status: args.status || undefined })

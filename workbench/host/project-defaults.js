@@ -17,7 +17,7 @@ export const STAGE_TEMPLATE = [
 
 // 可派任务的角色词表（命名 角色-切片-动作 的第一段）。
 //
-// 「调研」在 v6 才加进来，原因见 docs/workbench-design-logic.zh.md §4.7：
+// 「调研」在 v6 才加进来，原因见 docs/archive/pre-bot-v1/workbench-design-logic.zh.md §4.7：
 // 设计原文把「调研/起草/评审」写成任务会话的子 agent 临时工，但角色词表里没有它，
 // 于是 PM 想调查时**没有任何合法动作** —— 它不能派单（角色未知直接 INVALID），
 // 也不能拉子 agent（PM preset 故意不挂 delegation），只能自己 read/grep（46% 的工具调用）。
