@@ -114,7 +114,8 @@ test('编码守卫：干净目录必须 PASS（不能把正常仓库判红）', 
 
 test('编码守卫：扫描覆盖 docs/（历史上被 PS 改坏最多的地方）', function () {
   // 反向钉：SKIP_DIRS 里若有人顺手加了 docs，这条会红。
-  const files = listTextFiles(join(HERE, '..', '..'), {})
+  // 注意：docs/ 在仓库根（不在 workbench/ 下）；这里扫仓库根，否则只会靠临时目录里的 docs 偶然通过。
+  const files = listTextFiles(join(HERE, '..', '..', '..'), {})
   const rel = files.map((f) => f.replace(/\\/g, '/'))
   assert.ok(rel.some((f) => f.includes('/docs/')), 'docs/ 必须在扫描范围内')
   assert.ok(rel.some((f) => f.endsWith('.md')), 'markdown 必须被扫描')

@@ -251,7 +251,7 @@ export async function makeSuite() {
   } else {
     add('W2: project.json 的 stageTemplate 真的被读回（不是只写不读）', async () => {
       const root = H.makeTempProject('w2-read')
-      const ctx = H.makeFakeCtx({ workspaces: [{ id: 'ws-w2', path: root, title: 'w2' }], rejection: () => undefined })
+      const ctx = H.makeFakeCtx({ workspaces: [{ id: 'ws-w2', path: root, title: 'w2' }] })
       const registry = registryMod2.createRegistry(ctx)
       try {
         registry.ensure('ws-w2', { name: 'w2' })
@@ -270,7 +270,7 @@ export async function makeSuite() {
 
     add('W2: 换模板必须显式确认；旧阶段 retire 不删行；active 恰一个', async () => {
       const root = H.makeTempProject('w2-remap')
-      const ctx = H.makeFakeCtx({ workspaces: [{ id: 'ws-w2r', path: root, title: 'w2r' }], rejection: () => undefined })
+      const ctx = H.makeFakeCtx({ workspaces: [{ id: 'ws-w2r', path: root, title: 'w2r' }] })
       const registry = registryMod2.createRegistry(ctx)
       try {
         registry.ensure('ws-w2r', { name: 'w2r' })
@@ -306,7 +306,7 @@ export async function makeSuite() {
       const prevMode = process.env.PROJECT_WORKBENCH_STORE
       process.env.DSH_HOME = join(root, '.fake-dsh-home')
       delete process.env.PROJECT_WORKBENCH_STORE
-      const ctx = H.makeFakeCtx({ workspaces: [{ id: 'ws-m0', path: root, title: 'm0' }], rejection: () => undefined })
+      const ctx = H.makeFakeCtx({ workspaces: [{ id: 'ws-m0', path: root, title: 'm0' }] })
       const registry = registryMod2.createRegistry(ctx)
       try {
         registry.ensure('ws-m0', { name: 'm0' })
@@ -332,7 +332,7 @@ export async function makeSuite() {
       const prevMode = process.env.PROJECT_WORKBENCH_STORE
       process.env.DSH_HOME = join(root, '.fake-dsh-home')
       delete process.env.PROJECT_WORKBENCH_STORE
-      const ctx = H.makeFakeCtx({ workspaces: [{ id: 'ws-mig', path: root, title: 'mig' }], rejection: () => undefined })
+      const ctx = H.makeFakeCtx({ workspaces: [{ id: 'ws-mig', path: root, title: 'mig' }] })
       try {
         // 先在 local 模式建一个「老库」
         process.env.PROJECT_WORKBENCH_STORE = 'local'
@@ -477,9 +477,13 @@ async function makeDomainCases(host) {
           stage: 'S1', gate: 'G1', createdBy: fx.session.id,
         })
         H.expectEqual(gate.status, 'pending', '新决策应 pending')
-        const approved = store.resolveDecision(fx.db, { id: gate.id, status: 'approved', decidedBy: 'user:owner', rationale: 'ok' })
-        H.expectEqual(approved.status, 'approved', '决策应落定 approved')
-        H.expect(approved.decidedBy, '决策应记录 decidedBy')
+        H.expect(gate.deadline && gate.revision === 1, '服务端应为新决策签发答复期限与 revision')
+        // D0：门禁属于高影响事项，即使 kind=gate 且 irreversible=false，也必须有明确二次确认。
+        H.expectThrows(() => store.resolveDecision(fx.db, { id: gate.id, status: 'approved', decidedBy: 'user:owner', rationale: 'ok' }), 'INVALID', '高影响门禁缺确认应拒绝')
+        H.expectEqual(store.getDecision(fx.db, gate.id).status, 'pending', '拒绝不得改变状态')
+        const approved = store.resolveDecision(fx.db, { id: gate.id, status: 'approved', decidedBy: 'user:owner', confirmed: true, rationale: 'ok' })
+        H.expectEqual(approved.status, 'approved', '明确二次确认的决策应落定 approved')
+        H.expect(approved.decidedBy && approved.humanApproved === true && approved.approvalValidUntil, '决策应记录签署人、人工批准来源及独立使用期限')
         const irreversible = store.createDecision(fx.db, {
           sliceId: fx.slice.id, kind: 'decision', title: '是否删除旧数据', question: '不可逆', options: [],
           recommended: 'reject', consequences: '不可恢复', irreversible: true, stage: 'S1', createdBy: fx.session.id,

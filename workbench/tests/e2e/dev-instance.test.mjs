@@ -3,7 +3,7 @@
 import test from 'node:test'
 import { createServer } from 'node:http'
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import * as H from './harness.mjs'
 
 const isNodeTest = process.env.NODE_TEST_CONTEXT !== undefined
@@ -107,6 +107,42 @@ export async function makeSuite() {
     H.expectEqual(code, 'ENV_MISSING', '可执行文件缺失应报 ENV_MISSING')
     const stopped = await D.stopInstance({ stateDir, port })
     H.expectEqual(stopped.status, 'not-running', '空 state 停止应为 not-running')
+  })
+
+  add('dev-instance: 误把个人 home/工作区根/外部目录当 DSH_HOME 时，在创建或启动前拒绝', async () => {
+    const stateDir = H.makeTempDir('inst-guard')
+    // 第三个是真实用户主目录（工作区的上两级）；只做路径遏制检查，不读取其中任何文件。
+    const forbidden = [resolve(H.WORKSPACE_ROOT, '..', '..'), resolve(H.WORKSPACE_ROOT, '..'), H.WORKSPACE_ROOT]
+    for (const candidate of forbidden) {
+      let error
+      try {
+        await D.startInstance({ home: candidate, stateDir, port: 53988, exe: 'C:/definitely/missing/DeepSeek.exe', cli: 'C:/definitely/missing/cli.js' })
+      } catch (caught) { error = caught }
+      H.expectEqual(error && error.code, 'UNISOLATED_HOME', '应拒绝不隔离的 DSH_HOME：' + candidate)
+    }
+    H.expectEqual(existsSync(D.pathsFor(stateDir).stateFile), false, '拒绝时不得创建实例 state')
+  })
+
+  add('dev-instance: stop/status 以 state.port 为准；显式错端口拒绝而不是只检查错端口', async () => {
+    const stateDir = H.makeTempDir('inst-state-port')
+    const port = 53988
+    H.expectEqual(D.listenerPids(port).length, 0, '测试端口应空闲（' + String(port) + '）')
+    let deadPid = 0
+    for (let candidate = 65000; candidate > 10000; candidate -= 1) {
+      if (!D.isAlive(candidate)) { deadPid = candidate; break }
+    }
+    H.expect(deadPid > 0, '应能找到一个已不存在的测试 PID')
+    const fs = await import('node:fs')
+    fs.writeFileSync(D.pathsFor(stateDir).stateFile, JSON.stringify({ pid: deadPid, port, home: join(D.WORKSPACE_ROOT, '.devhome'), startedAt: new Date().toISOString() }), 'utf8')
+    let mismatch
+    try { await D.stopInstance({ stateDir, port: 53987 }) } catch (error) { mismatch = error }
+    H.expectEqual(mismatch && mismatch.code, 'STATE_PORT_MISMATCH', '显式错端口必须拒绝')
+    H.expectEqual(existsSync(D.pathsFor(stateDir).stateFile), true, '拒绝不得清掉原 state')
+    const status = await D.statusInstance({ stateDir })
+    H.expectEqual(status.port, port, 'status 应报告 state 记录的真实端口')
+    const stopped = await D.stopInstance({ stateDir })
+    H.expectEqual(stopped.status, 'not-running')
+    H.expectEqual(stopped.port, port, 'stop 不得再报告默认 52999')
   })
 
   add('dev-install: bundle/profile 检查全部通过（隔离 devhome）', async () => {

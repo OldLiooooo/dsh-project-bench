@@ -1,0 +1,70 @@
+{
+  "format": "bot-unification-baseline.v1",
+  "source": "synthetic-sanitized",
+  "note": "仅用于迁移前后结构对照的合成样本；不含真实项目、聊天正文、凭据或个人数据。真实旧项目迁移须另行授权并在副本演练。",
+  "schemaVersion": 17,
+  "capturedAt": "2026-12-20T00:00:00.000Z",
+  "sessions": [
+    {
+      "id": "sess-baseline-bot",
+      "projectId": "proj-baseline",
+      "name": "Bot主会话-team-bot",
+      "kind": "bot",
+      "role": "bot-main",
+      "sliceId": null,
+      "dshSessionId": "dsh-baseline-bot",
+      "status": "active",
+      "startedAt": "2026-12-20T00:00:00.000Z",
+      "endedAt": null,
+      "context": {
+        "botId": "team-bot",
+        "botRole": "main"
+      }
+    },
+    {
+      "id": "sess-baseline-pm",
+      "projectId": "proj-baseline",
+      "name": "项目办公室",
+      "kind": "pm",
+      "role": "PM",
+      "sliceId": null,
+      "dshSessionId": "dsh-baseline-pm",
+      "status": "active",
+      "startedAt": "2026-12-20T00:00:00.000Z",
+      "endedAt": null,
+      "context": {
+        "source": "project-workbench"
+      }
+    },
+    {
+      "id": "sess-baseline-qa",
+      "projectId": "proj-baseline",
+      "name": "验收-refund-复验",
+      "kind": "qa",
+      "role": "测试",
+      "sliceId": "slice-baseline-refund",
+      "dshSessionId": "dsh-baseline-qa",
+      "status": "active",
+      "startedAt": "2026-12-20T00:00:00.000Z",
+      "endedAt": null,
+      "context": {
+        "sliceId": "slice-baseline-refund"
+      }
+    },
+    {
+      "id": "sess-baseline-task",
+      "projectId": "proj-baseline",
+      "name": "码农-refund-实现",
+      "kind": "task",
+      "role": "码农",
+      "sliceId": "slice-baseline-refund",
+      "dshSessionId": "dsh-baseline-task",
+      "status": "active",
+      "startedAt": "2026-12-20T00:00:00.000Z",
+      "endedAt": null,
+      "context": {
+        "taskId": "task-baseline"
+      }
+    }
+  ]
+}

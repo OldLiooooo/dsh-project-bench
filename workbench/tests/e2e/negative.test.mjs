@@ -25,9 +25,10 @@ function baseRegistryStub() {
 function baseCtxForHttp() {
   const ctx = H.makeFakeCtx({
     workspaces: [{ id: 'ws1', path: 'C:/fake/project', title: 'fake' }],
-    rejection: (req) => {
+    // 0.3.0-rc.1：准入由 WebServer 判定，带正确 cookie 的请求才有 Peer。
+    peer: (req) => {
       const cookie = req.headers && req.headers.cookie
-      return cookie && cookie.includes(AUTHED_COOKIE) ? undefined : 401
+      return cookie && cookie.includes(AUTHED_COOKIE) ? { principal: { kind: 'owner' } } : undefined
     },
   })
   return ctx
@@ -208,12 +209,12 @@ export async function makeSuite() {
   } else {
     const authGate = (req) => {
       const cookie = req.headers && req.headers.cookie
-      return cookie && cookie.includes(AUTHED_COOKIE) ? undefined : 401
+      return cookie && cookie.includes(AUTHED_COOKIE) ? { principal: { kind: 'owner' } } : undefined
     }
     const authHeaders = { cookie: 'dsh-auth-test=' + AUTHED_COOKIE }
     async function makeHttpFixture(prefix) {
       const root = H.makeTempProject('http-' + prefix)
-      const ctx = H.makeFakeCtx({ workspaces: [{ id: 'ws-' + prefix, path: root, title: 'HTTP 项目' }], rejection: authGate })
+      const ctx = H.makeFakeCtx({ workspaces: [{ id: 'ws-' + prefix, path: root, title: 'HTTP 项目' }], peer: authGate })
       const registry = modules.registry.createRegistry(ctx)
       const bus = modules.bus.createBus()
       const api = modules.http.registerHttp(ctx, registry, bus)
@@ -329,7 +330,13 @@ export async function makeSuite() {
           .run('appr_neg_gate', db.projectId, 'S1', 'G1', gate.id, 'pending', '[]',
             JSON.stringify({ decisionId: gate.id, gate: 'G1', stage: 'S1', docIds: [doc.id], docVersions: [{ docId: doc.id, version: 1, hash: versionRow ? versionRow.content_hash : null }], evidenceIds: [] }),
             null, null)
-        const response = await fx.post('/project-workbench/api/decision', { root: fx.root, id: gate.id, status: 'approved', rationale: '面板批准' })
+        // 新契约：gate 属高影响批准，缺 confirmed 必须拒绝并保持 pending、零阶段推进；显式二次确认才走成功路径。
+        const unconfirmed = await fx.post('/project-workbench/api/decision', { root: fx.root, id: gate.id, status: 'approved', rationale: '面板未二次确认' })
+        H.expectEqual(unconfirmed.status, 409, '门禁缺 confirmed 应 409: ' + unconfirmed.body.slice(0, 300))
+        H.expectEqual(JSON.parse(unconfirmed.body).error.code, 'CONFIRM_REQUIRED')
+        H.expectEqual(store.getDecision(db, gate.id).status, 'pending', '缺 confirmed 后门禁决策应仍 pending')
+        H.expectEqual(db.db.prepare("SELECT key FROM stages WHERE status = 'active' ORDER BY position LIMIT 1").get().key, 'S1', '缺 confirmed 不得推进阶段')
+        const response = await fx.post('/project-workbench/api/decision', { root: fx.root, id: gate.id, status: 'approved', confirmed: true, rationale: '面板批准' })
         H.expectEqual(response.status, 200, '门禁批准应 200: ' + response.body.slice(0, 400))
         const payload = JSON.parse(response.body)
         H.expect(payload.actions && payload.actions.approved === true, '应返回门禁 approve 动作')

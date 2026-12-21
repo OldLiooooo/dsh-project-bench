@@ -24,6 +24,9 @@ import { createToolDeps, registerToolDefinitions } from '../../host/tools/index.
 import { reconcileOnReady } from '../../host/session-hooks.js'
 import { spawnTaskSession, reconcileStaleSessions } from '../../host/orchestration.js'
 import { runProjectCheckers } from '../../host/checkers.js'
+import { authorityForDb } from '../../application/delivery-provenance.js'
+import { registerAcceptanceAuthority } from '../../evidence/trust.js'
+import { appendEvidence } from '../../evidence/store.js'
 import { resolveDecisionAction } from '../../host/project.js'
 import { ensureGuards } from '../../host/schema.js'
 import * as scopeApi from '../../host/scope.js'
@@ -106,63 +109,48 @@ async function expectCode(promise, code) {
 // 1. spawn 失败：会话记原因 + 租约释放 + 任务回滚
 // ---------------------------------------------------------------------------
 
-test('spawn 失败：会话落失败原因、租约释放、任务回滚为 pending（不留幽灵指派）', async () => {
+test('spawn 前置失败（T32 新契约）：写会话无已确认工作树准入 → WORKSPACE_UNCONFIRMED，不留会话/租约/任务指派', async () => {
   const env = createEnv({ spawnFails: true })
   try {
-    const { agent: pmAgent } = makePm(env)
+    makePm(env)
     const slice = store.createSlice(env.db, { key: 'fail-spawn', title: '派活失败' })
     const task = store.createTask(env.db, { sliceId: slice.id, title: '实现退款' })
     const actor = { kind: 'pm', db: env.db, root: env.root, session: store.listSessions(env.db, { kind: 'pm' })[0], dshSessionId: 'dsh-pm-fail', rootInfo: { workspaceId: 'ws-fail' } }
+    // 旧写会话入口不携带已确认 workspaceId：ADR-0013/T32 默认拒绝，且拒绝发生在登记会话/取租约之前。
     const error = await expectCode(spawnTaskSession(env.ctx, env.deps, {
       actor, role: '码农', slice, task, action: '实现', brief: '实现退款接口',
-    }), 'SPAWN_FAILED')
-
-    // ① 失败原因必须落库（原实现只把 SPAWN_FAILED 抛给调用方）
-    const sessions = store.listSessions(env.db, { kind: 'task' })
-    assert.equal(sessions.length, 1, '应登记了 1 条任务会话')
-    const failed = sessions[0]
-    assert.equal(failed.status, 'failed')
-    assert.equal(failed.failureCode, 'SPAWN_FAILED', '会话必须记录失败码')
-    assert.ok(failed.failureDetail && failed.failureDetail.includes('spawn'), '会话必须记录失败详情')
-    assert.ok(failed.failureAt, '失败时间必须落库')
-    assert.equal(failed.attempt, 1, '首次派活 attempt=1')
-
-    // ② 租约必须释放（否则该切片永远无法再派活）
-    assert.equal(leases.getLease(env.db, slice.id), undefined, '失败后租约必须已释放')
-
-    // ③ 任务必须回滚（原实现会挂在已失败的会话上）
+    }), 'WORKSPACE_UNCONFIRMED')
+    assert.equal(error.details.reason, 'WORKSPACE_ADMISSION_MISSING')
+    // ① 不留下幽灵任务会话或失败会话
+    assert.equal(store.listSessions(env.db, { kind: 'task' }).length, 0, '准入拒绝前不得登记任务会话')
+    // ② 不占用/不残留租约
+    assert.equal(leases.getLease(env.db, slice.id), undefined, '拒绝后租约必须为空')
+    // ③ 任务保持未指派
     const after = store.getTask(env.db, task.id)
-    assert.equal(after.status, 'pending', '任务应回滚为 pending')
-    assert.equal(after.assigneeSession, undefined, '任务的指派会话应清空')
-
-    // ④ 错误本身要带回可操作信息
-    assert.equal(error.details.failureCode, 'SPAWN_FAILED')
-    assert.equal(error.details.taskRolledBack, true, '错误里要告诉 PM 任务已回滚')
-
-    // ⑤ 时间线要留下失败痕迹（可审计）
-    const kinds = env.db.listEvents({ limit: 50 }).map((event) => event.kind)
-    assert.ok(kinds.includes('session/end'), '应有 session/end 事件')
-    const endEvent = env.db.listEvents({ limit: 50 }).find((event) => event.kind === 'session/end')
-    assert.equal(endEvent.payload.failureCode, 'SPAWN_FAILED', 'session/end 事件 payload 应带失败码')
+    assert.equal(after.status, 'pending')
+    assert.equal(after.assigneeSession, undefined)
+    // ④ 没有启动宿主子会话
+    assert.equal(env.activations ? env.activations.length : 0, 0)
   } finally {
     env.dispose()
   }
 })
 
-test('spawn 成功：栅栏令牌写入会话上下文，可供后续写入校验', async () => {
+test('spawn（T32 新契约）：写会话没有已确认工作树准入时拒绝启动，不写会话上下文/不占租约', async () => {
   const env = createEnv()
   try {
-    const { row: pmRow, agent: pmAgent } = makePm(env)
+    const { row: pmRow } = makePm(env)
     const slice = store.createSlice(env.db, { key: 'ok-spawn', title: '派活成功' })
     const actor = { kind: 'pm', db: env.db, root: env.root, session: pmRow, dshSessionId: 'dsh-pm-fail', rootInfo: { workspaceId: 'ws-fail' } }
-    const spawned = await spawnTaskSession(env.ctx, env.deps, {
+    const err = await spawnTaskSession(env.ctx, env.deps, {
       actor, role: '码农', slice, action: '实现', brief: '实现退款',
-    })
-    assert.ok(spawned.lease.epoch >= 1, '租约应有 epoch')
-    assert.equal(spawned.fenceEpoch, spawned.lease.epoch, '返回值应带栅栏令牌')
-    const row = store.getSession(env.db, spawned.session.id)
-    assert.equal(row.context.fenceEpoch, spawned.lease.epoch, '令牌应落进会话上下文')
-    assert.equal(row.attempt, 1)
+    }).then(() => null, (error) => error)
+    assert.ok(err, '无工作树准入的写会话不得启动')
+    assert.equal(err.code, 'WORKSPACE_UNCONFIRMED')
+    assert.equal(store.listSessions(env.db, { kind: 'task' }).length, 0, '不得留下无租约/无准入的写会话')
+    assert.equal(leases.getLease(env.db, slice.id), undefined)
+    assert.equal(env.activations ? env.activations.length : 0, 0)
+    // 带栅栏令牌的成功写会话路径由统一派单 + 工作树准入（T31/T32）测试覆盖。
   } finally {
     env.dispose()
   }
@@ -180,15 +168,16 @@ test('租约被他人持有：派活失败并记录原因，不留 active 会话
     const holder = store.createSession(env.db, { kind: 'task', name: '码农-held-实现', role: '码农', sliceId: slice.id })
     leases.acquireLease(env.db, { sliceId: slice.id, sessionId: holder.id, ttlMs: 60000 })
     const actor = { kind: 'pm', db: env.db, root: env.root, session: pmRow, dshSessionId: 'dsh-pm-fail', rootInfo: { workspaceId: 'ws-fail' } }
-    await expectCode(spawnTaskSession(env.ctx, env.deps, {
+    // T32 新契约：写会话必须先有已确认工作树准入；准入缺失在工作树校验阶段就被拒（早于切片租约竞争）。
+    const err = await expectCode(spawnTaskSession(env.ctx, env.deps, {
       actor, role: '测试', slice, action: '验收', brief: '验收退款',
-    }), 'LEASE_HELD')
+    }), 'WORKSPACE_UNCONFIRMED')
+    assert.equal(err.details.reason, 'WORKSPACE_ADMISSION_MISSING')
     const sessions = store.listSessions(env.db, { kind: 'task', status: 'active' })
     assert.equal(sessions.length, 1, '只应剩原来的持租会话，不应留下新的 active 会话')
     assert.equal(sessions[0].id, holder.id)
-    const failedRows = store.listSessions(env.db, { kind: 'task', status: 'failed' })
-    assert.equal(failedRows.length, 1, '失败的那条会话要留痕')
-    assert.equal(failedRows[0].failureCode, 'LEASE_ACQUIRE_FAILED')
+    assert.equal(store.listSessions(env.db, { kind: 'task' }).length, 1, '被拒的新会话不得登记为任务会话')
+    assert.equal(leases.getLease(env.db, slice.id).sessionId, holder.id, '原持租会话的租约不受影响')
   } finally {
     env.dispose()
   }
@@ -233,50 +222,19 @@ test('栅栏令牌：租约被抢占后，旧会话用旧 epoch 写入被拒（L
   }
 })
 
-test('栅栏令牌（工具路径）：抢占后旧会话的 doc_write / session_finish_task 都被拒', async () => {
+test('栅栏令牌（工具路径，T32 新契约）：无工作树准入的写派活被拒 → 不产生可写任务会话/令牌/租约', async () => {
   const env = createEnv({ spawnFails: false })
   try {
     const { row: pmRow } = makePm(env)
     const slice = store.createSlice(env.db, { key: 'fence-tool', title: '工具栅栏' })
     const actor = { kind: 'pm', db: env.db, root: env.root, session: pmRow, dshSessionId: 'dsh-pm-fail', rootInfo: { workspaceId: 'ws-fail' } }
-    // 通过真实派活路径拿到令牌（而不是手工塞 context）
-    const spawned = await spawnTaskSession(env.ctx, env.deps, { actor, role: '码农', slice, action: '实现', brief: '实现' })
-    const taskAgent = agent(spawned.dshSessionId, env.root, 'project-task')
-    const docWrite = toolOf(env, 'doc_write')
-    const written = await docWrite.execute(
-      { mode: 'create', type: 'prd', title: '退款 PRD', content: '# 退款\n内容。' },
-      { agent: taskAgent, signal: new AbortController().signal },
-    )
-    assert.ok(written.doc.id, '持租期间应能写文档')
-
-    // 让租约过期并被另一个会话抢占（模拟「A 卡住、B 接管」）
-    env.db.tx(() => {
-      env.db.db.prepare('UPDATE leases SET expires_at = ? WHERE slice_id = ?').run(new Date(Date.now() - 1000).toISOString(), slice.id)
-    })
-    const other = store.createSession(env.db, { kind: 'task', name: '测试-fence-tool-验收', role: '测试', sliceId: slice.id })
-    const takeover = leases.acquireLease(env.db, { sliceId: slice.id, sessionId: other.id, ttlMs: 60000 })
-    assert.ok(takeover.epoch > spawned.fenceEpoch, '抢占应换发更大的 epoch')
-
-    // A 醒来继续写：工具路径必须拒绝（不是只在入口检查一次）
-    let caught
-    try {
-      await docWrite.execute({ docId: written.doc.id, content: '# 退款\nC 追加的内容。' }, { agent: taskAgent, signal: new AbortController().signal })
-    } catch (error) { caught = error }
-    assert.ok(caught, '旧持有者的写入必须被拒')
-    assert.equal(caught.code, 'LEASE_HELD', 'holder 已经不是它：先命中 LEASE_HELD')
-
-    // 把租约挪回 A（模拟 TOCTOU：检查发生在抢占之前），令牌必须挡住
-    env.db.tx(() => {
-      env.db.db.prepare('UPDATE leases SET session_id = ? WHERE slice_id = ?').run(spawned.session.id, slice.id)
-    })
-    let fenced
-    try {
-      await docWrite.execute({ docId: written.doc.id, content: '# 退款\nD 内容。' }, { agent: taskAgent, signal: new AbortController().signal })
-    } catch (error) { fenced = error }
-    assert.ok(fenced, '即便 holder 被改回 A，过期令牌也必须被拒')
-    assert.equal(fenced.code, 'LEASE_FENCED')
-    assert.equal(fenced.details.epoch, takeover.epoch)
-    assert.equal(fenced.details.presented, spawned.fenceEpoch)
+    // 旧写派活入口没有已确认工作树准入 → 在登记会话/取租约之前被拒；不存在可冒用栅栏令牌的任务会话。
+    const err = await expectCode(spawnTaskSession(env.ctx, env.deps, { actor, role: '码农', slice, action: '实现', brief: '实现' }), 'WORKSPACE_UNCONFIRMED')
+    assert.equal(err.details.reason, 'WORKSPACE_ADMISSION_MISSING')
+    assert.equal(store.listSessions(env.db, { kind: 'task' }).length, 0)
+    assert.equal(leases.getLease(env.db, slice.id), undefined)
+    assert.equal(env.activations ? env.activations.length : 0, 0)
+    // 底层租约栅栏（旧 epoch 写入被拒）仍由上一个用例覆盖；工具路径的完整正反例属于统一派单 + 工作树准入套件（T31/T32）。
   } finally {
     env.dispose()
   }
@@ -1106,9 +1064,22 @@ function makeTaskDoc(env, type, content) {
   return { slice, doc }
 }
 
+let gateEvidenceSeq = 0
 function evidenceFor(env, slice) {
-  // v8 / A1：门禁要求「命令原文 + 退出码 0」的证据，夹具直接给足这两列。
-  return store.addEvidence(env.db, { sliceId: slice.id, kind: 'command', command: 'node --test', exitCode: 0, resultSummary: '评审通过' })
+  // ADR-0014：门禁证据必须是已验证 provenance 的证据。夹具扮演受保护的 collector：
+  // 用登记在项目验证权威上的令牌真实签发并落权威 evidence 表（含命令原文与 exitCode=0），
+  // 不是自填 validity:'valid'，也不是伪造签名；Bot 自述 declared 在别处被显式拒绝。
+  const authority = authorityForDb(env.db)
+  registerAcceptanceAuthority(env.db, authority) // 测试显式注入：模拟独立受保护验收权威
+  const token = 'failure-test-collector-token-0123456789'
+  authority.registerCollectorToken('failure-test-collector', token)
+  const evidence = authority.issueCollectorEvidence('failure-test-collector', token, {
+    id: 'ev-failure-collector-' + (++gateEvidenceSeq), type: 'test', sourceSystem: 'collector:failure-test-collector',
+    sliceId: slice.id, command: 'node --test', exitCode: 0, resultSummary: '评审通过',
+    commitSha: 'a'.repeat(40), standardVersion: 'std-1', environmentFingerprint: 'env-test', criterionIds: [],
+  })
+  appendEvidence(env.db, evidence)
+  return { id: evidence.id, evidence }
 }
 
 test('v6.6 门禁交付物：docIds 为空 → GATE_DELIVERABLE_INVALID（空门禁进不去）', async () => {
@@ -1148,9 +1119,9 @@ test('v6.6 门禁交付物：handoff 豁免类型校验（与 doc_write 同一�
   try {
     const { agent: pmAgent } = makePm(env)
     withStageTemplate(env, [{ key: 'S1', name: '产品', gate: 'G1', deliverableTypes: ['prd'] }])
-    const { slice } = makeTaskDoc(env, 'prd')
     const handoff = makeTaskDoc(env, 'handoff')
-    const evidence = evidenceFor(env, slice)
+    // 新契约：受信证据必须属于本次门禁文档的切片；此处为 handoff 文档的同一测试切片签发。
+    const evidence = evidenceFor(env, handoff.slice)
     const gate = await toolOf(env, 'gate_submit').execute({
       gate: 'G1', docIds: [handoff.doc.id], evidenceIds: [evidence.id], summary: '以交接作为门禁依据',
     }, { agent: pmAgent, signal: new AbortController().signal })

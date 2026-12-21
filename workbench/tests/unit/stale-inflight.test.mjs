@@ -19,6 +19,10 @@ import * as store from '../../host/store.js'
 import * as leases from '../../host/leases.js'
 import { createToolDeps, registerTools } from '../../host/tools/index.js'
 import { registerSessionHooks } from '../../host/session-hooks.js'
+import { executeUnifiedDispatch } from '../../host/unified-dispatch.js'
+import { controlPlaneFor } from '../../host/control-plane.js'
+import { resetLeases } from '../../workspaces/lease.js'
+import { createDispatchGitRepo } from '../fixtures/dispatch-git-sandbox.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ENV_KEYS = ['DSH_WORKBENCH_STALE_SESSION_MS', 'DSH_WORKBENCH_STALE_IN_FLIGHT_MS']
@@ -39,7 +43,9 @@ function withCleanEnv(fn) {
 }
 
 function env() {
-  const root = mkdtempSync(join(HERE, '.tmp-inflight-'))
+  // ADR-0013：真实入口的正向必须以可核实的 Git 主树为源；写 Run 只落派生方向树。
+  const repo = createDispatchGitRepo('wb-inflight-')
+  const root = repo.root
   const db = new ProjectDb(join(root, '.project', 'project.db'), { projectId: 'proj-inflight', projectName: '在飞', root })
   const registrations = []
   const activations = []
@@ -80,8 +86,9 @@ function env() {
       return found.definition.execute(args, { agent, signal: new AbortController().signal })
     },
     dispose() {
+      resetLeases()
       try { db.close() } catch (error) { /* closed */ }
-      try { rmSync(root, { recursive: true, force: true }) } catch (error) { /* best effort */ }
+      repo.cleanup()
     },
   }
 }
@@ -291,7 +298,7 @@ test('写侧闭环：tools/pre-execute 落标记、agent/pre-step 清除（钩�
     registerSessionHooks(fx.ctx, fx.registry, fx.bus)
     const preExecute = fx.listeners['tools/pre-execute'] || []
     const preStep = fx.listeners['agent/pre-step'] || []
-    assert.equal(preExecute.length, 3, 'tools/pre-execute 监听器数量（registerTools 2 + 在飞 1）')
+    assert.equal(preExecute.length, 4, 'tools/pre-execute 监听器数量（registerTools 3：可见性 + PM 边界 + git 命令；在飞 1）')
     assert.ok(fx.registry && typeof fx.registry.rootForWorkspace === 'function', '前提：钩子需要 registry 才能解析出项目会话')
     assert.ok(preStep.length > 0, 'agent/pre-step 必须注册：没注册就永远清不掉')
 
@@ -328,16 +335,35 @@ test('真实入口：真死会话仍被接替（标 interrupted + HEARTBEAT_TIME
     // 真死：2 小时没动静，没有在飞工具
     rewindHeartbeat(fx, task.row.id, 120)
 
-    const result = await fx.callTool('session_spawn_task', {
+    // ADR-0013：旧任务工具直接派写 Run 且无 confirmed 工作树 → 默认拒绝，旧死会话/业务租约此时不被改动。
+    await assert.rejects(fx.callTool('session_spawn_task', {
       role: '码农', sliceKey: slice.key, action: '重做', prompt: '重新实现',
-    }, pm.agent)
+    }, pm.agent), (error) => error.code === 'WORKSPACE_UNCONFIRMED' && error.details.preHostStart === true)
+    assert.equal(fx.activations.length, 0, '未确认写边界时零宿主启动')
+    assert.equal(store.getSession(fx.db, task.row.id).status, 'active')
+    assert.equal(leases.getLease(fx.db, slice.id).sessionId, task.row.id)
+
+    // 合法正向走统一入口：为同切片/角色完成独立方向树准入，再启动新写者；失联接替语义仍必须工作。
+    const plane = controlPlaneFor(fx.db)
+    plane.registerBot({ id: 'stale-coder', displayName: '接替码农', capabilities: [{ domain: 'general', taskTypes: ['implement'], tools: ['*'], maxRisk: 'strict' }] })
+    const actor = { kind: 'pm', db: fx.db, root: fx.root, cwd: fx.root, dshSessionId: pm.row.dshSessionId, rootInfo: { root: fx.root }, session: pm.row, botId: 'pm:proj-inflight' }
+    const result = await executeUnifiedDispatch({ ctx: fx.ctx, deps: fx.deps, actor, parentAgent: pm.agent, input: {
+      source: 'pm-tool', requestKey: 'stale-real-respawn', mode: 'auto', sliceKey: slice.key, role: '码农', taskType: 'implement', kind: 'implementation', risk: 'quick', action: '重做', brief: '重新实现',
+    } })
     assert.ok(result.session && result.session.id, '应建出新会话')
-    assert.ok(result.superseded, '返回值要说明接替了谁')
+    assert.equal(result.session.kind, 'task')
+    assert.ok(result.spawned && result.spawned.superseded, '返回值要说明接替了谁')
+    assert.equal(fx.activations.length, 1, '仅在合法确认绑定后才启动新写者')
+    const spec = fx.activations[0]
+    assert.ok(spec.cwd && spec.cwd.toLowerCase() !== fx.root.toLowerCase(), '新写者使用独立方向树而不是 PM 根')
+    const admitted = result.request.result.workspace
+    assert.equal(admitted.canonicalRoot.toLowerCase(), spec.cwd.toLowerCase(), '实际 cwd 与持久绑定一致')
 
     const old = store.getSession(fx.db, task.row.id)
     assert.equal(old.status, 'interrupted', '真死会话必须能被回收（不能因为豁免变成永不回收）')
     assert.equal(old.failureCode, 'HEARTBEAT_TIMEOUT')
     assert.match(String(old.failureDetail), /没有心跳/, '失败原因要能事后复盘')
     assert.equal(leases.getLease(fx.db, slice.id).sessionId, result.session.id, '租约应转给新会话')
+    assert.equal(leases.getLease(fx.db, slice.id).epoch, 2, '新持有者拿到新一代业务栅栏令牌')
   } finally { fx.dispose() }
 }))

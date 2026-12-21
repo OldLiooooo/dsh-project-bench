@@ -155,7 +155,8 @@ export function tick(ms = 0) { return new Promise((r) => setTimeout(r, ms)) }
 /**
  * 创建 fake ctx。options:
  * - workspaces: [{id,path,title}] 供 ctx.workspaceRegistry.list() 使用；
- * - rejection: connection.requestRejection 的返回值（number）或 (req)=>number；
+ * - peer: (req) => PeerScope | undefined —— 模拟宿主准入（0.3.0-rc.1 起鉴权在 WebServer，
+ *   handler 只拿已准入的 Peer）；不传则视为全部已准入（{ principal: { kind: 'owner' } }）。
  * - services: 额外服务覆盖（如 agents/subagents 行为）。
  */
 export function makeFakeCtx(options = {}) {
@@ -172,7 +173,8 @@ export function makeFakeCtx(options = {}) {
     subagentCalls: [],
     agentCalls: [],
     services: new Map(),
-    rejections: 0,
+    // 宿主准入被查询的次数（替代旧的 rejections 计数）。
+    admissions: 0,
   }
 
   const log = (level) => (...args) => state.logs.push({ level, args: args.map((a) => (typeof a === 'string' ? a : safeJson(a))) })
@@ -227,11 +229,10 @@ export function makeFakeCtx(options = {}) {
       },
     },
     connection: {
-      requestRejection(req) {
-        state.rejections += 1
-        return typeof options.rejection === 'function' ? options.rejection(req) : options.rejection
-      },
-      authenticatedUrl(url) { return url + (String(url).includes('?') ? '&' : '?') + 'token=test-token' },
+      // 0.3.0-rc.1 的 connection 已经不再提供 requestRejection/identity；
+      // 这里保留最小面（只读标志 + 鉴权入口），真实准入由 createRouteServer 通过 peer 参数模拟。
+      allowsRemoteAuthorities: false,
+      authentication: { register() { return async () => {} } },
     },
     workspaceRegistry: {
       // 契约 §0：list() 同步返回数组（registry 直接 Array.isArray 判断）。
@@ -292,6 +293,12 @@ export function makeFakeCtx(options = {}) {
     },
     // 测试便利：注册后的工具/路由查询
     tool(name) { const entry = state.tools.get(name); return entry ? entry.def : undefined },
+    // 宿主准入策略：createRouteServer 用它决定这次请求有没有 Peer（0.3.0-rc.1 的鉴权在 WebServer）。
+    authPeerFor(req) {
+      state.admissions += 1
+      if (typeof options.peer === 'function') return options.peer(req)
+      return { principal: { kind: 'owner' } }
+    },
     routeFor(pathname) {
       const exact = state.routes.find((r) => (r.kind === 'exact' || !r.kind) && r.path === pathname)
       if (exact) return exact
@@ -351,12 +358,19 @@ export async function callTool(ctx, name, args, exec = makeExec()) {
 // ---------------------------------------------------------------------------
 
 export function createRouteServer(ctx, options = {}) {
+  // 0.3.0-rc.1：WebServer 只把已准入的调用交给 handler，Peer 作为第三个参数传入。
+  // 假服务器扮演「准入方」：按 makeFakeCtx 的 peer(req) 策略决定这次请求有没有 Peer。
+  const admit = (req) => {
+    if (typeof options.peer === 'function') return options.peer(req)
+    if (typeof ctx.authPeerFor === 'function') return ctx.authPeerFor(req)
+    return options.unauthenticated ? undefined : { principal: { kind: 'owner' } }
+  }
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url || '/', 'http://127.0.0.1')
       const route = ctx.routeFor(url.pathname)
       if (!route) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found'); return }
-      await route.handler(req, res)
+      await route.handler(req, res, admit(req))
     } catch (error) {
       if (!res.headersSent) { res.writeHead(500, { 'content-type': 'text/plain' }); res.end('handler error: ' + String(error && error.message)) }
       else { try { res.end() } catch { /* ignore */ } }

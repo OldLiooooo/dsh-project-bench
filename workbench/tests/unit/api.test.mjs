@@ -16,6 +16,12 @@ import { bindPmSession } from '../../host/project.js'
 
 const API = API_PREFIX
 
+/**
+ * 已准入的 PeerScope 替身（0.3.0-rc.1 起鉴权由 WebServer 在调用 handler 前完成，
+ * 身份只能从 handler 末尾的 peer 参数拿；`principal` 由宿主固定，本版本只有 { kind: 'owner' }）。
+ */
+const ADMITTED_PEER = { principal: { kind: 'owner' } }
+
 // ---------------------------------------------------------------------------
 // 测试夹具
 // ---------------------------------------------------------------------------
@@ -44,9 +50,7 @@ function fakeCtx(workspaces, options = {}) {
         }
       },
     },
-    connection: {
-      requestRejection: (req) => (typeof options.rejection === 'function' ? options.rejection(req) : options.rejection),
-    },
+    connection: undefined,
     agents: { get: (id) => agents.get(id) },
     logger: { info() {}, warn() {}, error() {} },
     effects: [],
@@ -97,8 +101,8 @@ function makeRes() {
   return res
 }
 
-async function invoke(route, request, res, body) {
-  const pending = route.handler(request, res)
+async function invoke(route, request, res, body, peer) {
+  const pending = route.handler(request, res, peer === undefined ? ADMITTED_PEER : peer)
   if (body !== undefined) {
     setImmediate(() => {
       request.emit('data', Buffer.from(JSON.stringify(body)))
@@ -121,7 +125,7 @@ function newProject(options = {}) {
   const root = makeWorkspaceRoot()
   const workspaces = [{ id: 'ws-1', path: root, title: '测试项目', sessionIds: [] }]
   if (options.extraWorkspaces) workspaces.push(...options.extraWorkspaces)
-  const ctx = fakeCtx(workspaces, { rejection: options.rejection })
+  const ctx = fakeCtx(workspaces)
   const registry = createRegistry(ctx)
   const project = { root, workspaces, ctx, registry, db: undefined }
   project.open = () => registry.open('ws-1')
@@ -150,7 +154,6 @@ function withProject(fn) {
 }
 
 function registerAuthorized(project, bus) {
-  project.ctx.connection.requestRejection = () => undefined
   registerHttp(project.ctx, project.registry, bus)
   return getRoute(project.ctx)
 }
@@ -158,7 +161,7 @@ function registerAuthorized(project, bus) {
 async function callApi(route, options = {}) {
   const req = makeReq(options)
   const res = makeRes()
-  await invoke(route, req, res, options.body)
+  await invoke(route, req, res, options.body, options.peer)
   return res
 }
 
@@ -229,11 +232,10 @@ test('registry 只接受已登记 workspace（realpath 相等）', () => {
 // 鉴权
 // ---------------------------------------------------------------------------
 
-test('所有 API 路由先过 requestRejection：无 cookie 一律 401', async () => {
+test('所有 API 路由在拿不到准入 Peer 时一律 401（fail-closed）', async () => {
   const project = newProject()
   try {
     project.ensure()
-    project.ctx.connection.requestRejection = () => 401
     registerHttp(project.ctx, project.registry, undefined)
     const route = getRoute(project.ctx)
     for (const [method, url] of [
@@ -242,8 +244,13 @@ test('所有 API 路由先过 requestRejection：无 cookie 一律 401', async (
       ['GET', API + '/events'],
       ['POST', API + '/init'],
     ]) {
-      const res = await callApi(route, { method, url: url + (url.includes('?') ? '&' : '?') + 'root=' + encodeURIComponent(project.root), body: method === 'POST' ? { root: project.root } : undefined })
-      assert.equal(res.statusCode, 401, method + ' ' + url + ' 应拒绝未认证请求')
+      const res = await callApi(route, {
+        method,
+        url: url + (url.includes('?') ? '&' : '?') + 'root=' + encodeURIComponent(project.root),
+        body: method === 'POST' ? { root: project.root } : undefined,
+        peer: null,
+      })
+      assert.equal(res.statusCode, 401, method + ' ' + url + ' 应拒绝未准入请求')
       assert.equal(res.json().error.code, 'UNAUTHORIZED')
     }
   } finally {
@@ -251,15 +258,13 @@ test('所有 API 路由先过 requestRejection：无 cookie 一律 401', async (
   }
 })
 
-test('connection 服务缺失时 fail-closed 返回 401', async () => {
+test('路由以 auth: required 注册（面板通道不靠 handler 自己鉴权）', async () => {
   const project = newProject()
   try {
     project.ensure()
-    project.ctx.connection = undefined
     registerHttp(project.ctx, project.registry, undefined)
     const route = getRoute(project.ctx)
-    const res = await callApi(route, { url: API + '/projects' })
-    assert.equal(res.statusCode, 401)
+    assert.equal(route.auth, 'required', '面板路由必须显式要求准入')
   } finally {
     project.cleanup()
   }
@@ -614,7 +619,7 @@ test('SSE /events：订阅 bus、收到 change、断开后清理', async () => {
     const workspace = project.registry.rootForWorkspace('ws-1')
     const req = makeReq({ url: API + '/events?root=' + encodeURIComponent(project.root) + '&after=0' })
     const res = makeRes()
-    await route.handler(req, res)
+    await route.handler(req, res, ADMITTED_PEER)
     assert.equal(res.statusCode, 200)
     assert.match(res.headers['content-type'], /text\/event-stream/)
     assert.equal(HEARTBEAT_MS, 25000)
@@ -654,7 +659,7 @@ test('未知路由 404、方法不允许 405、非法 JSON 400', async () => {
 
     const badJsonReq = makeReq({ method: 'POST', url: API + '/init', headers: { 'content-type': 'application/json' } })
     const badJsonRes = makeRes()
-    const pending = route.handler(badJsonReq, badJsonRes)
+    const pending = route.handler(badJsonReq, badJsonRes, ADMITTED_PEER)
     setImmediate(() => { badJsonReq.emit('data', Buffer.from('{not json')); badJsonReq.emit('end') })
     await pending
     assert.equal(badJsonRes.statusCode, 400)
@@ -673,7 +678,7 @@ test('未知路由 404、方法不允许 405、非法 JSON 400', async () => {
 
 test('POST /init 初始化项目并返回 overview；重复调用幂等', async () => {
   const root = makeWorkspaceRoot()
-  const ctx = fakeCtx([{ id: 'ws-init', path: root, title: '新项目', sessionIds: [] }], { rejection: undefined })
+  const ctx = fakeCtx([{ id: 'ws-init', path: root, title: '新项目', sessionIds: [] }])
   const registry = createRegistry(ctx)
   try {
     registerHttp(ctx, registry, undefined)
@@ -718,7 +723,7 @@ test('SSE 插件卸载 dispose 关闭流并取消订阅；bus 数字 revision �
     const workspace = project.registry.rootForWorkspace('ws-1')
     const req = makeReq({ url: API + '/events?root=' + encodeURIComponent(project.root) + '&after=0' })
     const res = makeRes()
-    await route.handler(req, res)
+    await route.handler(req, res, ADMITTED_PEER)
     const before = res.chunks.length
     bus.emit(workspace.root, 77)
     assert.ok(res.chunks.length > before)

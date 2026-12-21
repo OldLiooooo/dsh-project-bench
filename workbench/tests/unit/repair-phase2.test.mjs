@@ -13,6 +13,9 @@ import { createToolDeps } from '../../host/tools/index.js'
 import { createToolSpecs } from '../../host/tools/register.js'
 import { resolveStageTemplate } from '../../host/project-defaults.js'
 import { newId, nowIso } from '../../host/util.js'
+import { authorityForDb } from '../../application/delivery-provenance.js'
+import { appendEvidence } from '../../evidence/store.js'
+import { registerAcceptanceAuthority } from '../../evidence/trust.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
@@ -46,7 +49,7 @@ function toolOf(fx, name) {
 test('v8 迁移：新列/新表/新守卫到位，且幂等', function () {
   const fx = env()
   try {
-    assert.equal(SCHEMA_VERSION, 9)
+    assert.equal(SCHEMA_VERSION, 19)
     const evidenceCols = fx.db.db.prepare('PRAGMA table_info(evidence)').all().map((row) => String(row.name))
     assert.ok(evidenceCols.includes('exit_code'), 'evidence.exit_code 必须存在')
     assert.ok(evidenceCols.includes('merge_sha'), 'evidence.merge_sha 必须存在')
@@ -136,20 +139,31 @@ test('v8 门禁：没有「命令 + 退出码 0」的证据一律拒绝（A1）'
     const actor = pmActor(fx)
     const doc = docs.createDocument(fx.db, { type: 'prd', logicalKey: 'prd/gate8', title: 'PRD' })
     docs.writeDocumentVersion(fx.db, { docId: doc.id, content: '# PRD\n内容。', authorSession: 'dsh-pm-r2' })
-    const review = store.addEvidence(fx.db, { kind: 'review', resultSummary: '评审通过' })
     const gate = toolOf(fx, 'gate_submit')
-
+    // T04/V0 新契约：自述/裸证据先被拒绝（不能靠自填 exitCode 走到 A1）。
+    const declared = store.addEvidence(fx.db, { kind: 'review', resultSummary: '评审通过' })
     await assert.rejects(
-      gate.execute({ gate: 'G1', docIds: [doc.id], evidenceIds: [review.id], summary: '只有评审记录' }, {}, actor, fx.deps),
+      gate.execute({ gate: 'G1', docIds: [doc.id], evidenceIds: [declared.id], summary: '自述评审' }, {}, actor, fx.deps),
+      (error) => error.code === 'UNTRUSTED_EVIDENCE', '自述证据只展示，不推进 gate')
+    // 用受保护宿主 authority 签发真实 observed 证据（模拟宿主独立执行；不是自填 validity/来源）。
+    const authority = authorityForDb(fx.db)
+    registerAcceptanceAuthority(fx.db, authority) // 测试显式注入受保护验收权威（生产默认不注册）
+    const observed = (fields) => appendEvidence(fx.db, authority.issueObserved({
+      type: fields.type || (fields.kind === 'review' ? 'review' : 'test'), kind: fields.kind || 'review', commitSha: 'sha1', standardVersion: 'std-1', environmentFingerprint: 'env-test', criterionIds: [], ...fields,
+    }))
+    const review = observed({ id: 'ev-obs-review', kind: 'review', resultSummary: '宿主观察的评审记录（无命令）' })
+    await assert.rejects(
+      gate.execute({ gate: 'G1', docIds: [doc.id], evidenceIds: [review.id], summary: '只有观察评审' }, {}, actor, fx.deps),
       (error) => error.code === 'NO_COMMAND_EVIDENCE',
     )
 
-    const command = store.addEvidence(fx.db, { kind: 'command', command: 'node tools/engineering/gate.mjs', exitCode: 0, resultSummary: 'exit 0' })
-    const ok = await gate.execute({ gate: 'G1', docIds: [doc.id], evidenceIds: [review.id, command.id], summary: '带命令证据' }, {}, actor, fx.deps)
-    assert.ok(ok.approvalId, '有命令 + 退出码 0 的证据时应放行')
+    const command = observed({ id: 'ev-obs-command', kind: 'command', command: 'node tools/engineering/gate.mjs', exitCode: 0, resultSummary: 'exit 0（宿主观察）' })
+    const ok = await gate.execute({ gate: 'G1', docIds: [doc.id], evidenceIds: [review.id, command.id], summary: '带受信命令证据' }, {}, actor, fx.deps)
+    assert.ok(ok.approvalId, '有受信 observed 命令 + 退出码 0 的证据时应放行')
+    assert.ok(ok.evidenceTrust && Array.isArray(ok.evidenceTrust.trusted) && ok.evidenceTrust.trusted.length === 2 && ok.evidenceTrust.declared === 0, '放行结果必须报告受信证据：' + JSON.stringify(ok.evidenceTrust))
 
     // 退出码非 0 视为没绿
-    const red = store.addEvidence(fx.db, { kind: 'command', command: 'node tools/engineering/gate.mjs', exitCode: 1, uri: 'gate/red', resultSummary: 'exit 1' })
+    const red = observed({ id: 'ev-obs-red', kind: 'command', command: 'node tools/engineering/gate.mjs', exitCode: 1, uri: 'gate/red', resultSummary: 'exit 1（宿主观察）' })
     await assert.rejects(
       gate.execute({ gate: 'G1', docIds: [doc.id], evidenceIds: [red.id], summary: '只有红灯证据' }, {}, actor, fx.deps),
       (error) => error.code === 'NO_COMMAND_EVIDENCE',

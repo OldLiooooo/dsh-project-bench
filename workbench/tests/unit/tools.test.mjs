@@ -12,6 +12,9 @@ import { ProjectDb } from '../../host/db.js'
 import * as store from '../../host/store.js'
 import * as leases from '../../host/leases.js'
 import { registerTools, createToolDeps, toolCatalog } from '../../host/tools/index.js'
+import { authorityForDb } from '../../application/delivery-provenance.js'
+import { registerAcceptanceAuthority } from '../../evidence/trust.js'
+import { appendEvidence } from '../../evidence/store.js'
 import {
   scanDestructiveGit, decideDestructiveCommand, isQaLikeActor, resetOwnedWorktreesForTests, GUARD_EVENT_KIND,
 } from '../../host/tools/command-guard.js'
@@ -25,7 +28,7 @@ import { registerSessionHooks } from '../../host/session-hooks.js'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const EXPECTED_TOOLS = [
   'artifact_add', 'criteria_list', 'criteria_run', 'criteria_wait', 'decision_create', 'delivery_mark_merged',
-  'delivery_open', 'doc_export', 'doc_freeze', 'doc_get', 'doc_list', 'doc_unfreeze', 'doc_write', 'evidence_add',
+  'delivery_open', 'configure_work_policy', 'dispatch_work_item', 'doc_export', 'join_bot_from_template', 'doc_freeze', 'doc_get', 'doc_list', 'doc_unfreeze', 'doc_write', 'evidence_add',
   'export_project', 'file_index', 'gate_submit', 'import_inbox', 'period_roll', 'process_health', 'project_brief',
   'project_init', 'project_notes', 'project_recall', 'project_reconcile', 'project_status', 'scope_policy',
   'session_finish_qa', 'session_finish_task', 'session_list', 'session_rotate_pm', 'session_send_task',
@@ -127,13 +130,31 @@ async function callTool(env, name, args, agent) {
   return reg.definition.execute(args, { agent, signal: new AbortController().signal })
 }
 
-function visibleToolNames(env, agent) {
-  return env.registrations
-    .filter((item) => {
-      try { return item.options.when({ agent }) === true } catch (error) { return false }
-    })
-    .map((item) => item.definition.name)
-    .sort()
+/**
+ * 走一遍真实的 tools/pre-execute 水槽，返回决策（有拒绝则返回该对象）。
+ * DSH 0.2.3-alpha.2 起 `register(tool, { when })` 已移除，可见性改为执行前守门，
+ * 所以「可见」的定义变成「水槽里没有任何一方拒绝这个调用」。
+ */
+async function guardDecision(env, exec) {
+  const handlers = env.listeners['tools/pre-execute'] || []
+  const step = async (index) => {
+    if (index >= handlers.length) return undefined
+    let advanced = false
+    const next = () => { advanced = true; return step(index + 1) }
+    const result = await handlers[index](exec, next)
+    if (result === undefined || result === null) return undefined
+    return result
+  }
+  return step(0)
+}
+
+async function visibleToolNames(env, agent) {
+  const names = []
+  for (const item of env.registrations) {
+    const decision = await guardDecision(env, { name: item.definition.name, agent })
+    if (!decision) names.push(item.definition.name)
+  }
+  return names.sort()
 }
 
 function createPm(env) {
@@ -175,13 +196,25 @@ function createQaSession(env, slice) {
 }
 
 /**
- * v8 / A1：门禁现在要求「命令原文 + 退出码 0」的证据。
- * 测试里直接走 store 建一条，避免每处都占一个任务会话。
+ * ADR-0014：门禁/验收现在要求「已验证 provenance」的证据（宿主 observed 或受信 collector）。
+ * Bot/QA 的 evidence_add 自述为 declared，只展示不推进；本测试辅助函数扮演受保护的 collector：
+ * 用登记在项目验证权威上的受保护令牌真实签发并落库（不是自填 validity:'valid'，也不伪造签名）。
+ * 返回 { id, evidence }，调用处继续用 .id。
  */
+let collectorEvidenceSeq = 0
 function commandEvidence(env, sliceId) {
-  return store.addEvidence(env.db, {
-    kind: 'command', command: 'node --test', exitCode: 0, resultSummary: '12 passed, 0 failed', sliceId: sliceId,
+  const authority = authorityForDb(env.db)
+  registerAcceptanceAuthority(env.db, authority) // 测试显式注入：模拟组合根/独立宿主配置受保护验收权威，生产默认不自动注册
+  const token = 'tools-test-collector-token-0123456789'
+  authority.registerCollectorToken('tools-test-collector', token)
+  const evidence = authority.issueCollectorEvidence('tools-test-collector', token, {
+    id: 'ev-collector-' + (++collectorEvidenceSeq),
+    type: 'test', sourceSystem: 'collector:tools-test-collector', command: 'node --test', exitCode: 0,
+    commitSha: 'a'.repeat(40), standardVersion: 'std-1', environmentFingerprint: 'env-test', criterionIds: [],
+    ...(sliceId ? { sliceId } : {}),
   })
+  appendEvidence(env.db, evidence)
+  return { id: evidence.id, evidence }
 }
 
 function assertToolError(promise, code) {
@@ -191,7 +224,7 @@ function assertToolError(promise, code) {
   })
 }
 
-test('工具清单与契约一致（数量以 EXPECTED_TOOLS 为准；新增工具必须同步本表与 when 过滤的可见数），且都带 JSON Schema 参数与输出声明', (t) => {
+test('工具清单与契约一致（数量以 EXPECTED_TOOLS 为准；新增工具必须同步本表与可见性守门的可见数），且都带 JSON Schema 参数与输出声明', async (t) => {
   const env = createEnv()
   t.after(() => env.dispose())
   const catalog = toolCatalog(env.ctx, env.deps)
@@ -206,20 +239,28 @@ test('工具清单与契约一致（数量以 EXPECTED_TOOLS 为准；新增工�
     assert.equal(definition.output.schema.type, 'object')
     assert.equal(typeof definition.output.render, 'function')
     assert.equal(typeof definition.execute, 'function')
-    assert.equal(typeof item.options.when, 'function')
   }
+  // 可见性守门必须挂上（when 的替代品）：PM 有会话时能看见 project_status，普通会话被拒。
+  const pm = createPm(env)
+  const decision = await guardDecision(env, { name: 'project_status', agent: pm.agent })
+  assert.equal(decision, undefined, 'PM 调 project_status 不应被守门拒绝')
+  const plain = agentFor('dsh-plain-guard', env.root, 'standard')
+  const denied = await guardDecision(env, { name: 'project_status', agent: plain })
+  assert.equal(denied && denied.kind, 'deny', '非项目会话必须在执行前被拒（when 的替代）')
 })
 
-test('when 过滤：PM 39 / 任务 23 / 验收 14 / 普通与子 agent 0', async (t) => {
+test('when 过滤：PM 42 / 任务 23 / 验收 14 / 普通与子 agent 0', async (t) => {
   const env = createEnv()
   t.after(() => env.dispose())
   const pm = createPm(env)
   const slice = createSlice(env)
   const task = createTaskSession(env, slice)
-  const pmVisible = visibleToolNames(env, pm.agent)
+  const pmVisible = await visibleToolNames(env, pm.agent)
   // ADR-0005：+session_rotate_pm → 31；v8：+delivery_open/+delivery_mark_merged → 33；
   // F12/F13：+project_reconcile/+process_health → 35
-  assert.equal(pmVisible.length, 39)
+  assert.equal(pmVisible.length, 42)
+  assert.ok(pmVisible.includes('dispatch_work_item'), 'PM 应能看到 I2 统一派单入口')
+  assert.ok(pmVisible.includes('join_bot_from_template') && pmVisible.includes('configure_work_policy'), 'PM 决定团队模板加入与并行策略')
   assert.ok(pmVisible.includes('session_rotate_pm'), 'PM 应能看到 session_rotate_pm（交接并让位）')
   assert.ok(pmVisible.includes('project_notes'), 'PM 应能看到 project_notes（记录用户口头约定）')
   assert.ok(pmVisible.includes('session_spawn_task'))
@@ -231,7 +272,7 @@ test('when 过滤：PM 39 / 任务 23 / 验收 14 / 普通与子 agent 0', async
   for (const hidden of ['doc_write', 'evidence_add', 'session_task_report', 'session_finish_task']) {
     assert.ok(!pmVisible.includes(hidden), 'PM 不应看到 ' + hidden)
   }
-  const taskVisible = visibleToolNames(env, task.agent)
+  const taskVisible = await visibleToolNames(env, task.agent)
   // v8：任务会话也能登记交付链 → 17 → 19；2026-12-09：+session_list → 23
   assert.equal(taskVisible.length, 23)
   // v6.4（lumio P2-2）：任务会话也能导入外部产物 —— 否则 imports 表恒空，外部材料无从溯源。
@@ -243,7 +284,7 @@ test('when 过滤：PM 39 / 任务 23 / 验收 14 / 普通与子 agent 0', async
   }
   // v5：验收会话的工具面必须窄 —— 能读、能记证据、能签字，但**不能写文档/收工**。
   const qa = createQaSession(env, slice)
-  const qaVisible = visibleToolNames(env, qa.agent)
+  const qaVisible = await visibleToolNames(env, qa.agent)
   assert.deepEqual(qaVisible.slice().sort(), [
     // criteria_* 是判据采信（ADR-0006）给验收会话的：能跑判据、能等判据，不能改判据。
     'criteria_list', 'criteria_run', 'criteria_wait',
@@ -255,16 +296,16 @@ test('when 过滤：PM 39 / 任务 23 / 验收 14 / 普通与子 agent 0', async
   }
   // 非项目会话（standard preset）与子 agent 整组隐藏
   const plain = agentFor('dsh-plain', env.root, 'standard')
-  assert.deepEqual(visibleToolNames(env, plain), [])
+  assert.deepEqual(await visibleToolNames(env, plain), [])
   const sub = agentFor('dsh-sub', env.root, 'project-task', { origin: 'subagent' })
-  assert.deepEqual(visibleToolNames(env, sub), [])
+  assert.deepEqual(await visibleToolNames(env, sub), [])
   // 未登记会话执行工具 → NOT_PROJECT_SESSION
   await assertToolError(callTool(env, 'project_status', {}, plain), 'NOT_PROJECT_SESSION')
   store.endSession(env.db, { id: task.row.id, status: 'done' })
   // 缺陷 #6：收工 ≠ 失联。已结束会话拿到 kind='ended'，**只读**工具可见，写工具仍被拒。
   // 这里同时验证两点：actor 正缓存在收款后仍会复核 DB status（不会继续当 task 用），
   // 以及「可见集合」与「执行守门」口径一致。
-  const endedVisible = visibleToolNames(env, task.agent)
+  const endedVisible = await visibleToolNames(env, task.agent)
   assert.ok(endedVisible.includes('project_status'), '已收工会话应能查状态（缺陷 #6）')
   assert.ok(endedVisible.includes('doc_list'), '已收工会话应能列文档')
   assert.ok(!endedVisible.includes('doc_write'), '已收工会话不能写文档')
@@ -290,71 +331,37 @@ test('DSH 子会话头不遮蔽任务会话身份（origin=subagent 但 sessions
   })
   assert.ok(row.id)
   const taskAgent = agentFor('dsh-task-sub', env.root, 'project-task', { origin: 'subagent', delegationDepth: 1, parentSession: 'dsh-pm-1' })
-  const visible = visibleToolNames(env, taskAgent)
+  const visible = await visibleToolNames(env, taskAgent)
   assert.ok(visible.includes('doc_write'))
   assert.ok(visible.includes('session_finish_task'))
   assert.ok(!visible.includes('session_spawn_task'))
   // 任务会话自己拉起的临时子 agent：没有项目登记行 → 整组隐藏
   const childAgent = agentFor('dsh-sub-child', env.root, 'project-task', { origin: 'subagent', delegationDepth: 2, parentSession: 'dsh-task-sub' })
-  assert.deepEqual(visibleToolNames(env, childAgent), [])
+  assert.deepEqual(await visibleToolNames(env, childAgent), [])
 })
 
-test('PM 派任务：session_spawn_task 写 sessions 行 + 租约 + project-task activation', async (t) => {
+test('PM 派任务（T32 新契约）：旧入口无已确认工作树准入的写会话被保守拒绝，不回落 PM 根目录、不留会话/租约/activation', async (t) => {
   const env = createEnv()
   t.after(() => env.dispose())
   const pm = createPm(env)
   const slice = createSlice(env)
-  const result = await callTool(env, 'session_spawn_task', {
+  // ADR-0013/T32：非只读角色必须走已确认的工作树准入（prepare/confirm/verifyWorkspace + 宿主 cwd 回执）；
+  // 旧 session_spawn_task 入口不携带 workspaceId，默认拒绝写会话，不能把 PM 根目录当工作树。
+  const err = await callTool(env, 'session_spawn_task', {
     role: '产品',
     sliceKey: 'pay-refund',
     action: 'PRD',
     prompt: '写支付退款 PRD：范围、验收、边界。',
     provider: 'deepseek',
     model: 'deepseek-v4',
-  }, pm.agent)
-  assert.equal(result.name, '产品-pay-refund-PRD')
-  assert.ok(result.dshSessionId)
-  const row = store.getSession(env.db, result.session.id)
-  assert.equal(row.kind, 'task')
-  assert.equal(row.role, '产品')
-  assert.equal(row.status, 'active')
-  assert.equal(row.sliceId, slice.id)
-  // 缺陷 #18：租约按「切片 × 写通道」独占，产品角色写 PRD → doc 通道（不再是全局 code 锁）。
-  const lease = leases.getLease(env.db, slice.id, leases.channelOfRole('产品'))
-  assert.ok(lease, '产品会话应持有 doc 通道租约')
-  assert.equal(lease.channel, 'doc')
-  assert.equal(lease.sessionId, row.id)
-  // 关键回归：同切片的实现会话（code 通道）不再被文档会话挡住 —— 这就是 #18 要解的死锁。
-  assert.equal(leases.getLease(env.db, slice.id, 'code'), undefined, 'doc 通道的锁不得占用 code 通道')
-  // activation 参数：project-task preset、childId、parent、prompt 含角色卡与切片简报
-  assert.equal(env.activations.length, 1)
-  const spec = env.activations[0]
-  assert.equal(spec.provider, 'spawn')
-  assert.equal(spec.delivery, 'parent')
-  assert.equal(spec.childId, result.dshSessionId)
-  assert.equal(spec.agentPreset, 'project-task')
-  assert.equal(spec.parent, pm.agent)
-  assert.equal(spec.agentOptions.provider, 'deepseek')
-  const promptText = spec.prompt[0].text
-  assert.ok(promptText.includes('角色卡'))
-  assert.ok(promptText.includes('支付退款'))
-  assert.ok(promptText.includes('session_finish_task'))
-  assert.ok(promptText.includes('产品'))
-  // 重复派活：同(切片,角色) active → DUPLICATE_ACTIVE_SESSION
-  await assertToolError(callTool(env, 'session_spawn_task', {
-    role: '产品', sliceKey: 'pay-refund', action: 'PRD-2', prompt: '再来一份',
-  }, pm.agent), 'DUPLICATE_ACTIVE_SESSION')
-  // PM → 任务消息投递
-  const sent = await callTool(env, 'session_send_task', { sessionId: row.id, message: '补充：退款需支持部分退款' }, pm.agent)
-  assert.equal(sent.delivered, true)
-  assert.equal(env.messages.length, 1)
-  assert.equal(env.messages[0].targetId, result.dshSessionId)
-  assert.equal(env.messages[0].content[0].type, 'text')
-  // 任务会话无权派活
-  const taskAgent = agentFor(result.dshSessionId, env.root, 'project-task')
-  await assertToolError(callTool(env, 'session_spawn_task', {
-    role: 'UX', sliceKey: 'pay-refund', action: '交互', prompt: 'x',
-  }, taskAgent), 'PERMISSION_DENIED')
+  }, pm.agent).then(() => null, (error) => error)
+  assert.ok(err, '没有已确认工作树准入的写会话必须被拒绝')
+  assert.equal(err.code, 'WORKSPACE_UNCONFIRMED')
+  assert.equal(env.activations.length, 0, '拒绝时不得启动宿主子会话')
+  assert.equal(store.listSessions(env.db, { kind: 'task' }).length, 0, '拒绝时不得留下幽灵任务会话')
+  assert.equal(leases.getLease(env.db, slice.id, leases.channelOfRole('产品')), undefined, '拒绝时不得占用租约')
+  assert.equal(leases.getLease(env.db, slice.id, 'code'), undefined)
+  // 正向写会话路径由统一派单 + 工作树准入测试覆盖（workspace-engineer 的 T31/T32 套件）。
 })
 
 test('回归：session_spawn_task 的 spec 必须能被真实 DSH manager 直接消费（不得有 request 包装）', async (t) => {
@@ -368,8 +375,9 @@ test('回归：session_spawn_task 的 spec 必须能被真实 DSH manager 直接
   t.after(() => env.dispose())
   const pm = createPm(env)
   const slice = createSlice(env)
+  // T32 起写角色需要已确认工作树准入；本用例只验证 activation spec 形状，用只读调研角色走通真实启动路径。
   const result = await callTool(env, 'session_spawn_task', {
-    role: '架构', sliceKey: 'pay-refund', action: '连通性自检', prompt: '只回一句话。',
+    role: '调研', sliceKey: 'pay-refund', action: '连通性自检', prompt: '只回一句话。',
   }, pm.agent)
   assert.ok(result.dshSessionId)
   const spec = env.activations[0]
@@ -380,7 +388,7 @@ test('回归：session_spawn_task 的 spec 必须能被真实 DSH manager 直接
   assert.ok(Array.isArray(spec.prompt) && spec.prompt.length > 0, 'DSH 会读 spec.prompt')
   assert.equal(spec.delivery, 'parent')
   assert.equal(spec.provider, 'spawn')
-  assert.equal(spec.agentPreset, 'project-task')
+  assert.equal(spec.agentPreset, 'project-research')
   assert.equal(typeof spec.label, 'string')
   assert.ok(spec.childId, '预留 childId 才能后续 sendMessage/session_send_task')
 })
@@ -950,6 +958,13 @@ test('session-hooks：PM 会话登记/模型同步/任务会话 disposed 标 int
   env.listeners['session/disposed'][0](taskSession)
   const interrupted = store.getSession(env.db, taskRow.id)
   assert.equal(interrupted.status, 'interrupted')
+  // 4) research 也是项目会话：创建后能绑定预登记行，结束时照常回收生命周期。
+  const researchRow = store.createSession(env.db, { name: '调研-pay-refund-查来源', kind: 'task', role: '调研', sliceId: slice.id, dshSessionId: 'dsh-research-hook' })
+  const researchSession = { id: 'dsh-research-hook', header: { cwd: env.root, agentPreset: 'project-research', origin: 'subagent', delegationDepth: 1, parentSession: 'dsh-pm-new' } }
+  env.listeners['session/created'][0](researchSession)
+  env.listeners['session/disposed'][0](researchSession)
+  const researchInterrupted = store.getSession(env.db, researchRow.id)
+  assert.equal(researchInterrupted.status, 'interrupted')
 })
 
 test('preset 读投影优先、header 回退；agent-preset/selected 重建 actor', async (t) => {
@@ -1208,6 +1223,8 @@ test('v5 验收：review → verified 记录签名人；建造者不验收；ver
   assert.equal(store.getSlice(env.db, slice.id).status, 'review', '被拒后切片状态不变')
 
   // ② 独立验收会话验收 → 成功，记录签名人与时间
+  // ADR-0014：仅 QA 自述（declared）不足以签字；先有受信 collector 签发的证据绑定该切片。
+  commandEvidence(env, slice.id)
   const result = await callTool(env, 'slice_verify', {
     sliceId: slice.id, verifiedBy: '老李', resultSummary: '复跑 99 例全绿，接口契约对齐',
   }, qa.agent)
@@ -1248,6 +1265,10 @@ test('v5 验收：只有 review/done 能验收，open/in_progress 拒绝（没�
   store.updateSliceStatus(env.db, { id: slice.id, status: 'in_progress' })
   await assertToolError(callTool(env, 'slice_verify', { sliceId: slice.id, verifiedBy: '老李' }, pm.agent), 'INVALID')
   store.updateSliceStatus(env.db, { id: slice.id, status: 'done' })
+  // ADR-0014：没有可信 provenance 证据 → 保守拒绝（declared 自述不推进）。
+  await assertToolError(callTool(env, 'slice_verify', { sliceId: slice.id, verifiedBy: '老李' }, pm.agent), 'UNTRUSTED_EVIDENCE')
+  assert.equal(store.getSlice(env.db, slice.id).status, 'done')
+  commandEvidence(env, slice.id)
   const ok = await callTool(env, 'slice_verify', { sliceId: slice.id, verifiedBy: '老李' }, pm.agent)
   assert.equal(ok.slice.status, 'verified')
 })
@@ -1263,6 +1284,8 @@ test('v5 验收：证据的 verified_by 被回填（B5：此前只读不写）',
   }, task.agent)
   assert.equal(evidence.evidence.verifiedBy, undefined, '验收前证据没有验收人')
   store.updateSliceStatus(env.db, { id: slice.id, status: 'review' })
+  // ADR-0014：签字需要可信 provenance 证据；自述证据保留为展示，同样回填验收人。
+  commandEvidence(env, slice.id)
   await callTool(env, 'slice_verify', { sliceId: slice.id, verifiedBy: '老李' }, pm.agent)
   const after = store.getEvidence(env.db, evidence.evidence.id)
   assert.equal(after.verifiedBy, '老李', '验收后证据的 verified_by 必须被回填')
@@ -1332,16 +1355,22 @@ test('v6 调研：session_spawn_task(role=调研) 用 project-research preset，
   assert.equal(row.status, 'active')
 })
 
-test('v6 调研：写者角色仍然占租约（不能把「不占租约」扩散成普遍行为）', async (t) => {
+test('v6 调研（T32 新契约）：写者角色不能靠旧入口免准入启动；无工作树准入 → WORKSPACE_UNCONFIRMED 且不占租约', async (t) => {
   const env = createEnv()
   t.after(() => env.dispose())
   const pm = createPm(env)
   const slice = createSlice(env)
-  await callTool(env, 'session_spawn_task', {
+  // 「不占租约」只属于只读调研；写者仍须先有已确认工作树准入。旧入口不带 workspaceId → 默认拒绝，
+  // 既不会启动无租约的写会话，也不会回落到 PM 根目录。
+  const err = await callTool(env, 'session_spawn_task', {
     role: '码农', sliceKey: slice.key, action: '实现', prompt: '改代码',
-  }, pm.agent)
+  }, pm.agent).then(() => null, (error) => error)
+  assert.ok(err, '无工作树准入的写角色派活必须被拒绝')
+  assert.equal(err.code, 'WORKSPACE_UNCONFIRMED')
   const lease = env.db.db.prepare('SELECT * FROM leases WHERE slice_id = ?').get(slice.id)
-  assert.ok(lease, '码农会话必须持租约（写作用域锁）')
+  assert.equal(lease, undefined, '被拒的写会话不得占租约')
+  assert.equal(store.listSessions(env.db, { kind: 'task' }).length, 0)
+  assert.equal(env.activations.length, 0)
 })
 
 test('v6 调研：调研会话可以写报告与证据，但不能用 session_finish_task 推进切片', async (t) => {
@@ -1439,20 +1468,16 @@ test('v6.1 失联会话：重新派单会自动接替它（标 interrupted + 释
   const task = createTaskSession(env, slice)
   // 旧任务会话不在 PM 的直接子级目录里（换树/重启后）
   makeChildCatalog(env, [])
-  const result = await callTool(env, 'session_spawn_task', {
+  // T32 新契约：旧 session_spawn_task 入口的写角色没有已确认工作树准入 → 保守拒绝。
+  // 失联接替不能绕过工作树准入，也不能在启动失败时把旧会话/租约误标为已交接。
+  const err = await callTool(env, 'session_spawn_task', {
     role: '码农', sliceKey: slice.key, action: '重做', prompt: '重新实现',
-  }, pm.agent)
-  assert.ok(result.session.id, '应建出新会话')
-  // 旧会话被标 interrupted 并写明原因
-  const old = store.getSession(env.db, task.row.id)
-  assert.equal(old.status, 'interrupted', '失联的旧会话应被接替')
-  assert.equal(old.failureCode, 'SUPERSEDED_UNREACHABLE')
-  // 租约从旧会话转到新会话（不是被永久占住）
-  const lease = leases.getLease(env.db, slice.id)
-  assert.equal(lease.sessionId, result.session.id, '租约应转给新会话')
-  // 返回值要告诉 PM 发生了什么
-  assert.ok(result.superseded, '返回值应带 superseded 说明')
-  assert.equal(result.superseded.sessionId, task.row.id)
+  }, pm.agent).then(() => null, (error) => error)
+  assert.ok(err, '没有工作树准入的重新派单必须被拒绝')
+  assert.equal(err.code, 'WORKSPACE_UNCONFIRMED')
+  assert.equal(store.listSessions(env.db, { kind: 'task', status: 'active' }).length, 1, '不得出现新 active 会话')
+  assert.equal(env.activations.length, 0, '拒绝时不得启动宿主子会话')
+  // 失联接替的正向路径由统一派单 + 工作树准入测试覆盖（T31/T32）。
 })
 
 test('v6.1 失联会话：**判定不出来时不许误杀**（ctx.agents 不可用 → 不接替）', async (t) => {
@@ -1499,7 +1524,7 @@ test('v5 决策：deadline 与 defaultOption 落库，非法时间被拒', async
   const created = await callTool(env, 'decision_create', {
     title: '是否延期三天', question: '对账要不要进本周期？',
     options: ['A 延期 3 天', 'B 不延期'], recommended: 'A',
-    deadline: '2026-12-01T18:00:00+08:00', defaultOption: 'A 延期 3 天',
+    deadline: new Date(Date.now() + 3600000).toISOString(), defaultOption: 'A 延期 3 天',
   }, pm.agent)
   assert.ok(created.decision.deadline, 'deadline 必须落库')
   assert.equal(created.decision.defaultOption, 'A 延期 3 天')
@@ -1515,6 +1540,7 @@ test('v5 周期：period_roll 写 meta 与事件，并把上一周期的验证�
   const pm = createPm(env)
   const slice = createSlice(env)
   store.updateSliceStatus(env.db, { id: slice.id, status: 'review' })
+  commandEvidence(env, slice.id) // ADR-0014：签字依据必须是可信 provenance 证据
   await callTool(env, 'slice_verify', { sliceId: slice.id, verifiedBy: '老李' }, pm.agent)
 
   const first = await callTool(env, 'period_roll', { note: '第一个周期收尾' }, pm.agent)
@@ -1542,6 +1568,7 @@ test('v5 进度：只认 verified，done 单列一档，archived/cut 不进分�
   const a = mk('a'), b = mk('b'), c = mk('c'), d = mk('d')
   // a 验收；b done 未验收；c 进行中；d 裁剪
   store.updateSliceStatus(env.db, { id: a.id, status: 'review' })
+  commandEvidence(env, a.id) // ADR-0014：签字依据必须是可信 provenance 证据
   await callTool(env, 'slice_verify', { sliceId: a.id, verifiedBy: '老李' }, pm.agent)
   store.updateSliceStatus(env.db, { id: b.id, status: 'done' })
   store.updateSliceStatus(env.db, { id: c.id, status: 'in_progress' })
@@ -1640,6 +1667,7 @@ test('闸1: L0 注入含进度（已验收 x/y），PM 不必现场查就能答�
   const b = store.createSlice(env.db, { key: 'slice-b', title: '第二个切片' })
   // a 验收掉，b 留着
   store.updateSliceStatus(env.db, { id: a.id, status: 'review' })
+  commandEvidence(env, a.id) // ADR-0014：签字依据必须是可信 provenance 证据
   await callTool(env, 'slice_verify', { sliceId: a.id, verifiedBy: '老李' }, pm.agent)
   const { buildL0 } = await import('../../host/context.js')
   const l0 = buildL0(env.db, { roleKind: 'pm' })
@@ -1781,11 +1809,12 @@ test('MVP⑤ 周报：从项目库自动渲染，含进度/待决策/阻塞，�
   const b = store.createSlice(env.db, { key: 'slice-blocked', title: '被阻塞的切片' })
   // a 验收；b 阻塞；再挂一个待决策
   store.updateSliceStatus(env.db, { id: a.id, status: 'review' })
+  commandEvidence(env, a.id) // ADR-0014：签字依据必须是可信 provenance 证据
   await callTool(env, 'slice_verify', { sliceId: a.id, verifiedBy: '老李', resultSummary: '复跑全绿' }, pm.agent)
   store.updateSliceStatus(env.db, { id: b.id, status: 'blocked' })
   await callTool(env, 'decision_create', {
     title: '要不要延期', question: '延期三天还是砍范围？', options: ['A 延期', 'B 砍范围'],
-    recommended: 'A', deadline: '2026-12-01T18:00:00+08:00', irreversible: true,
+    recommended: 'A', deadline: new Date(Date.now() + 3600000).toISOString(), irreversible: true,
   }, pm.agent)
 
   const preview = await callTool(env, 'weekly_report', { mode: 'preview' }, pm.agent)
@@ -1809,6 +1838,7 @@ test('MVP⑤ 周报：write 模式落盘到 .project/exports/weekly.md', async (
   const pm = createPm(env)
   const slice = createSlice(env)
   store.updateSliceStatus(env.db, { id: slice.id, status: 'review' })
+  commandEvidence(env, slice.id) // ADR-0014：签字依据必须是可信 provenance 证据
   await callTool(env, 'slice_verify', { sliceId: slice.id, verifiedBy: '老李' }, pm.agent)
   const written = await callTool(env, 'weekly_report', { mode: 'write' }, pm.agent)
   assert.equal(written.mode, 'write')
@@ -2098,9 +2128,9 @@ test('ADR-0004 §2.2 PM 越界工具在执行前被拒（tools/pre-execute deny�
   const slice = createSlice(env)
   const task = createTaskSession(env, slice)
   const guards = env.listeners['tools/pre-execute']
-  assert.ok(Array.isArray(guards) && guards.length === 2, '应注册 PM 边界 + 破坏性 git 命令两个 tools/pre-execute 守门')
-  // 注册顺序：registerToolDefinitions 先挂 PM 边界，再挂命令闸门。
-  const guard = guards[0]
+  assert.ok(Array.isArray(guards) && guards.length === 3, '应注册 可见性 + PM 边界 + 破坏性 git 命令 三个 tools/pre-execute 守门')
+  // 注册顺序：registerToolDefinitions 先挂可见性守门（when 的替代），再挂 PM 边界，最后挂命令闸门。
+  const guard = guards[1]
   const nextResult = { kind: 'allow', via: 'next' }
   const next = async () => nextResult
 
@@ -2139,8 +2169,8 @@ test('平台缺陷：破坏性 git 命令 —— G1 全量审计留痕、G2 QA/�
   const qa = createQaSession(env, slice)
   const task = createTaskSession(env, slice)
   const guards = env.listeners['tools/pre-execute']
-  assert.equal(guards.length, 2)
-  const commandGuard = guards[1]
+  assert.equal(guards.length, 3)
+  const commandGuard = guards[2]
   const nextResult = { kind: 'allow', via: 'next' }
   const next = async () => nextResult
   const auditRows = () => env.db.listEvents({ kinds: [GUARD_EVENT_KIND], limit: 100 })

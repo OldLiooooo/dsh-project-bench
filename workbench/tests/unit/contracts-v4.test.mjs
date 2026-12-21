@@ -100,8 +100,8 @@ test('审批签名：结构化记录谁签的字，并如实报告「提交人�
 // ---------------------------------------------------------------------------
 
 function fakeCtx() {
+  // 0.3.0-rc.1：鉴权由 WebServer 完成，handler 只拿准入 Peer，不再需要 connection 服务。
   return {
-    connection: { requestRejection: () => undefined },
     logger: { warn: () => {}, info: () => {} },
   }
 }
@@ -117,7 +117,10 @@ function fakeRegistry(db, root) {
   }
 }
 
-function call(handler, { method = 'GET', url, body }) {
+function call(handler, { method = 'GET', url, body, peer }) {
+  // 0.3.0-rc.1：WebServer 只把已准入的调用交给 handler，Peer 作为第三个参数传入。
+  // 默认视为已准入；传 peer: null 表示这次请求没通过准入。
+  const admitted = peer === undefined ? { principal: { kind: 'owner' } } : peer
   return new Promise((resolve, reject) => {
     const listeners = {}
     const req = {
@@ -148,7 +151,7 @@ function call(handler, { method = 'GET', url, body }) {
       destroy: () => {},
       on: () => {},
     }
-    handler(req, res).then(() => {
+    handler(req, res, admitted).then(() => {
       if (!res.writableEnded) {
         res.writableEnded = true
         const text = chunks.join('')
@@ -225,11 +228,12 @@ test('HTTP 未知路由/非法方法/超大请求体：错误码稳定且可机�
   }
 })
 
-test('HTTP 鉴权失败关闭：没有 connection 服务时拒绝访问（不是放行）', async () => {
+test('HTTP 鉴权失败关闭：拿不到准入 Peer 时拒绝访问（不是放行）', async () => {
   const { db, root, cleanup } = newDb()
   try {
     const api = createApi({ logger: { warn: () => {} } }, fakeRegistry(db, root), { emit: () => {}, subscribe: () => () => {} })
-    const res = await call(api.handler, { method: 'GET', url: API_PREFIX + '/projects' })
+    // 0.3.0-rc.1：WebServer 只在准入通过后才把 Peer 传进来；没有 Peer 就等同于未准入。
+    const res = await call(api.handler, { method: 'GET', url: API_PREFIX + '/projects', peer: null })
     assert.equal(res.statusCode, 401)
     assert.equal(res.json().error.code, 'UNAUTHORIZED')
   } finally {

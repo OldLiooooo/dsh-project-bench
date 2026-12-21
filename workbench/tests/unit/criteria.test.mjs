@@ -45,7 +45,7 @@ function toolOf(fx, name) {
 test('v9 迁移：evidence.source / head_sha 与 criteria_runs 到位，且幂等', function () {
   const fx = env([])
   try {
-    assert.equal(SCHEMA_VERSION, 9)
+    assert.equal(SCHEMA_VERSION, 19)
     const cols = fx.db.db.prepare('PRAGMA table_info(evidence)').all().map(function (row) { return String(row.name) })
     assert.ok(cols.includes('source'), 'evidence.source 必须存在')
     assert.ok(cols.includes('head_sha'), 'evidence.head_sha 必须存在')
