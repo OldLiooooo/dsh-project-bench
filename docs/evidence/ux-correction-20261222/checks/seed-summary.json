@@ -1,0 +1,75 @@
+{
+  "gamma": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-correction-20261222\\projects\\gamma-states",
+  "effectiveVerification": [
+    {
+      "title": "完成品牌色更新",
+      "effective": "stale",
+      "reasons": [
+        "evidence-untrusted:ev-ux-done",
+        "no-valid-evidence"
+      ],
+      "state": {
+        "implementation": "complete",
+        "verification": "passed",
+        "integration": "not_started",
+        "release": "not_released"
+      }
+    },
+    {
+      "title": "完成首页改版",
+      "effective": "pending",
+      "reasons": [],
+      "state": {
+        "implementation": "complete",
+        "verification": "pending",
+        "integration": "not_started",
+        "release": "not_released"
+      }
+    },
+    {
+      "title": "完善登录体验",
+      "effective": "pending",
+      "reasons": [],
+      "state": {
+        "implementation": "active",
+        "verification": "pending",
+        "integration": "not_started",
+        "release": "not_released"
+      }
+    }
+  ],
+  "runningRuns": [
+    {
+      "id": "run-ux-running",
+      "title": "实现登录页"
+    }
+  ],
+  "decisions": [
+    "上线前是否保留人工确认步骤？"
+  ],
+  "sessions": [
+    {
+      "name": "码农-首页改版-实现",
+      "code": "HOST_RESTART"
+    }
+  ],
+  "appointments": [
+    {
+      "botId": "pm:proj-42b13974-a097-4ce8-a4b8-d395a7fd2ae3"
+    }
+  ],
+  "bots": [
+    {
+      "id": "dev-c",
+      "displayName": "开发小北",
+      "appointments": []
+    },
+    {
+      "id": "pm:proj-42b13974-a097-4ce8-a4b8-d395a7fd2ae3",
+      "displayName": "状态样本 PM",
+      "appointments": [
+        "PM"
+      ]
+    }
+  ]
+}

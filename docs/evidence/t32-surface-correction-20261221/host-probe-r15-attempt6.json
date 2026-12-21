@@ -1,0 +1,99 @@
+{
+  "probe": "t32-unified-dispatch-probe",
+  "schema": 1,
+  "evidenceClass": "formal-unified-isolated-fixture",
+  "formalDispatch": true,
+  "productionGate": "restricted-runtime-preflight-required",
+  "runId": "t32-2026-12-21T15-31-26-181Z-32e82d",
+  "startedAt": "2026-12-21T15:31:26.227Z",
+  "durationMs": 9701,
+  "pid": 38080,
+  "exit": 1,
+  "signal": null,
+  "timedOut": false,
+  "elapsedMs": 9701,
+  "ports": [
+    56877,
+    64061
+  ],
+  "listenersAfterExit": 0,
+  "childClosed": true,
+  "leakedPorts": false,
+  "isolation": "fresh run root; explicit minimal environment; loopback fake provider; no real model/credentials; process-local network guard is not an OS firewall",
+  "sourceUnchanged": true,
+  "result": {
+    "driverPid": 38080,
+    "stage": "formal-dispatch",
+    "at": "2026-12-21T15:31:26.315Z",
+    "checks": {},
+    "requests": [],
+    "attempts": [],
+    "events": [],
+    "ports": [
+      64061,
+      56877
+    ],
+    "network": {
+      "guard": "process-local TCP loopback only, not an OS firewall",
+      "blocked": 0,
+      "accepted": 0
+    },
+    "ok": false,
+    "evidenceClass": "formal-unified-fixture",
+    "versions": {
+      "dsh": "0.3.0-rc.4",
+      "dsh-agent-loop": "0.3.0-rc.4",
+      "dsh-tools": "0.3.0-rc.4",
+      "dsh-working-directory": "0.3.0-rc.4",
+      "electron": "44.11.5",
+      "node": "24.22.3"
+    },
+    "presetSha256": "3619c7d7f832f68c888de33196c89e8668514cbd6a7bab885486450be66c8bfa",
+    "actualHome": "run/home",
+    "plugin": {
+      "name": "project-workbench",
+      "state": 2
+    },
+    "surface": {
+      "registered": true,
+      "guardInstalled": true,
+      "attachedCount": 0,
+      "allowedNames": [
+        "read",
+        "read_image",
+        "write",
+        "edit",
+        "glob",
+        "grep",
+        "todo_write",
+        "criteria_list",
+        "doc_get",
+        "doc_list",
+        "doc_write",
+        "evidence_add",
+        "project_brief",
+        "project_recall",
+        "project_status",
+        "session_finish_task",
+        "session_list",
+        "session_task_report",
+        "slice_list",
+        "task_list"
+      ],
+      "reason": null
+    },
+    "error": {
+      "name": "DomainError",
+      "code": "WORKSPACE_UNCONFIRMED",
+      "message": "工作树未确认：Command failed: git -c core.quotepath=false worktree add -b dsh/proj-e788b320-629d-40d8-bbc9-186f28621e5d/wi-mxxfnbc2-703bc81b-639459 C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\t32-restricted-host\\t3",
+      "site": "t32-unified-dispatch-probe.mjs:266:25"
+    },
+    "dispatchError": {
+      "code": "WORKSPACE_UNCONFIRMED",
+      "details": {
+        "reason": "ADMISSION_FAILED"
+      }
+    }
+  },
+  "ok": false
+}

@@ -1,0 +1,31 @@
+{
+  "oldPmBotId": "pm:proj-32119800-9c64-4475-aee8-9d58201a02de",
+  "oldDsh": "session-120f7cb0-5a00-43b7-a0d9-7c7a590da43b",
+  "beforeRow": "南十字副手\n仅本项目可见 · 尚未开始对话\n开始对话\n设置",
+  "helperOpenedOwnChat": true,
+  "beforeMembers": "长期记忆\n定时任务\n项目成员与 PM 任职\n在任 PM：南十字 PM\n更换 PM 只变更项目任职与授权；原 Bot 保留自己的历史与私人记忆，新 PM 只接获授权的项目资料。新 PM 需要先有自己的主对话，才能被任命。\n南十字 PM\n当前 PM\n在任\n南十字副手\n项目成员\n任命为 PM",
+  "afterContext": "当前项目：验收 B · 南十字 · 当前 PM：南十字副手",
+  "afterMembers": "长期记忆\n定时任务\n项目成员与 PM 任职\n在任 PM：南十字副手\n更换 PM 只变更项目任职与授权；原 Bot 保留自己的历史与私人记忆，新 PM 只接获授权的项目资料。新 PM 需要先有自己的主对话，才能被任命。\n南十字 PM\n项目成员\n任命为 PM\n南十字副手\n当前 PM\n在任",
+  "afterHero": "当前项目：验收 B · 南十字 · 当前 PM：南十字副手\n\n继续和项目 PM 对话\n\n直接说说你想完成什么。PM 会理解需求、组织团队，并在需要你决定时来问你。\n\n继续和项目 PM 对话\n查看 PM 设置\n查看当前对话信息",
+  "headerEntry": {
+    "text": "继续和项目 PM 对话",
+    "state": "bound",
+    "disabled": false
+  },
+  "openedNewPm": true,
+  "newPmMain": "探索未至之境\n预览版\nbeta-southerncross\n项目任务会话\n描述你想要构建的内容, / 调用指令, @ 文件或对话\n工作区内修改\nLocal Fixture",
+  "activePmBotId": "beta-helper",
+  "helperDsh": "session-497903ad-eb2b-4d03-b356-9e995ec1a175",
+  "oldPmStillListedAsCurrent": false,
+  "oldPmHistoryRow": [
+    {
+      "dshSessionId": "session-120f7cb0-5a00-43b7-a0d9-7c7a590da43b",
+      "status": "ended"
+    }
+  ],
+  "snapshotPm": {
+    "botId": "beta-helper",
+    "dshSessionId": "session-497903ad-eb2b-4d03-b356-9e995ec1a175",
+    "kind": "bot"
+  }
+}

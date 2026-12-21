@@ -1,0 +1,374 @@
+[
+  {
+    "w": 1440,
+    "root": {
+      "left": 280,
+      "right": 1440,
+      "top": 0,
+      "bottom": 1000,
+      "width": 1160
+    },
+    "detail": {
+      "left": 280,
+      "right": 1440,
+      "top": 178,
+      "bottom": 1000,
+      "width": 1160
+    },
+    "detailClientWidth": 1160,
+    "detailScrollWidth": 1160,
+    "rootClientWidth": 1160,
+    "rootScrollWidth": 1160,
+    "docClientWidth": 1440,
+    "docScrollWidth": 1440,
+    "failedRecords": 2,
+    "controls": [
+      {
+        "text": "失败记录 · 实现协议重试演示 · 任务会话没有启动成功",
+        "rect": {
+          "left": 320,
+          "right": 1400,
+          "top": 564,
+          "bottom": 604,
+          "width": 1080
+        },
+        "visible": true
+      },
+      {
+        "text": "查看技术详情",
+        "rect": {
+          "left": 320,
+          "right": 405,
+          "top": 697,
+          "bottom": 715,
+          "width": 85
+        },
+        "visible": true
+      },
+      {
+        "text": "失败记录 · 实现协议重试演示 · 任务会话没有启动成功",
+        "rect": {
+          "left": 320,
+          "right": 1400,
+          "top": 727,
+          "bottom": 767,
+          "width": 1080
+        },
+        "visible": true
+      },
+      {
+        "text": "",
+        "rect": {
+          "left": 320,
+          "right": 405,
+          "top": 839,
+          "bottom": 857,
+          "width": 85
+        },
+        "visible": true
+      },
+      {
+        "text": "手动派单（高级）",
+        "rect": {
+          "left": 320,
+          "right": 1400,
+          "top": 779,
+          "bottom": 819,
+          "width": 1080
+        },
+        "visible": true
+      },
+      {
+        "text": "",
+        "rect": {
+          "left": 320,
+          "right": 1400,
+          "top": 887,
+          "bottom": 927,
+          "width": 1080
+        },
+        "visible": true
+      }
+    ],
+    "clipped": 0
+  },
+  {
+    "w": 1024,
+    "root": {
+      "left": 280,
+      "right": 1024,
+      "top": 0,
+      "bottom": 768,
+      "width": 744
+    },
+    "detail": {
+      "left": 280,
+      "right": 1024,
+      "top": 216,
+      "bottom": 768,
+      "width": 744
+    },
+    "detailClientWidth": 744,
+    "detailScrollWidth": 744,
+    "rootClientWidth": 744,
+    "rootScrollWidth": 744,
+    "docClientWidth": 1024,
+    "docScrollWidth": 1024,
+    "failedRecords": 2,
+    "controls": [
+      {
+        "text": "失败记录 · 实现协议重试演示 · 任务会话没有启动成功",
+        "rect": {
+          "left": 298,
+          "right": 1006,
+          "top": 602,
+          "bottom": 642,
+          "width": 708
+        },
+        "visible": true
+      },
+      {
+        "text": "查看技术详情",
+        "rect": {
+          "left": 298,
+          "right": 383,
+          "top": 753,
+          "bottom": 771,
+          "width": 85
+        },
+        "visible": true
+      },
+      {
+        "text": "失败记录 · 实现协议重试演示 · 任务会话没有启动成功",
+        "rect": {
+          "left": 298,
+          "right": 1006,
+          "top": 783,
+          "bottom": 823,
+          "width": 708
+        },
+        "visible": true
+      },
+      {
+        "text": "",
+        "rect": {
+          "left": 298,
+          "right": 383,
+          "top": 913,
+          "bottom": 931,
+          "width": 85
+        },
+        "visible": true
+      },
+      {
+        "text": "手动派单（高级）",
+        "rect": {
+          "left": 298,
+          "right": 1006,
+          "top": 835,
+          "bottom": 875,
+          "width": 708
+        },
+        "visible": true
+      },
+      {
+        "text": "",
+        "rect": {
+          "left": 298,
+          "right": 1006,
+          "top": 943,
+          "bottom": 983,
+          "width": 708
+        },
+        "visible": true
+      }
+    ],
+    "clipped": 0
+  },
+  {
+    "w": 760,
+    "root": {
+      "left": 0,
+      "right": 760,
+      "top": 48,
+      "bottom": 900,
+      "width": 760
+    },
+    "detail": {
+      "left": 0,
+      "right": 760,
+      "top": 264,
+      "bottom": 900,
+      "width": 760
+    },
+    "detailClientWidth": 760,
+    "detailScrollWidth": 760,
+    "rootClientWidth": 760,
+    "rootScrollWidth": 760,
+    "docClientWidth": 760,
+    "docScrollWidth": 760,
+    "failedRecords": 2,
+    "controls": [
+      {
+        "text": "失败记录 · 实现协议重试演示 · 任务会话没有启动成功",
+        "rect": {
+          "left": 18,
+          "right": 742,
+          "top": 650,
+          "bottom": 690,
+          "width": 724
+        },
+        "visible": true
+      },
+      {
+        "text": "查看技术详情",
+        "rect": {
+          "left": 18,
+          "right": 103,
+          "top": 801,
+          "bottom": 819,
+          "width": 85
+        },
+        "visible": true
+      },
+      {
+        "text": "失败记录 · 实现协议重试演示 · 任务会话没有启动成功",
+        "rect": {
+          "left": 18,
+          "right": 742,
+          "top": 831,
+          "bottom": 871,
+          "width": 724
+        },
+        "visible": true
+      },
+      {
+        "text": "",
+        "rect": {
+          "left": 18,
+          "right": 103,
+          "top": 961,
+          "bottom": 979,
+          "width": 85
+        },
+        "visible": true
+      },
+      {
+        "text": "手动派单（高级）",
+        "rect": {
+          "left": 18,
+          "right": 742,
+          "top": 883,
+          "bottom": 923,
+          "width": 724
+        },
+        "visible": true
+      },
+      {
+        "text": "",
+        "rect": {
+          "left": 18,
+          "right": 742,
+          "top": 991,
+          "bottom": 1031,
+          "width": 724
+        },
+        "visible": true
+      }
+    ],
+    "clipped": 0
+  },
+  {
+    "w": 640,
+    "root": {
+      "left": 0,
+      "right": 640,
+      "top": 48,
+      "bottom": 900,
+      "width": 640
+    },
+    "detail": {
+      "left": 0,
+      "right": 640,
+      "top": 248,
+      "bottom": 900,
+      "width": 640
+    },
+    "detailClientWidth": 640,
+    "detailScrollWidth": 640,
+    "rootClientWidth": 640,
+    "rootScrollWidth": 640,
+    "docClientWidth": 640,
+    "docScrollWidth": 640,
+    "failedRecords": 2,
+    "controls": [
+      {
+        "text": "失败记录 · 实现协议重试演示 · 任务会话没有启动成功",
+        "rect": {
+          "left": 18,
+          "right": 622,
+          "top": 654,
+          "bottom": 694,
+          "width": 604
+        },
+        "visible": true
+      },
+      {
+        "text": "查看技术详情",
+        "rect": {
+          "left": 18,
+          "right": 103,
+          "top": 805,
+          "bottom": 823,
+          "width": 85
+        },
+        "visible": true
+      },
+      {
+        "text": "失败记录 · 实现协议重试演示 · 任务会话没有启动成功",
+        "rect": {
+          "left": 18,
+          "right": 622,
+          "top": 835,
+          "bottom": 875,
+          "width": 604
+        },
+        "visible": true
+      },
+      {
+        "text": "",
+        "rect": {
+          "left": 18,
+          "right": 103,
+          "top": 965,
+          "bottom": 983,
+          "width": 85
+        },
+        "visible": true
+      },
+      {
+        "text": "手动派单（高级）",
+        "rect": {
+          "left": 18,
+          "right": 622,
+          "top": 887,
+          "bottom": 927,
+          "width": 604
+        },
+        "visible": true
+      },
+      {
+        "text": "",
+        "rect": {
+          "left": 18,
+          "right": 622,
+          "top": 1015,
+          "bottom": 1055,
+          "width": 604
+        },
+        "visible": true
+      }
+    ],
+    "clipped": 0
+  }
+]

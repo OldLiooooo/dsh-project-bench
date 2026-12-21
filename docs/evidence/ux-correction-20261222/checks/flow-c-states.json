@@ -1,0 +1,57 @@
+{
+  "context": "当前项目：验收 C · 状态样本 · 当前 PM：状态样本 PM",
+  "columns": [
+    {
+      "id": "attention",
+      "title": "需要我处理",
+      "count": "3",
+      "text": "需要我处理\n3\n登录页是否保留人工确认\n影响上线流程与风险控制\n去处理 ›\n执行中断：码农-首页改版-实现 · DSH 重启后，任务会话中断了\n先查看任务当前结果与证据，确认没有在跑的任务后，再到「交付 → 工作项与派单」重试。\n查看恢复方法 ›\n完成品牌色更新：验收证据已失效，需要重新处理\n打开交付单元查看原因，让 PM 确认修复或重试。\n查看并处理 ›"
+    },
+    {
+      "id": "running",
+      "title": "执行中",
+      "count": "1",
+      "text": "执行中\n1\n实现登录页\n开发小北 正在处理\n查看进度 ›"
+    },
+    {
+      "id": "review",
+      "title": "待验收",
+      "count": "1",
+      "text": "待验收\n1\n完成首页改版\n实现已交付，等待独立验收；验收通过前不计入进度。\n查看验收 ›"
+    },
+    {
+      "id": "done",
+      "title": "已完成",
+      "count": "0",
+      "text": "已完成\n0\n\n暂无"
+    }
+  ],
+  "truth": {
+    "runningRuns": [
+      "run-ux-running"
+    ],
+    "pendingDecisions": [
+      "上线前是否保留人工确认步骤？"
+    ],
+    "units": [
+      {
+        "title": "完成品牌色更新",
+        "effective": "stale",
+        "implementation": "complete"
+      },
+      {
+        "title": "完成首页改版",
+        "effective": "pending",
+        "implementation": "complete"
+      },
+      {
+        "title": "完善登录体验",
+        "effective": "pending",
+        "implementation": "active"
+      }
+    ],
+    "failedSessions": [
+      "码农-首页改版-实现"
+    ]
+  }
+}

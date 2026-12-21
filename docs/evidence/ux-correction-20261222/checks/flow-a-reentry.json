@@ -1,0 +1,37 @@
+{
+  "before": {
+    "sessions": [
+      "session-6e92ea99-43cd-404a-bb9f-3db295a1b2be"
+    ],
+    "pmBindings": [
+      {
+        "id": "session-0846fe66-913a-4c06-a5d0-9ac8895854dd",
+        "botId": "pm:proj-2a3ca5c2-86ca-43b8-9ee7-3e08e42db2d2",
+        "dshSessionId": "session-6e92ea99-43cd-404a-bb9f-3db295a1b2be",
+        "name": "项目办公室",
+        "bindingId": "bmb-45753e0f-dc07-42b8-96d7-662c441d9646",
+        "generation": 1
+      }
+    ],
+    "header": "当前项目：验收 A · 北极星 · 当前 PM：北极星 PM",
+    "hero": "当前项目：验收 A · 北极星 · 当前 PM：北极星 PM\n\n继续和项目 PM 对话\n\n直接说说你想完成什么。PM 会理解需求、组织团队，并在需要你决定时来问你。\n\n继续和项目 PM 对话\n查看 PM 设置\n查看当前对话信息"
+  },
+  "after": {
+    "sessions": [
+      "session-6e92ea99-43cd-404a-bb9f-3db295a1b2be"
+    ],
+    "pmBindings": [
+      {
+        "id": "session-0846fe66-913a-4c06-a5d0-9ac8895854dd",
+        "botId": "pm:proj-2a3ca5c2-86ca-43b8-9ee7-3e08e42db2d2",
+        "dshSessionId": "session-6e92ea99-43cd-404a-bb9f-3db295a1b2be",
+        "name": "项目办公室",
+        "bindingId": "bmb-45753e0f-dc07-42b8-96d7-662c441d9646",
+        "generation": 1
+      }
+    ]
+  },
+  "historyShowsA01": true,
+  "repliedA02": true,
+  "bodyHasA01": true
+}

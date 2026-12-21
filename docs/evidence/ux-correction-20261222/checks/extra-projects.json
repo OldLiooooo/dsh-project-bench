@@ -1,0 +1,14 @@
+{
+  "uninitialized": {
+    "root": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-correction-20261222\\projects\\delta-uninitialized",
+    "workspaceId": "7ca5d4cf-2ab8-46e4-8df3-6c4d35e25514",
+    "initialized": false
+  },
+  "noPm": {
+    "root": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-correction-20261222\\projects\\epsilon-nopm",
+    "workspaceId": "0389dd94-213a-43c0-8801-8161eef87aae",
+    "initialized": true,
+    "projectId": "proj-10cdca60-4605-43d1-a434-8a52e0504586",
+    "activePmAppointments": 0
+  }
+}

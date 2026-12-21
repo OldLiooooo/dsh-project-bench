@@ -1,0 +1,310 @@
+{
+  "capturedAt": "2026-12-21T14:24:36.377Z",
+  "head": "55024cb7bcad94546d90620812b040aa79a40ce7",
+  "changedCandidates": [
+    {
+      "file": "workbench/tests/probes/adr-delivery-restricted-probe.mjs",
+      "before": "8e7cd17207a3a1704d2573c09da77631cf724e225237eda81f81b82255072d1a",
+      "after": "649534a2da718e7e465e579692ccda8b3a4a79c74c9bac9b2efd171fca5f4125",
+      "sha256": "649534a2da718e7e465e579692ccda8b3a4a79c74c9bac9b2efd171fca5f4125",
+      "bytes": 11716
+    },
+    {
+      "file": "workbench/cordis.patch.yml",
+      "before": "da76a4a7476360e24749dcbdaba3238288274851542f1a6de4ff2be5f5b0772c",
+      "after": "658456bce2a3531f87516bce4a742d0bc25aa7734cd517df11d136ba34e83907",
+      "sha256": "658456bce2a3531f87516bce4a742d0bc25aa7734cd517df11d136ba34e83907",
+      "bytes": 22453
+    },
+    {
+      "file": "workbench/host/orchestration.js",
+      "before": "004e4234ce113df9d8d211a2e61965fa807231d1a4ca85ff00a61f04d4f7ea25",
+      "after": "57a35cd1cff24e5b6d171719f3366389fa7795a905bfed0904799a88e30c4f06",
+      "sha256": "cb9b806e66cb1cd6040d0f76e664b3645ec545a61d09ba5a7e746915c12bed86",
+      "bytes": 61956
+    },
+    {
+      "file": "workbench/host/tools/restricted-surface.js",
+      "before": "cb9ee067325fbe23b8cae23d4aff8f891e79aea692070f2d9d6cf9d15aef4312",
+      "after": "0cf7a19820f30cf86077dbea48538b088ce7a5b1ca42534d4618ccfb44f66c02",
+      "sha256": "0cf7a19820f30cf86077dbea48538b088ce7a5b1ca42534d4618ccfb44f66c02",
+      "bytes": 18429
+    },
+    {
+      "file": "workbench/tests/unit/adr13-restricted-guard.test.mjs",
+      "before": "755a64207ebc385e53d14b17feb9e507538c32983683de5504096fdf15cf0a7c",
+      "after": "985507f6e5802a37a0ec5d19b6d8736541958758b02a0e313359794681293272",
+      "sha256": "985507f6e5802a37a0ec5d19b6d8736541958758b02a0e313359794681293272",
+      "bytes": 12965
+    },
+    {
+      "file": "workbench/tests/unit/adr13-restricted-preset.test.mjs",
+      "before": "ff86839e816d21937fd8810c860090ff5be2495baac5c98a8bd7d2e4a04abaf1",
+      "after": "f15f5e87ef6118685da726467c881ebacbf48e675f674de505b58e659a83aae8",
+      "sha256": "f15f5e87ef6118685da726467c881ebacbf48e675f674de505b58e659a83aae8",
+      "bytes": 22391
+    }
+  ],
+  "newFiles": [
+    {
+      "file": "workbench/tests/probes/t32-restricted-host-probe.mjs",
+      "sha256": "de8cacc79d8604797cc2d31a535fe010c117197a4e333b9ca624afa682c10d37",
+      "bytes": 35245
+    },
+    {
+      "file": "docs/adr/adr-0020-t32-preset-native-tool-allowlist.zh.md",
+      "sha256": "d33ae6fe73a585ca8114eeb6700d1db45cde5c46bfee6f4d28d0bbf177098366",
+      "bytes": 10307
+    },
+    {
+      "file": "docs/evidence/t32-surface-correction-20261221/README.md",
+      "sha256": "30b70d9b170c063f9d8dfc691d8b821db92e668e6417f227aeffb89225c07dee",
+      "bytes": 12446
+    }
+  ],
+  "statusCounts": {
+    "total": 354,
+    "modified": 52,
+    "deleted": 34,
+    "untracked": 268
+  },
+  "additionalChangedFiles": [
+    {
+      "file": "workbench/host/tools/pm-tools.js",
+      "sha256": "4ac01aae4a02bd4d51fc8c8fea8096390aff6399a3f3c823e3f6921de8ed265b",
+      "bytes": 94958
+    },
+    {
+      "file": "workbench/host/control-plane.js",
+      "sha256": "b87478950d93d2c979d69d88eb54e668279a0a30d66fe32b46433cd3c0fd70f3",
+      "bytes": 67760
+    },
+    {
+      "file": "workbench/tests/unit/adr17-dispatch-integration.test.mjs",
+      "sha256": "86fc4b069d13783fb7e7972844a1519b424526eef1c1bd8e02248f694c9a5fb4",
+      "bytes": 19592
+    },
+    {
+      "file": "docs/adr/README.md",
+      "sha256": "c8f5f4b22e66cb3401e41be8bb83ed233cab348969d0ac4401f40fc133f3f497",
+      "bytes": 6299
+    },
+    {
+      "file": "docs/README.md",
+      "sha256": "d9246823f5a06c977080c55d6ca948e1ff065620184f1554270e5be83c8a5422",
+      "bytes": 5898
+    },
+    {
+      "file": "docs/implementation/bot-delivery-progress.zh.md",
+      "sha256": "c2ba186072c850553f903757e635212cb6facf4a349a1fd3d07d5a29d52df0f5",
+      "bytes": 64937
+    },
+    {
+      "file": "docs/implementation/bot-delivery-report.zh.md",
+      "sha256": "58841b70a4e3eddf3889217736649e43d9d1d97fac26c7a865dc61a000167e7b",
+      "bytes": 39825
+    },
+    {
+      "file": "docs/implementation/restricted-worker-preset-plan.zh.md",
+      "sha256": "0a4aa8be0a39a5f3999ecbcd638b5a6b33fa51b6993b6badb25ab979de5dfc1b",
+      "bytes": 5252
+    }
+  ],
+  "note": "All listed hashes captured after final docs/code edits; baseline was dirty and never reset/committed.",
+  "finalizedAt": "2026-12-21T18:47:41.750Z",
+  "round1AdditionalChangedFiles": [
+    {
+      "file": "workbench/application/workspace-admission.js",
+      "sha256": "bd8180382a70ad32960f8fb96228fdf7af7848f299710520a9e40fa1928e9bee",
+      "bytes": 43700
+    },
+    {
+      "file": "workbench/host/store.js",
+      "sha256": "cb951090928e2f9518a793a41a0fe68302fbedaeb285c00abebf6d899e4364c2",
+      "bytes": 78096
+    },
+    {
+      "file": "workbench/host/tools/task-tools.js",
+      "sha256": "73ad392955130f4b9c0951c5d26bf2f4d698f9c293ad1a387ece6e737f8c0ec6",
+      "bytes": 40357
+    },
+    {
+      "file": "workbench/application/capacity-service.js",
+      "sha256": "bd038c80309626b95d1a1536d41c85dcc3661969a5697a128b91bff0487cd35a",
+      "bytes": 77053
+    },
+    {
+      "file": "workbench/tests/unit/adr13-restricted-workspace-settlement.test.mjs",
+      "sha256": "fe9019ce728276fce98a761a7488766cd5edb34fb85b08f354ef0743dd918546",
+      "bytes": 7765
+    },
+    {
+      "file": "workbench/tests/unit/adr17-capacity.test.mjs",
+      "sha256": "f4be547ffe4b8dba94b1f6651deaad9c1c0ecd6ed07c798105c93acb73869faa",
+      "bytes": 53756
+    }
+  ],
+  "updatedAt": "2026-12-21T14:40:36.296Z",
+  "finalRoundFiles": [
+    {
+      "file": "workbench/host/restricted-readiness.js",
+      "sha256": "9b6f34e6cd2e46fc3f330b96e8a60c4f375b0e9f07c29e4ee9b2f27b5cdbe772",
+      "bytes": 1442
+    },
+    {
+      "file": "workbench/host/tools/restricted-surface.js",
+      "sha256": "04947ece524f64209ee15c4f3bf1c6e5f9b680b0245a6187a5d7557320a01505",
+      "bytes": 24633
+    },
+    {
+      "file": "workbench/host/orchestration.js",
+      "sha256": "0d3084e4a346372d7ab61910b39d6221ea79075c666809e51ce75df827b70477",
+      "bytes": 62604
+    },
+    {
+      "file": "workbench/host/unified-dispatch.js",
+      "sha256": "bdc649b22c97991af1bbdbaeeccd5cde900fcb2dce1aadd5b66d35bfe29da83b",
+      "bytes": 83488
+    },
+    {
+      "file": "workbench/tests/unit/adr17-dispatch-integration.test.mjs",
+      "sha256": "7d48c0eb592fe228d4343762aca7a3c9197fae21f73730eda6fced8d02523825",
+      "bytes": 24683
+    },
+    {
+      "file": "workbench/tests/unit/adr13-restricted-preset.test.mjs",
+      "sha256": "2f04f93ca61611d6eb9b136814f900ff52d9ebeed3c105d9dfcf073d87edacee",
+      "bytes": 27968
+    },
+    {
+      "file": "workbench/tests/probes/t32-unified-dispatch-probe.mjs",
+      "sha256": "4fc08a9c036df464073c7bc5c031ca5c3032f1256ef345184c277a2ac8cf6b65",
+      "bytes": 35110
+    },
+    {
+      "file": "README.md",
+      "sha256": "bfce6091e21cbc89a3e7f446406e009c7d81ea7f12b2e0068f8a05f064f470db",
+      "bytes": 13571
+    },
+    {
+      "file": "README.en.md",
+      "sha256": "4af377d5b6d28cc3047e7c7f37bf982145a36fca040bf5036675bd1411069bae",
+      "bytes": 13966
+    },
+    {
+      "file": "docs/README.md",
+      "sha256": "176e91a91f2aebdcfd35678329a7c9c77d7cccb9a0b9ce3320287406a659b840",
+      "bytes": 6439
+    },
+    {
+      "file": "docs/adr/README.md",
+      "sha256": "834b8c0c99732ac06bedee7fec4e6e3e13d58f71d405984ded7696f533372da7",
+      "bytes": 6926
+    },
+    {
+      "file": "docs/adr/adr-0020-t32-preset-native-tool-allowlist.zh.md",
+      "sha256": "0d94ac4c5d9c0e16bb39ac655d45c469cb19c95ec6ab549eedff8aaf40d86500",
+      "bytes": 23202
+    },
+    {
+      "file": "docs/implementation/bot-delivery-progress.zh.md",
+      "sha256": "3e646be6998cd6663ebce6dd6e63389545f87381de2d87d8161facfd4956ee6b",
+      "bytes": 95677
+    },
+    {
+      "file": "docs/implementation/bot-delivery-report.zh.md",
+      "sha256": "5a28af16c7360588c3131a9be117f8a0b8f69c40131cc894333a74d38a26a64b",
+      "bytes": 50083
+    },
+    {
+      "file": "docs/implementation/restricted-worker-preset-plan.zh.md",
+      "sha256": "20c15fb190e4b217cec19e0038c3ca036cfea8e04cb3bed5f2ce604b8df9d183",
+      "bytes": 5556
+    },
+    {
+      "file": "docs/evidence/t32-surface-correction-20261221/README.md",
+      "sha256": "7ede88b8a1b7bcab873833e491fc3ccc7696c9b78beb71462e73b369abd4ef7e",
+      "bytes": 40250
+    },
+    {
+      "file": "workbench/host/tools/pm-tools.js",
+      "sha256": "4473e973a85510f19e87208e67989a3dc22e369529830c9f3204ec0f8c43052c",
+      "bytes": 96353
+    },
+    {
+      "file": "workbench/tests/probes/t32-r16-cancel-probe.mjs",
+      "sha256": "719c6484dc2856665036c793ecc0682c26de450f447ad67441acab87e962463a",
+      "bytes": 37638
+    },
+    {
+      "file": "workbench/tests/probes/t32-normal-control-probe.mjs",
+      "sha256": "644d50ca6979c777d098f8cf0a3ab2dc2e140b29dbe885b4481ea10f3a2d58ae",
+      "bytes": 35855
+    },
+    {
+      "file": "workbench/tests/probes/t32-r13-resume-probe.mjs",
+      "sha256": "41a2b19c882b36010d2d252bcc37d9ce70cd23a8a381dd0ce9bf9e3a3429eeef",
+      "bytes": 41054
+    },
+    {
+      "file": "workbench/tests/probes/t32-r14-fault-probe.mjs",
+      "sha256": "1afce2192116cfca83267149af7a6ce52f95b5a9d3743f3af2985c87d58eb097",
+      "bytes": 32921
+    },
+    {
+      "file": "docs/evidence/t32-surface-correction-20261221/qa-independent-review-20261222.md",
+      "sha256": "17359331b31daeae0668f81b6e6582e8430aa3593c6858d218ac8d0945953511",
+      "bytes": 5201
+    },
+    {
+      "file": "workbench/index.js",
+      "sha256": "e0b615af7a7a6eab51b1f0198a5b39089e23a3cb4493e7ec821e2c52e15c27a1",
+      "bytes": 9670
+    },
+    {
+      "file": "workbench/tests/probes/t32-unload-probe.mjs",
+      "sha256": "a27bb8a26af03f29b991f6d8d45ebc0240836a8350887d213e65dc233f8b046c",
+      "bytes": 38105
+    },
+    {
+      "file": "workbench/application/workspace-admission.js",
+      "sha256": "6ff5ce5b891cccec9e9aa436c78507df0f4d2ae9af8d28f69141bc777168ee62",
+      "bytes": 44436
+    },
+    {
+      "file": "workbench/host/store.js",
+      "sha256": "6f999be40e591f8ea34fd619ebc4ce98c4578605204bc04fa0bd159c1096495e",
+      "bytes": 78153
+    },
+    {
+      "file": "workbench/host/tools/task-tools.js",
+      "sha256": "fef397739bc4f3278e93f784a698282a23140b8317f51315832f9c9616039764",
+      "bytes": 40685
+    },
+    {
+      "file": "workbench/tests/unit/adr13-restricted-workspace-settlement.test.mjs",
+      "sha256": "4b8c5ad897f398b8390222b276005c5269f2dd85701e3d4688346ae4dd123b5a",
+      "bytes": 9785
+    },
+    {
+      "file": "workbench/tests/probes/t32-r16-restart-probe.mjs",
+      "sha256": "5d44d870b650f003b899ffeca39f86ee69755f152c251b70e41c47ebf90aeedc",
+      "bytes": 8489
+    },
+    {
+      "file": "workbench/tests/probes/t32-r16-crash-holder.mjs",
+      "sha256": "c04941ecbd0ee28d81ee5466d07b845bfbbb9a7736dfadd8bb48c349557e8a83",
+      "bytes": 38074
+    },
+    {
+      "file": "workbench/tests/probes/t32-r16-restart-recover.mjs",
+      "sha256": "813e873a5cab2412d3dfdb2346083e72364a3fa3f8b39262947fe16ca40e9aa7",
+      "bytes": 9102
+    },
+    {
+      "file": "docs/evidence/t32-surface-correction-20261221/qa-final-review-20261222.md",
+      "sha256": "371fa9739846b88dc3bdf238185725d53074696ab9ca468f9306b3172c60f132",
+      "bytes": 2752
+    }
+  ]
+}

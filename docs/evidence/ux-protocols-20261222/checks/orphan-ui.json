@@ -1,0 +1,59 @@
+{
+  "orphan": {
+    "id": "wsb-e90a8611-ccff-40fa-9a48-35bfd47d4c3a",
+    "status": "held-orphan",
+    "mode": "read-write",
+    "path": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-protocols-20261222\\orphan-source-worktrees\\proj-bd04591b-8c7b-4e72-b418-90ac47c6a35f-dir-orphan-ui-e704fbaa",
+    "branch": "refs/heads/dsh/proj-bd04591b-8c7b-4e72-b418-90ac47c6a35f/dir-orphan-ui-e1253e",
+    "owner": "run-orphan-ui",
+    "epoch": 1,
+    "orphanReason": "HOST_RESTART_SESSION_NOT_LIVE_IN_THIS_PROCESS",
+    "orphanedAt": "2026-12-21T20:04:32.987Z",
+    "orphanSessionId": "session-ux-orphan-fixture",
+    "runId": "run-orphan-ui",
+    "unitId": "unit-orphan-ui",
+    "dirtyState": false,
+    "unresolved": true
+  },
+  "orphanCountBefore": 1,
+  "orphanCountAfter": 0,
+  "bindingStatus": "released",
+  "leasePresent": false,
+  "contentPreserved": true,
+  "confirmLog": [
+    "请再次确认：你已经核对并确保旧执行进程/会话已全部停止。\n工作树：C:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-protocols-20261222\\orphan-source-worktrees\\proj-bd04591b-8c7b-4e72-b418-90ac47c6a35f-dir-orphan-ui-e704fbaa\n原占用：run-orphan-ui / 第 1 代\n\n释放只会解除占用，不会删除或清理工作树中的任何文件。"
+  ],
+  "event": {
+    "workspaceId": "wsb-e90a8611-ccff-40fa-9a48-35bfd47d4c3a",
+    "projectId": "proj-bd04591b-8c7b-4e72-b418-90ac47c6a35f",
+    "runId": "run-orphan-ui",
+    "directionId": "dir-orphan-ui",
+    "unitId": "unit-orphan-ui",
+    "branchRef": "refs/heads/dsh/proj-bd04591b-8c7b-4e72-b418-90ac47c6a35f/dir-orphan-ui-e1253e",
+    "canonicalRoot": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-protocols-20261222\\orphan-source-worktrees\\proj-bd04591b-8c7b-4e72-b418-90ac47c6a35f-dir-orphan-ui-e704fbaa",
+    "status": "released",
+    "owner": "run-orphan-ui",
+    "epoch": 1,
+    "actor": "authenticated-owner",
+    "confirmedBy": "authenticated-owner",
+    "evidenceRef": "human-note:35c3a0fafe494472002fa56e",
+    "observedAt": "2026-12-21T20:04:49.412Z",
+    "note": "面板操作者确认：已核对旧执行进程/会话已全部停止",
+    "previousStatus": "held-orphan",
+    "orphanReason": "HOST_RESTART_SESSION_NOT_LIVE_IN_THIS_PROCESS",
+    "orphanedAt": "2026-12-21T20:04:32.987Z",
+    "stopProof": {
+      "kind": "human-confirmed",
+      "owner": "run-orphan-ui",
+      "epoch": 1,
+      "evidenceRef": "human-note:35c3a0fafe494472002fa56e",
+      "confirmedBy": "authenticated-owner",
+      "observedAt": "2026-12-21T20:04:49.412Z"
+    },
+    "worktreePreserved": true,
+    "autoStaged": false,
+    "autoCommitted": false,
+    "autoCleaned": false
+  },
+  "uiRecoveryVisibleBefore": true
+}

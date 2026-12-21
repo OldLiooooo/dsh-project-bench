@@ -1,0 +1,1742 @@
+{
+  "probe": "adr-delivery-decision-matrix",
+  "schema": "adr-delivery-decision-matrix.v1",
+  "startedAt": "2026-12-19T22:29:28.688Z",
+  "fixedClock": "2026-12-20T00:00:00.000Z",
+  "isolation": {
+    "base": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\decision-run-2026-12-19T22-29-28-607Z-f05621",
+    "home": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\decision-run-2026-12-19T22-29-28-607Z-f05621\\home",
+    "note": "合成临时项目；未访问个人 ~/.dsh；未改生产源码"
+  },
+  "sourceHashes": {
+    "workbench/host/store.js": "328d992559e15ac8",
+    "workbench/domain/decision.js": "c1866c452029a435",
+    "workbench/host/decision-policy.js": "6041319addc38283",
+    "workbench/host/project.js": "8e4ae43467e4e40b",
+    "workbench/host/tools/pm-tools.js": "0692c9d4efe0c576",
+    "workbench/host/control-plane.js": "09eb352e6a7d522c",
+    "workbench/host/control-http.js": "73d304c6529c0108",
+    "workbench/host/control-hooks.js": "aa2704678b7a8778",
+    "workbench/host/cards.js": "1edcea2a67c7ec87",
+    "workbench/host/http.js": "5fc36069884ebf51"
+  },
+  "scenarios": {
+    "A_main_tool_create_and_deadline": {
+      "policy": {
+        "policyVersion": "adr15-d1",
+        "answerTtlMs": 86400000,
+        "highImpactAnswerTtlMs": 86400000,
+        "approvalTtlMs": 86400000,
+        "maxAnswerWindowMs": 2592000000
+      },
+      "toolCreate": {
+        "missingDeadlineLowRisk": {
+          "returnedDeadline": "2026-12-21T00:00:00.000Z",
+          "revision": 1,
+          "policyVersion": "adr15-d1",
+          "highImpact": false,
+          "deadlineExpected": "2026-12-21T00:00:00.000Z"
+        },
+        "explicitDeadline": {
+          "returnedDeadline": "2026-12-20T04:00:00.000Z",
+          "input": "2026-12-20T12:00:00+08:00",
+          "expected": "2026-12-20T04:00:00.000Z"
+        },
+        "httpApprovedLow": {
+          "status": 200,
+          "ok": true,
+          "returnedDecision": {
+            "id": "decision-d2ac78ad-1684-4c70-b3de-cd51a4fccb2e",
+            "status": "approved",
+            "answer": "A",
+            "revision": 2,
+            "approvalValidUntil": "2026-12-21T00:00:00.000Z",
+            "approvalSource": "human",
+            "humanApproved": true
+          }
+        }
+      },
+      "rejects": {
+        "invalid": {
+          "ok": false,
+          "code": "INVALID",
+          "message": "deadline 必须是合法 ISO 8601 带时区时间（如 2026-12-21T18:00:00+08:00）：tomorrow",
+          "details": "{\"field\":\"deadline\",\"reason\":\"DEADLINE_INVALID\"}"
+        },
+        "unparseableDate": {
+          "ok": false,
+          "code": "INVALID",
+          "message": "deadline 必须是合法 ISO 8601 带时区时间（如 2026-12-21T18:00:00+08:00）：2026-02-30T00:00:00Z",
+          "details": "{\"field\":\"deadline\",\"reason\":\"DEADLINE_INVALID\"}"
+        },
+        "noTimezone": {
+          "ok": false,
+          "code": "INVALID",
+          "message": "deadline 必须是合法 ISO 8601 带时区时间（如 2026-12-21T18:00:00+08:00）：2026-12-21T10:00:00",
+          "details": "{\"field\":\"deadline\",\"reason\":\"DEADLINE_INVALID\"}"
+        },
+        "past": {
+          "ok": false,
+          "code": "INVALID",
+          "message": "deadline 必须晚于当前服务端时间；已过期的时间不能创建待决事项",
+          "details": "{\"field\":\"deadline\",\"reason\":\"DEADLINE_EXPIRED\",\"deadline\":\"2026-12-20T00:00:00.000Z\",\"now\":\"2026-12-20T00:00:00.000Z\"}"
+        },
+        "tooFar": {
+          "ok": false,
+          "code": "INVALID",
+          "message": "deadline 超出服务端策略允许的最长答复窗口",
+          "details": "{\"field\":\"deadline\",\"reason\":\"DEADLINE_TOO_FAR\",\"maxAnswerWindowMs\":2592000000,\"now\":\"2026-12-20T00:00:00.000Z\"}"
+        },
+        "highImpactDefault": {
+          "ok": false,
+          "code": "INVALID",
+          "message": "高影响决策（不可逆/发布/范围/验收）禁止配置超时默认选项，必须由人明确答复",
+          "details": "{\"reason\":\"HIGH_IMPACT_DEFAULT_FORBIDDEN\",\"kind\":\"decision\",\"irreversible\":true}"
+        },
+        "textHighImpactDefault": {
+          "ok": false,
+          "code": "INVALID",
+          "message": "高影响决策（不可逆/发布/范围/验收）禁止配置超时默认选项，必须由人明确答复",
+          "details": "{\"reason\":\"HIGH_IMPACT_DEFAULT_FORBIDDEN\",\"kind\":\"decision\",\"irreversible\":false}"
+        }
+      },
+      "zeroWriteOnRejectedCreates": {
+        "beforeCounts": {
+          "decisions": 2,
+          "approvals": 0,
+          "controlDecisions": 0,
+          "events": 8,
+          "meta": 2
+        },
+        "afterCounts": {
+          "decisions": 2,
+          "approvals": 0,
+          "controlDecisions": 0,
+          "events": 8,
+          "meta": 2
+        }
+      },
+      "afterCreateState": {
+        "counts": {
+          "decisions": 2,
+          "approvals": 0,
+          "controlDecisions": 0,
+          "events": 8,
+          "meta": 2
+        },
+        "decisions": [
+          {
+            "id": "decision-0442a250-43a8-4b7e-a074-cf2d0b28ebca",
+            "kind": "decision",
+            "title": "选择饮品",
+            "status": "pending",
+            "irreversible": false,
+            "deadline": "2026-12-20T04:00:00.000Z",
+            "default_option": null,
+            "decided_by": null,
+            "answer": null,
+            "decided_at": null
+          },
+          {
+            "id": "decision-d2ac78ad-1684-4c70-b3de-cd51a4fccb2e",
+            "kind": "decision",
+            "title": "选择配色",
+            "status": "pending",
+            "irreversible": false,
+            "deadline": "2026-12-21T00:00:00.000Z",
+            "default_option": null,
+            "decided_by": null,
+            "answer": null,
+            "decided_at": null
+          }
+        ],
+        "approvals": [],
+        "controlDecisions": [],
+        "meta": [
+          {
+            "key": "decision.meta.v1.main.decision-0442a250-43a8-4b7e-a074-cf2d0b28ebca",
+            "revision": 1,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": false,
+            "approval": null,
+            "lastTransition": {
+              "type": "create",
+              "at": "2026-12-20T00:00:00.000Z",
+              "from": null,
+              "to": "pending",
+              "revision": 1
+            }
+          },
+          {
+            "key": "decision.meta.v1.main.decision-d2ac78ad-1684-4c70-b3de-cd51a4fccb2e",
+            "revision": 1,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": false,
+            "approval": null,
+            "lastTransition": {
+              "type": "create",
+              "at": "2026-12-20T00:00:00.000Z",
+              "from": null,
+              "to": "pending",
+              "revision": 1
+            }
+          }
+        ],
+        "stages": [
+          {
+            "key": "S1",
+            "status": "active",
+            "gate": "G1"
+          },
+          {
+            "key": "S2",
+            "status": "pending",
+            "gate": "G2"
+          },
+          {
+            "key": "S3",
+            "status": "pending",
+            "gate": "G3"
+          },
+          {
+            "key": "S4",
+            "status": "pending",
+            "gate": "G4"
+          },
+          {
+            "key": "S5",
+            "status": "pending",
+            "gate": "G5"
+          },
+          {
+            "key": "S6",
+            "status": "pending",
+            "gate": "G6"
+          },
+          {
+            "key": "S7",
+            "status": "pending",
+            "gate": "G7"
+          }
+        ],
+        "eventKinds": [
+          "project/init",
+          "stage/change",
+          "session/create",
+          "slice/create",
+          "session/create",
+          "lease/acquire",
+          "decision/create",
+          "decision/create"
+        ]
+      }
+    },
+    "A_tool_visibility": {
+      "task_decision_create": "{\"kind\":\"deny\",\"reason\":\"工具 decision_create 仅 pm 可用；当前是 task。\"}",
+      "task_gate_submit": "{\"kind\":\"deny\",\"reason\":\"工具 gate_submit 仅 pm 可用；当前是 task。\"}"
+    },
+    "A_main_http_deadlines": {
+      "justBefore": {
+        "at": "2026-12-20T00:59:59.999Z",
+        "httpStatus": 200,
+        "ok": true,
+        "decisionStatus": "approved"
+      },
+      "atDeadline": {
+        "at": "2026-12-20T01:00:00.000Z",
+        "httpStatus": 409,
+        "body": "{\"error\":{\"code\":\"DECISION_EXPIRED\",\"message\":\"决策已到答复截止时间（now >= deadline），已过期，不能裁决：decision-d50d1816-3e45-481a-9a35-fc29be6db85d\",\"details\":{\"decisionId\":\"decision-d50d1816-3e45-481a-9a35-fc29be6db85d\"}}}",
+        "persistedDecision": {
+          "id": "decision-d50d1816-3e45-481a-9a35-fc29be6db85d",
+          "kind": "decision",
+          "title": "边界等于样本",
+          "status": "expired",
+          "irreversible": false,
+          "deadline": "2026-12-20T01:00:00.000Z",
+          "default_option": null,
+          "decided_by": null,
+          "answer": null,
+          "decided_at": "2026-12-20T01:00:00.000Z"
+        },
+        "hasExpiredEvent": 1
+      },
+      "repeatAtDeadline": {
+        "httpStatus": 409,
+        "eventsBefore": 14,
+        "eventsAfter": 14
+      },
+      "afterDeadline": {
+        "at": "2026-12-20T01:00:01.000Z",
+        "httpStatus": 409,
+        "persistedDecision": {
+          "id": "decision-de05e412-4ea3-459d-82ee-69732d851cf7",
+          "kind": "decision",
+          "title": "边界之后样本",
+          "status": "expired",
+          "irreversible": false,
+          "deadline": "2026-12-20T01:00:00.000Z",
+          "default_option": null,
+          "decided_by": null,
+          "answer": null,
+          "decided_at": "2026-12-20T01:00:01.000Z"
+        }
+      },
+      "afterHttpApproveState": {
+        "counts": {
+          "decisions": 2,
+          "approvals": 0,
+          "controlDecisions": 0,
+          "events": 9,
+          "meta": 2
+        },
+        "decisions": [
+          {
+            "id": "decision-0442a250-43a8-4b7e-a074-cf2d0b28ebca",
+            "kind": "decision",
+            "title": "选择饮品",
+            "status": "pending",
+            "irreversible": false,
+            "deadline": "2026-12-20T04:00:00.000Z",
+            "default_option": null,
+            "decided_by": null,
+            "answer": null,
+            "decided_at": null
+          },
+          {
+            "id": "decision-d2ac78ad-1684-4c70-b3de-cd51a4fccb2e",
+            "kind": "decision",
+            "title": "选择配色",
+            "status": "approved",
+            "irreversible": false,
+            "deadline": "2026-12-21T00:00:00.000Z",
+            "default_option": null,
+            "decided_by": "probe-human",
+            "answer": "A",
+            "decided_at": "2026-12-20T00:00:00.000Z"
+          }
+        ],
+        "approvals": [],
+        "controlDecisions": [],
+        "meta": [
+          {
+            "key": "decision.meta.v1.main.decision-0442a250-43a8-4b7e-a074-cf2d0b28ebca",
+            "revision": 1,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": false,
+            "approval": null,
+            "lastTransition": {
+              "type": "create",
+              "at": "2026-12-20T00:00:00.000Z",
+              "from": null,
+              "to": "pending",
+              "revision": 1
+            }
+          },
+          {
+            "key": "decision.meta.v1.main.decision-d2ac78ad-1684-4c70-b3de-cd51a4fccb2e",
+            "revision": 2,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": false,
+            "approval": {
+              "source": "human",
+              "humanApproved": true,
+              "grantedAt": "2026-12-20T00:00:00.000Z",
+              "validForMs": 86400000,
+              "validUntil": "2026-12-21T00:00:00.000Z",
+              "scopeDigest": "ed7a5b8f53e9264048806853333dc76597336373f198711e89daa37c4296cfe1",
+              "subjectId": "slice-9f24fac6-2286-4827-a2ff-f20801d211ec",
+              "intentRevision": null,
+              "criteriaRevision": null,
+              "appointmentGeneration": null,
+              "decisionRevision": 2
+            },
+            "lastTransition": {
+              "type": "approved",
+              "at": "2026-12-20T00:00:00.000Z",
+              "from": "pending",
+              "to": "approved",
+              "revision": 2,
+              "decidedBy": "probe-human",
+              "answer": "A",
+              "humanApproved": true
+            }
+          }
+        ],
+        "stages": [
+          {
+            "key": "S1",
+            "status": "active",
+            "gate": "G1"
+          },
+          {
+            "key": "S2",
+            "status": "pending",
+            "gate": "G2"
+          },
+          {
+            "key": "S3",
+            "status": "pending",
+            "gate": "G3"
+          },
+          {
+            "key": "S4",
+            "status": "pending",
+            "gate": "G4"
+          },
+          {
+            "key": "S5",
+            "status": "pending",
+            "gate": "G5"
+          },
+          {
+            "key": "S6",
+            "status": "pending",
+            "gate": "G6"
+          },
+          {
+            "key": "S7",
+            "status": "pending",
+            "gate": "G7"
+          }
+        ],
+        "eventKinds": [
+          "project/init",
+          "stage/change",
+          "session/create",
+          "slice/create",
+          "session/create",
+          "lease/acquire",
+          "decision/create",
+          "decision/create",
+          "decision/resolve"
+        ]
+      }
+    },
+    "A_main_gate_submit_and_http_approve": {
+      "setup": {
+        "docWriteOk": true,
+        "docId": "doc-2f073622-534a-4dc6-a4a7-e3d0b0d40d8d",
+        "activeStage": {
+          "key": "S1",
+          "gate": "G1",
+          "status": "active"
+        },
+        "gateKey": "G1"
+      },
+      "gateSubmit": {
+        "ok": true,
+        "approvalId": "appr-d9927666-7a9b-4333-ba60-e651dea3a968",
+        "decisionId": "decision-9be01f49-a790-4ab2-bf26-fae0d161e148",
+        "decisionDeadline": "2026-12-21T00:00:00.000Z",
+        "approvalEpoch": 1,
+        "machineCheck": {
+          "ok": true,
+          "skipped": true,
+          "trust": {
+            "mode": "worker",
+            "isolated": 0,
+            "inProcess": 0,
+            "degraded": false,
+            "note": ""
+          }
+        }
+      },
+      "afterSubmit": {
+        "counts": {
+          "decisions": 6,
+          "approvals": 1,
+          "controlDecisions": 0,
+          "events": 20,
+          "meta": 6
+        },
+        "decisions": [
+          {
+            "id": "decision-0442a250-43a8-4b7e-a074-cf2d0b28ebca",
+            "kind": "decision",
+            "title": "选择饮品",
+            "status": "pending",
+            "irreversible": false,
+            "deadline": "2026-12-20T04:00:00.000Z",
+            "default_option": null,
+            "decided_by": null,
+            "answer": null,
+            "decided_at": null
+          },
+          {
+            "id": "decision-485fc522-1abc-47ee-bebf-c2d6f302e2b1",
+            "kind": "decision",
+            "title": "边界前样本",
+            "status": "approved",
+            "irreversible": false,
+            "deadline": "2026-12-20T01:00:00.000Z",
+            "default_option": null,
+            "decided_by": "probe-human",
+            "answer": "A",
+            "decided_at": "2026-12-20T00:59:59.999Z"
+          },
+          {
+            "id": "decision-9be01f49-a790-4ab2-bf26-fae0d161e148",
+            "kind": "gate",
+            "title": "门禁 G1 提交",
+            "status": "pending",
+            "irreversible": true,
+            "deadline": "2026-12-21T00:00:00.000Z",
+            "default_option": null,
+            "decided_by": null,
+            "answer": null,
+            "decided_at": null
+          },
+          {
+            "id": "decision-d2ac78ad-1684-4c70-b3de-cd51a4fccb2e",
+            "kind": "decision",
+            "title": "选择配色",
+            "status": "approved",
+            "irreversible": false,
+            "deadline": "2026-12-21T00:00:00.000Z",
+            "default_option": null,
+            "decided_by": "probe-human",
+            "answer": "A",
+            "decided_at": "2026-12-20T00:00:00.000Z"
+          },
+          {
+            "id": "decision-d50d1816-3e45-481a-9a35-fc29be6db85d",
+            "kind": "decision",
+            "title": "边界等于样本",
+            "status": "expired",
+            "irreversible": false,
+            "deadline": "2026-12-20T01:00:00.000Z",
+            "default_option": null,
+            "decided_by": null,
+            "answer": null,
+            "decided_at": "2026-12-20T01:00:00.000Z"
+          },
+          {
+            "id": "decision-de05e412-4ea3-459d-82ee-69732d851cf7",
+            "kind": "decision",
+            "title": "边界之后样本",
+            "status": "expired",
+            "irreversible": false,
+            "deadline": "2026-12-20T01:00:00.000Z",
+            "default_option": null,
+            "decided_by": null,
+            "answer": null,
+            "decided_at": "2026-12-20T01:00:01.000Z"
+          }
+        ],
+        "approvals": [
+          {
+            "id": "appr-d9927666-7a9b-4333-ba60-e651dea3a968",
+            "gate": "G1",
+            "status": "pending",
+            "decision_id": "decision-9be01f49-a790-4ab2-bf26-fae0d161e148",
+            "epoch": 1,
+            "approved_by": null,
+            "approved_at": null,
+            "evidenceIds": [
+              "evidence-383b497c-287d-49d8-97ac-23a9ae935cfa"
+            ],
+            "snapshotKeys": [
+              "decisionId",
+              "gate",
+              "stage",
+              "summary",
+              "docIds",
+              "docVersions",
+              "evidenceIds",
+              "checks",
+              "checkTrust",
+              "submittedBy",
+              "submittedAt",
+              "epoch",
+              "answerDeadline",
+              "policyVersion",
+              "decisionRevision",
+              "intent",
+              "targetRef",
+              "subjectId",
+              "blockingScope"
+            ]
+          }
+        ],
+        "controlDecisions": [],
+        "meta": [
+          {
+            "key": "decision.meta.v1.main.decision-0442a250-43a8-4b7e-a074-cf2d0b28ebca",
+            "revision": 1,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": false,
+            "approval": null,
+            "lastTransition": {
+              "type": "create",
+              "at": "2026-12-20T00:00:00.000Z",
+              "from": null,
+              "to": "pending",
+              "revision": 1
+            }
+          },
+          {
+            "key": "decision.meta.v1.main.decision-485fc522-1abc-47ee-bebf-c2d6f302e2b1",
+            "revision": 2,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": false,
+            "approval": {
+              "source": "human",
+              "humanApproved": true,
+              "grantedAt": "2026-12-20T00:59:59.999Z",
+              "validForMs": 86400000,
+              "validUntil": "2026-12-21T00:59:59.999Z",
+              "scopeDigest": "e46eb8a792ff47635ab43d5d004eace3b063d48e96a1ab06be1b05acdb60d23e",
+              "subjectId": "decision-485fc522-1abc-47ee-bebf-c2d6f302e2b1",
+              "intentRevision": null,
+              "criteriaRevision": null,
+              "appointmentGeneration": null,
+              "decisionRevision": 2
+            },
+            "lastTransition": {
+              "type": "approved",
+              "at": "2026-12-20T00:59:59.999Z",
+              "from": "pending",
+              "to": "approved",
+              "revision": 2,
+              "decidedBy": "probe-human",
+              "answer": "A",
+              "humanApproved": true
+            }
+          },
+          {
+            "key": "decision.meta.v1.main.decision-9be01f49-a790-4ab2-bf26-fae0d161e148",
+            "revision": 1,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": true,
+            "approval": null,
+            "lastTransition": {
+              "type": "create",
+              "at": "2026-12-20T00:00:00.000Z",
+              "from": null,
+              "to": "pending",
+              "revision": 1
+            }
+          },
+          {
+            "key": "decision.meta.v1.main.decision-d2ac78ad-1684-4c70-b3de-cd51a4fccb2e",
+            "revision": 2,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": false,
+            "approval": {
+              "source": "human",
+              "humanApproved": true,
+              "grantedAt": "2026-12-20T00:00:00.000Z",
+              "validForMs": 86400000,
+              "validUntil": "2026-12-21T00:00:00.000Z",
+              "scopeDigest": "ed7a5b8f53e9264048806853333dc76597336373f198711e89daa37c4296cfe1",
+              "subjectId": "slice-9f24fac6-2286-4827-a2ff-f20801d211ec",
+              "intentRevision": null,
+              "criteriaRevision": null,
+              "appointmentGeneration": null,
+              "decisionRevision": 2
+            },
+            "lastTransition": {
+              "type": "approved",
+              "at": "2026-12-20T00:00:00.000Z",
+              "from": "pending",
+              "to": "approved",
+              "revision": 2,
+              "decidedBy": "probe-human",
+              "answer": "A",
+              "humanApproved": true
+            }
+          },
+          {
+            "key": "decision.meta.v1.main.decision-d50d1816-3e45-481a-9a35-fc29be6db85d",
+            "revision": 2,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": false,
+            "approval": null,
+            "lastTransition": {
+              "type": "expired",
+              "at": "2026-12-20T01:00:00.000Z",
+              "from": "pending",
+              "to": "expired",
+              "revision": 2,
+              "defaultApplied": false,
+              "defaultBlocked": null,
+              "humanApproved": false,
+              "approvalSource": null,
+              "deadline": "2026-12-20T01:00:00.000Z"
+            }
+          },
+          {
+            "key": "decision.meta.v1.main.decision-de05e412-4ea3-459d-82ee-69732d851cf7",
+            "revision": 2,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": false,
+            "approval": null,
+            "lastTransition": {
+              "type": "expired",
+              "at": "2026-12-20T01:00:01.000Z",
+              "from": "pending",
+              "to": "expired",
+              "revision": 2,
+              "defaultApplied": false,
+              "defaultBlocked": null,
+              "humanApproved": false,
+              "approvalSource": null,
+              "deadline": "2026-12-20T01:00:00.000Z"
+            }
+          }
+        ],
+        "stages": [
+          {
+            "key": "S1",
+            "status": "active",
+            "gate": "G1"
+          },
+          {
+            "key": "S2",
+            "status": "pending",
+            "gate": "G2"
+          },
+          {
+            "key": "S3",
+            "status": "pending",
+            "gate": "G3"
+          },
+          {
+            "key": "S4",
+            "status": "pending",
+            "gate": "G4"
+          },
+          {
+            "key": "S5",
+            "status": "pending",
+            "gate": "G5"
+          },
+          {
+            "key": "S6",
+            "status": "pending",
+            "gate": "G6"
+          },
+          {
+            "key": "S7",
+            "status": "pending",
+            "gate": "G7"
+          }
+        ],
+        "eventKinds": [
+          "project/init",
+          "stage/change",
+          "session/create",
+          "slice/create",
+          "session/create",
+          "lease/acquire",
+          "decision/create",
+          "decision/create",
+          "decision/resolve",
+          "decision/create",
+          "decision/create",
+          "decision/create",
+          "decision/resolve",
+          "decision/expired",
+          "decision/expired",
+          "doc/create",
+          "doc/version",
+          "evidence/add",
+          "decision/create",
+          "gate/submit"
+        ]
+      },
+      "httpApprove": {
+        "httpStatus": 200,
+        "ok": true,
+        "actions": "{\"approved\":true,\"frozenDocs\":[{\"docId\":\"doc-2f073622-534a-4dc6-a4a7-e3d0b0d40d8d\",\"type\":\"prd\",\"logicalKey\":\"prd/slice-main-g3f1z\",\"version\":1}],\"exports\":[{\"docId\":\"doc-2f073622-534a-4dc6-a4a7-e3d0b0d40d8d\",\"version\":1,\"path\":\"docs/product/prd-slice-main-g3f1z.md\",\"hash\":\"729d5f90041cc30314ecce7ac7161306b7d42a6d298526da2605c4bf6c3582cc\",\"outboxId\":\"obx-5c064199-f8c7-4d2d-9983-eae10ca6403a\",\"batchId\":\"batch-c56aa168-7d84-48d2-b379-b2a1f3c4d390\"}],\"stage\":{\"gate\":\"G1\",\"from\":\"S1\",\"to\":\"S2\"},\"app…",
+        "exportResult": "{\"batchId\":\"batch-c56aa168-7d84-48d2-b379-b2a1f3c4d390\",\"status\":{\"batchId\":\"batch-c56aa168-7d84-48d2-b379-b2a1f3c4d390\",\"counts\":{\"pending\":0,\"done\":1,\"failed\":0},\"total\":1,\"settled\":true,\"complete\":true},\"files\":[{\"docId\":\"doc-2f073622-534a-4dc6-a4a7-e3d0b0d40d8d\",\"version\":1,\"path\":\"docs/product/prd-slice-main-g3f1z.md\",\"hash\":\"729d5f90041cc30314ecce7ac7161306b7d42a6d298526da2605c4bf6c3582cc\",\"…"
+      },
+      "afterApprove": {
+        "counts": {
+          "decisions": 6,
+          "approvals": 1,
+          "controlDecisions": 0,
+          "events": 25,
+          "meta": 6
+        },
+        "decisions": [
+          {
+            "id": "decision-0442a250-43a8-4b7e-a074-cf2d0b28ebca",
+            "kind": "decision",
+            "title": "选择饮品",
+            "status": "pending",
+            "irreversible": false,
+            "deadline": "2026-12-20T04:00:00.000Z",
+            "default_option": null,
+            "decided_by": null,
+            "answer": null,
+            "decided_at": null
+          },
+          {
+            "id": "decision-485fc522-1abc-47ee-bebf-c2d6f302e2b1",
+            "kind": "decision",
+            "title": "边界前样本",
+            "status": "approved",
+            "irreversible": false,
+            "deadline": "2026-12-20T01:00:00.000Z",
+            "default_option": null,
+            "decided_by": "probe-human",
+            "answer": "A",
+            "decided_at": "2026-12-20T00:59:59.999Z"
+          },
+          {
+            "id": "decision-9be01f49-a790-4ab2-bf26-fae0d161e148",
+            "kind": "gate",
+            "title": "门禁 G1 提交",
+            "status": "approved",
+            "irreversible": true,
+            "deadline": "2026-12-21T00:00:00.000Z",
+            "default_option": null,
+            "decided_by": "probe-human",
+            "answer": "A",
+            "decided_at": "2026-12-20T00:00:00.000Z"
+          },
+          {
+            "id": "decision-d2ac78ad-1684-4c70-b3de-cd51a4fccb2e",
+            "kind": "decision",
+            "title": "选择配色",
+            "status": "approved",
+            "irreversible": false,
+            "deadline": "2026-12-21T00:00:00.000Z",
+            "default_option": null,
+            "decided_by": "probe-human",
+            "answer": "A",
+            "decided_at": "2026-12-20T00:00:00.000Z"
+          },
+          {
+            "id": "decision-d50d1816-3e45-481a-9a35-fc29be6db85d",
+            "kind": "decision",
+            "title": "边界等于样本",
+            "status": "expired",
+            "irreversible": false,
+            "deadline": "2026-12-20T01:00:00.000Z",
+            "default_option": null,
+            "decided_by": null,
+            "answer": null,
+            "decided_at": "2026-12-20T01:00:00.000Z"
+          },
+          {
+            "id": "decision-de05e412-4ea3-459d-82ee-69732d851cf7",
+            "kind": "decision",
+            "title": "边界之后样本",
+            "status": "expired",
+            "irreversible": false,
+            "deadline": "2026-12-20T01:00:00.000Z",
+            "default_option": null,
+            "decided_by": null,
+            "answer": null,
+            "decided_at": "2026-12-20T01:00:01.000Z"
+          }
+        ],
+        "approvals": [
+          {
+            "id": "appr-d9927666-7a9b-4333-ba60-e651dea3a968",
+            "gate": "G1",
+            "status": "approved",
+            "decision_id": "decision-9be01f49-a790-4ab2-bf26-fae0d161e148",
+            "epoch": 1,
+            "approved_by": "probe-human",
+            "approved_at": "2026-12-19T22:29:28.909Z",
+            "evidenceIds": [
+              "evidence-383b497c-287d-49d8-97ac-23a9ae935cfa"
+            ],
+            "snapshotKeys": [
+              "decisionId",
+              "gate",
+              "stage",
+              "frozenDocIds",
+              "exports",
+              "batchId",
+              "rationale",
+              "precheck",
+              "deliverable",
+              "identity",
+              "exportResult"
+            ]
+          }
+        ],
+        "controlDecisions": [],
+        "meta": [
+          {
+            "key": "decision.meta.v1.main.decision-0442a250-43a8-4b7e-a074-cf2d0b28ebca",
+            "revision": 1,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": false,
+            "approval": null,
+            "lastTransition": {
+              "type": "create",
+              "at": "2026-12-20T00:00:00.000Z",
+              "from": null,
+              "to": "pending",
+              "revision": 1
+            }
+          },
+          {
+            "key": "decision.meta.v1.main.decision-485fc522-1abc-47ee-bebf-c2d6f302e2b1",
+            "revision": 2,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": false,
+            "approval": {
+              "source": "human",
+              "humanApproved": true,
+              "grantedAt": "2026-12-20T00:59:59.999Z",
+              "validForMs": 86400000,
+              "validUntil": "2026-12-21T00:59:59.999Z",
+              "scopeDigest": "e46eb8a792ff47635ab43d5d004eace3b063d48e96a1ab06be1b05acdb60d23e",
+              "subjectId": "decision-485fc522-1abc-47ee-bebf-c2d6f302e2b1",
+              "intentRevision": null,
+              "criteriaRevision": null,
+              "appointmentGeneration": null,
+              "decisionRevision": 2
+            },
+            "lastTransition": {
+              "type": "approved",
+              "at": "2026-12-20T00:59:59.999Z",
+              "from": "pending",
+              "to": "approved",
+              "revision": 2,
+              "decidedBy": "probe-human",
+              "answer": "A",
+              "humanApproved": true
+            }
+          },
+          {
+            "key": "decision.meta.v1.main.decision-9be01f49-a790-4ab2-bf26-fae0d161e148",
+            "revision": 2,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": true,
+            "approval": {
+              "source": "human",
+              "humanApproved": true,
+              "grantedAt": "2026-12-20T00:00:00.000Z",
+              "validForMs": 86400000,
+              "validUntil": "2026-12-21T00:00:00.000Z",
+              "scopeDigest": "b107a77919c1a13c82a5fa07ce9d390637b83aa71cb195e4e451509d973603f6",
+              "subjectId": "G1",
+              "intentRevision": null,
+              "criteriaRevision": null,
+              "appointmentGeneration": null,
+              "decisionRevision": 2
+            },
+            "lastTransition": {
+              "type": "approved",
+              "at": "2026-12-20T00:00:00.000Z",
+              "from": "pending",
+              "to": "approved",
+              "revision": 2,
+              "decidedBy": "probe-human",
+              "answer": "A",
+              "confirmed": true,
+              "humanApproved": true
+            }
+          },
+          {
+            "key": "decision.meta.v1.main.decision-d2ac78ad-1684-4c70-b3de-cd51a4fccb2e",
+            "revision": 2,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": false,
+            "approval": {
+              "source": "human",
+              "humanApproved": true,
+              "grantedAt": "2026-12-20T00:00:00.000Z",
+              "validForMs": 86400000,
+              "validUntil": "2026-12-21T00:00:00.000Z",
+              "scopeDigest": "ed7a5b8f53e9264048806853333dc76597336373f198711e89daa37c4296cfe1",
+              "subjectId": "slice-9f24fac6-2286-4827-a2ff-f20801d211ec",
+              "intentRevision": null,
+              "criteriaRevision": null,
+              "appointmentGeneration": null,
+              "decisionRevision": 2
+            },
+            "lastTransition": {
+              "type": "approved",
+              "at": "2026-12-20T00:00:00.000Z",
+              "from": "pending",
+              "to": "approved",
+              "revision": 2,
+              "decidedBy": "probe-human",
+              "answer": "A",
+              "humanApproved": true
+            }
+          },
+          {
+            "key": "decision.meta.v1.main.decision-d50d1816-3e45-481a-9a35-fc29be6db85d",
+            "revision": 2,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": false,
+            "approval": null,
+            "lastTransition": {
+              "type": "expired",
+              "at": "2026-12-20T01:00:00.000Z",
+              "from": "pending",
+              "to": "expired",
+              "revision": 2,
+              "defaultApplied": false,
+              "defaultBlocked": null,
+              "humanApproved": false,
+              "approvalSource": null,
+              "deadline": "2026-12-20T01:00:00.000Z"
+            }
+          },
+          {
+            "key": "decision.meta.v1.main.decision-de05e412-4ea3-459d-82ee-69732d851cf7",
+            "revision": 2,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": false,
+            "approval": null,
+            "lastTransition": {
+              "type": "expired",
+              "at": "2026-12-20T01:00:01.000Z",
+              "from": "pending",
+              "to": "expired",
+              "revision": 2,
+              "defaultApplied": false,
+              "defaultBlocked": null,
+              "humanApproved": false,
+              "approvalSource": null,
+              "deadline": "2026-12-20T01:00:00.000Z"
+            }
+          }
+        ],
+        "stages": [
+          {
+            "key": "S1",
+            "status": "done",
+            "gate": "G1"
+          },
+          {
+            "key": "S2",
+            "status": "active",
+            "gate": "G2"
+          },
+          {
+            "key": "S3",
+            "status": "pending",
+            "gate": "G3"
+          },
+          {
+            "key": "S4",
+            "status": "pending",
+            "gate": "G4"
+          },
+          {
+            "key": "S5",
+            "status": "pending",
+            "gate": "G5"
+          },
+          {
+            "key": "S6",
+            "status": "pending",
+            "gate": "G6"
+          },
+          {
+            "key": "S7",
+            "status": "pending",
+            "gate": "G7"
+          }
+        ],
+        "eventKinds": [
+          "project/init",
+          "stage/change",
+          "session/create",
+          "slice/create",
+          "session/create",
+          "lease/acquire",
+          "decision/create",
+          "decision/create",
+          "decision/resolve",
+          "decision/create",
+          "decision/create",
+          "decision/create",
+          "decision/resolve",
+          "decision/expired",
+          "decision/expired",
+          "doc/create",
+          "doc/version",
+          "evidence/add",
+          "decision/create",
+          "gate/submit",
+          "decision/resolve",
+          "doc/freeze",
+          "doc/export",
+          "stage/change",
+          "gate/approve"
+        ]
+      }
+    },
+    "B_action_card_entry": {
+      "cardKindRegistered": {
+        "action": "project-decision",
+        "verbs": [
+          "approve",
+          "reject"
+        ],
+        "hasAct": "function"
+      },
+      "approveLowRisk": {
+        "result": "{\"status\":\"settled\",\"decision\":{\"callId\":\"probe-card-1\",\"action\":\"project-decision\",\"phase\":\"approved\",\"data\":{\"status\":\"approved\",\"gate\":null,\"decisionId\":\"decision-99ddf49d-5bd1-4bda-b2a0-871896ed04ee\"}},\"result\":{\"actions\":null}}",
+        "recorded": [
+          {
+            "agentId": "dsh-pm-card",
+            "record": {
+              "callId": "probe-card-1",
+              "action": "project-decision",
+              "phase": "approved",
+              "data": {
+                "status": "approved",
+                "gate": null,
+                "decisionId": "decision-99ddf49d-5bd1-4bda-b2a0-871896ed04ee"
+              }
+            }
+          },
+          {
+            "agentId": "dsh-pm-card",
+            "record": {
+              "callId": "probe-card-3",
+              "action": "project-decision",
+              "phase": "approved",
+              "data": {
+                "status": "approved",
+                "gate": null,
+                "decisionId": "decision-a6ddc9fa-7e4a-4d40-9b51-f50f5376a4a9"
+              }
+            }
+          }
+        ],
+        "state": {
+          "counts": {
+            "decisions": 1,
+            "approvals": 0,
+            "controlDecisions": 0,
+            "events": 8,
+            "meta": 1
+          },
+          "decisions": [
+            {
+              "id": "decision-99ddf49d-5bd1-4bda-b2a0-871896ed04ee",
+              "kind": "decision",
+              "title": "选择茶点",
+              "status": "approved",
+              "irreversible": false,
+              "deadline": "2026-12-21T00:00:00.000Z",
+              "default_option": null,
+              "decided_by": "user",
+              "answer": "B",
+              "decided_at": "2026-12-20T00:00:00.000Z"
+            }
+          ],
+          "approvals": [],
+          "controlDecisions": [],
+          "meta": [
+            {
+              "key": "decision.meta.v1.main.decision-99ddf49d-5bd1-4bda-b2a0-871896ed04ee",
+              "revision": 2,
+              "policyVersion": "adr15-d1",
+              "ledger": "main",
+              "bindingHighImpact": false,
+              "approval": {
+                "source": "human",
+                "humanApproved": true,
+                "grantedAt": "2026-12-20T00:00:00.000Z",
+                "validForMs": 86400000,
+                "validUntil": "2026-12-21T00:00:00.000Z",
+                "scopeDigest": "30b2ff5bc4941cc8e63a946cabae08460a21bd02db569158d334b7e9e7faf596",
+                "subjectId": "decision-99ddf49d-5bd1-4bda-b2a0-871896ed04ee",
+                "intentRevision": null,
+                "criteriaRevision": null,
+                "appointmentGeneration": null,
+                "decisionRevision": 2
+              },
+              "lastTransition": {
+                "type": "approved",
+                "at": "2026-12-20T00:00:00.000Z",
+                "from": "pending",
+                "to": "approved",
+                "revision": 2,
+                "decidedBy": "user",
+                "answer": "B",
+                "humanApproved": true
+              }
+            }
+          ],
+          "stages": [
+            {
+              "key": "S1",
+              "status": "active",
+              "gate": "G1"
+            },
+            {
+              "key": "S2",
+              "status": "pending",
+              "gate": "G2"
+            },
+            {
+              "key": "S3",
+              "status": "pending",
+              "gate": "G3"
+            },
+            {
+              "key": "S4",
+              "status": "pending",
+              "gate": "G4"
+            },
+            {
+              "key": "S5",
+              "status": "pending",
+              "gate": "G5"
+            },
+            {
+              "key": "S6",
+              "status": "pending",
+              "gate": "G6"
+            },
+            {
+              "key": "S7",
+              "status": "pending",
+              "gate": "G7"
+            }
+          ],
+          "eventKinds": [
+            "project/init",
+            "stage/change",
+            "session/create",
+            "slice/create",
+            "session/create",
+            "lease/acquire",
+            "decision/create",
+            "decision/resolve"
+          ]
+        }
+      },
+      "irreversibleWithoutConfirm": {
+        "result": "{\"status\":\"unconfirmed\",\"reason\":\"不可逆决策需要用户在卡片上再次确认（confirmed=true）\"}",
+        "decisionStatusAfter": "pending"
+      },
+      "irreversibleWithConfirm": {
+        "result": "{\"status\":\"settled\",\"decision\":{\"callId\":\"probe-card-3\",\"action\":\"project-decision\",\"phase\":\"approved\",\"data\":{\"status\":\"approved\",\"gate\":null,\"decisionId\":\"decision-a6ddc9fa-7e4a-4d40-9b51-f50f5376a4a9\"}},\"result\":{\"actions\":null}}",
+        "decision": {
+          "id": "decision-a6ddc9fa-7e4a-4d40-9b51-f50f5376a4a9",
+          "kind": "decision",
+          "title": "不可逆的合成事项",
+          "status": "approved",
+          "irreversible": true,
+          "deadline": "2026-12-21T00:00:00.000Z",
+          "default_option": null,
+          "decided_by": "user",
+          "answer": "A",
+          "decided_at": "2026-12-20T00:00:00.000Z"
+        },
+        "events": [
+          "project/init",
+          "stage/change",
+          "session/create",
+          "slice/create",
+          "session/create",
+          "lease/acquire",
+          "decision/create",
+          "decision/resolve",
+          "decision/create",
+          "decision/resolve"
+        ]
+      },
+      "rejectAfterSettled": {
+        "result": "{\"status\":\"refused\",\"reason\":\"conflict\"}"
+      },
+      "stateAfterAll": {
+        "counts": {
+          "decisions": 2,
+          "approvals": 0,
+          "controlDecisions": 0,
+          "events": 10,
+          "meta": 2
+        },
+        "decisions": [
+          {
+            "id": "decision-99ddf49d-5bd1-4bda-b2a0-871896ed04ee",
+            "kind": "decision",
+            "title": "选择茶点",
+            "status": "approved",
+            "irreversible": false,
+            "deadline": "2026-12-21T00:00:00.000Z",
+            "default_option": null,
+            "decided_by": "user",
+            "answer": "B",
+            "decided_at": "2026-12-20T00:00:00.000Z"
+          },
+          {
+            "id": "decision-a6ddc9fa-7e4a-4d40-9b51-f50f5376a4a9",
+            "kind": "decision",
+            "title": "不可逆的合成事项",
+            "status": "approved",
+            "irreversible": true,
+            "deadline": "2026-12-21T00:00:00.000Z",
+            "default_option": null,
+            "decided_by": "user",
+            "answer": "A",
+            "decided_at": "2026-12-20T00:00:00.000Z"
+          }
+        ],
+        "approvals": [],
+        "controlDecisions": [],
+        "meta": [
+          {
+            "key": "decision.meta.v1.main.decision-99ddf49d-5bd1-4bda-b2a0-871896ed04ee",
+            "revision": 2,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": false,
+            "approval": {
+              "source": "human",
+              "humanApproved": true,
+              "grantedAt": "2026-12-20T00:00:00.000Z",
+              "validForMs": 86400000,
+              "validUntil": "2026-12-21T00:00:00.000Z",
+              "scopeDigest": "30b2ff5bc4941cc8e63a946cabae08460a21bd02db569158d334b7e9e7faf596",
+              "subjectId": "decision-99ddf49d-5bd1-4bda-b2a0-871896ed04ee",
+              "intentRevision": null,
+              "criteriaRevision": null,
+              "appointmentGeneration": null,
+              "decisionRevision": 2
+            },
+            "lastTransition": {
+              "type": "approved",
+              "at": "2026-12-20T00:00:00.000Z",
+              "from": "pending",
+              "to": "approved",
+              "revision": 2,
+              "decidedBy": "user",
+              "answer": "B",
+              "humanApproved": true
+            }
+          },
+          {
+            "key": "decision.meta.v1.main.decision-a6ddc9fa-7e4a-4d40-9b51-f50f5376a4a9",
+            "revision": 2,
+            "policyVersion": "adr15-d1",
+            "ledger": "main",
+            "bindingHighImpact": true,
+            "approval": {
+              "source": "human",
+              "humanApproved": true,
+              "grantedAt": "2026-12-20T00:00:00.000Z",
+              "validForMs": 86400000,
+              "validUntil": "2026-12-21T00:00:00.000Z",
+              "scopeDigest": "a776f6b1c05d45f6588e2f562ae7605c8bc8e367f907c191abfdff8f1c669df8",
+              "subjectId": "decision-a6ddc9fa-7e4a-4d40-9b51-f50f5376a4a9",
+              "intentRevision": null,
+              "criteriaRevision": null,
+              "appointmentGeneration": null,
+              "decisionRevision": 2
+            },
+            "lastTransition": {
+              "type": "approved",
+              "at": "2026-12-20T00:00:00.000Z",
+              "from": "pending",
+              "to": "approved",
+              "revision": 2,
+              "decidedBy": "user",
+              "answer": "A",
+              "confirmed": true,
+              "humanApproved": true
+            }
+          }
+        ],
+        "stages": [
+          {
+            "key": "S1",
+            "status": "active",
+            "gate": "G1"
+          },
+          {
+            "key": "S2",
+            "status": "pending",
+            "gate": "G2"
+          },
+          {
+            "key": "S3",
+            "status": "pending",
+            "gate": "G3"
+          },
+          {
+            "key": "S4",
+            "status": "pending",
+            "gate": "G4"
+          },
+          {
+            "key": "S5",
+            "status": "pending",
+            "gate": "G5"
+          },
+          {
+            "key": "S6",
+            "status": "pending",
+            "gate": "G6"
+          },
+          {
+            "key": "S7",
+            "status": "pending",
+            "gate": "G7"
+          }
+        ],
+        "eventKinds": [
+          "project/init",
+          "stage/change",
+          "session/create",
+          "slice/create",
+          "session/create",
+          "lease/acquire",
+          "decision/create",
+          "decision/resolve",
+          "decision/create",
+          "decision/resolve"
+        ]
+      }
+    },
+    "C_control_plane": {
+      "reconcile": {
+        "summary": {
+          "total": 1,
+          "fixed": 0,
+          "needsDecision": 1,
+          "unresolved": 0
+        },
+        "anomaliesCount": 1,
+        "decisionsCount": 1,
+        "anomalyIds": [
+          "state-contradiction:du-mxuzp2sk-65ksn"
+        ],
+        "escalated": [
+          {
+            "anomalyId": "state-contradiction:du-mxuzp2sk-65ksn",
+            "kind": "conflict",
+            "question": "对账发现「state-contradiction」，需要处理：核对验收证据或标记 needs_reconciliation",
+            "deadline": null,
+            "defaultAction": "escalate"
+          }
+        ]
+      },
+      "afterReconcileState": {
+        "counts": {
+          "decisions": 0,
+          "approvals": 0,
+          "controlDecisions": 1,
+          "events": 2,
+          "meta": 0
+        },
+        "decisions": [],
+        "approvals": [],
+        "controlDecisions": [
+          {
+            "id": "dec-anomaly-state-contradiction:du-mxuzp2sk-65ksn",
+            "kind": "conflict",
+            "status": "pending",
+            "created_at": "2026-12-19T22:29:29.062Z",
+            "decided_at": null,
+            "data": {
+              "deadline": null,
+              "kind": "conflict",
+              "defaultAction": "none",
+              "revision": null,
+              "approvalSource": null
+            }
+          }
+        ],
+        "meta": [],
+        "stages": [
+          {
+            "key": "S1",
+            "status": "active",
+            "gate": "G1"
+          },
+          {
+            "key": "S2",
+            "status": "pending",
+            "gate": "G2"
+          },
+          {
+            "key": "S3",
+            "status": "pending",
+            "gate": "G3"
+          },
+          {
+            "key": "S4",
+            "status": "pending",
+            "gate": "G4"
+          },
+          {
+            "key": "S5",
+            "status": "pending",
+            "gate": "G5"
+          },
+          {
+            "key": "S6",
+            "status": "pending",
+            "gate": "G6"
+          },
+          {
+            "key": "S7",
+            "status": "pending",
+            "gate": "G7"
+          }
+        ],
+        "eventKinds": [
+          "project/init",
+          "stage/change"
+        ]
+      },
+      "reconcileDecisionView": {
+        "id": "dec-anomaly-state-contradiction:du-mxuzp2sk-65ksn",
+        "kind": "conflict",
+        "status": "pending",
+        "deadline": null,
+        "revision": 0,
+        "highImpact": true,
+        "defaultAction": "none"
+      },
+      "decideReconcileWithoutConfirm": {
+        "ok": false,
+        "code": "DECISION_STALE",
+        "message": "高影响决策缺少有效期限，须重新提交并经同意后再执行",
+        "details": "{\"reason\":\"DEADLINE_MISSING\",\"requiresResubmit\":true,\"decisionId\":\"dec-anomaly-state-contradiction:du-mxuzp2sk-65ksn\"}"
+      },
+      "decideReconcileWithConfirm": {
+        "ok": false,
+        "code": "DECISION_STALE",
+        "message": "高影响决策缺少有效期限，须重新提交并经同意后再执行",
+        "details": "{\"reason\":\"DEADLINE_MISSING\",\"requiresResubmit\":true,\"decisionId\":\"dec-anomaly-state-contradiction:du-mxuzp2sk-65ksn\"}"
+      },
+      "scanAfterClockPlus40Days": {
+        "changed": 0,
+        "stillStatus": "pending",
+        "deadline": null
+      },
+      "seededLowRiskControl": {
+        "note": "仅此样本为直接仓储 save（控制面没有公开 create-decision API）；不用于证明有正常建单入口",
+        "before": {
+          "id": "control-probe-deadline",
+          "status": "pending",
+          "deadline": "2026-12-20T02:00:00.000Z"
+        },
+        "view": {
+          "revision": 0,
+          "policyVersion": null,
+          "deadline": "2026-12-20T02:00:00.000Z"
+        }
+      },
+      "controlDecideOk": {
+        "id": "control-probe-decide",
+        "status": "decided",
+        "answer": "调整",
+        "revision": 1,
+        "approvalValidUntil": "2026-12-21T00:00:00.000Z",
+        "approvalSource": "human"
+      },
+      "controlDecideAgain": {
+        "code": "CONFLICT",
+        "message": "决策已是 decided，不能再裁决：control-probe-decide"
+      },
+      "expiredControl": [
+        {
+          "id": "control-probe-deadline",
+          "status": "expired",
+          "deadline": "2026-12-20T02:00:00.000Z",
+          "revision": 1
+        }
+      ],
+      "expiredControlAgainCount": 0,
+      "finalState": {
+        "counts": {
+          "decisions": 0,
+          "approvals": 0,
+          "controlDecisions": 3,
+          "events": 4,
+          "meta": 2
+        },
+        "decisions": [],
+        "approvals": [],
+        "controlDecisions": [
+          {
+            "id": "dec-anomaly-state-contradiction:du-mxuzp2sk-65ksn",
+            "kind": "conflict",
+            "status": "pending",
+            "created_at": "2026-12-19T22:29:29.062Z",
+            "decided_at": null,
+            "data": {
+              "deadline": null,
+              "kind": "conflict",
+              "defaultAction": "none",
+              "revision": null,
+              "approvalSource": null
+            }
+          },
+          {
+            "id": "control-probe-deadline",
+            "kind": "risk",
+            "status": "expired",
+            "created_at": "2026-12-20T00:00:00.000Z",
+            "decided_at": "2026-12-20T02:00:00.000Z",
+            "data": {
+              "deadline": "2026-12-20T02:00:00.000Z",
+              "kind": "risk",
+              "defaultAction": "none",
+              "revision": 1,
+              "approvalSource": null
+            }
+          },
+          {
+            "id": "control-probe-decide",
+            "kind": "risk",
+            "status": "decided",
+            "created_at": "2026-12-20T00:00:00.000Z",
+            "decided_at": "2026-12-20T00:00:00.000Z",
+            "data": {
+              "deadline": "2026-12-20T02:00:00.000Z",
+              "kind": "risk",
+              "defaultAction": "none",
+              "answer": "调整",
+              "decidedBy": "probe-human",
+              "revision": 1,
+              "approvalSource": "human"
+            }
+          }
+        ],
+        "meta": [
+          {
+            "key": "decision.meta.v1.control.control-probe-deadline",
+            "revision": 1,
+            "policyVersion": null,
+            "ledger": "control",
+            "bindingHighImpact": null,
+            "approval": null,
+            "lastTransition": {
+              "type": "expired",
+              "at": "2026-12-20T02:00:00.000Z",
+              "from": "pending",
+              "to": "expired",
+              "revision": 1,
+              "defaultApplied": false,
+              "defaultBlocked": null,
+              "humanApproved": false,
+              "approvalSource": null
+            }
+          },
+          {
+            "key": "decision.meta.v1.control.control-probe-decide",
+            "revision": 1,
+            "policyVersion": "adr15-d1",
+            "ledger": "control",
+            "bindingHighImpact": null,
+            "approval": {
+              "source": "human",
+              "humanApproved": true,
+              "grantedAt": "2026-12-20T00:00:00.000Z",
+              "validForMs": 86400000,
+              "validUntil": "2026-12-21T00:00:00.000Z",
+              "scopeDigest": null,
+              "subjectId": null,
+              "intentRevision": null,
+              "criteriaRevision": null,
+              "appointmentGeneration": null,
+              "decisionRevision": 1
+            },
+            "lastTransition": {
+              "type": "decided",
+              "at": "2026-12-20T00:00:00.000Z",
+              "from": "pending",
+              "to": "decided",
+              "revision": 1,
+              "decidedBy": "probe-human",
+              "answer": "调整",
+              "confirmed": true,
+              "humanApproved": true
+            }
+          }
+        ],
+        "stages": [
+          {
+            "key": "S1",
+            "status": "active",
+            "gate": "G1"
+          },
+          {
+            "key": "S2",
+            "status": "pending",
+            "gate": "G2"
+          },
+          {
+            "key": "S3",
+            "status": "pending",
+            "gate": "G3"
+          },
+          {
+            "key": "S4",
+            "status": "pending",
+            "gate": "G4"
+          },
+          {
+            "key": "S5",
+            "status": "pending",
+            "gate": "G5"
+          },
+          {
+            "key": "S6",
+            "status": "pending",
+            "gate": "G6"
+          },
+          {
+            "key": "S7",
+            "status": "pending",
+            "gate": "G7"
+          }
+        ],
+        "eventKinds": [
+          "project/init",
+          "stage/change",
+          "control/decision",
+          "control/decision-expired"
+        ]
+      }
+    },
+    "D_control_http": {
+      "clientBodyNowCannotExpire": {
+        "httpStatus": 200,
+        "ok": true,
+        "changedCount": 0,
+        "persistentStatus": "pending"
+      },
+      "serverClockExpireThenDecide": {
+        "expireHttpStatus": 200,
+        "expireChanged": [
+          "control-http-seed"
+        ],
+        "statusAfter": "expired",
+        "decideHttpStatus": 409,
+        "decideError": "{\"code\":\"DECISION_EXPIRED\",\"message\":\"决策已过期，不能再裁决：control-http-seed\",\"details\":{\"decisionId\":\"control-http-seed\"}}"
+      }
+    }
+  },
+  "limitations": [],
+  "endedAt": "2026-12-19T22:29:29.137Z",
+  "ok": true
+}

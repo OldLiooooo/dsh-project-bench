@@ -1,0 +1,22 @@
+{
+  "noPm": {
+    "header": "当前项目：验收 E · 暂无 PM · 当前 PM：尚未任命",
+    "text": "消息\n刷新\n先看当前 PM 和项目进展；每个 Bot 只有一条主对话，执行会话不会出现在这里。\n这个项目还没有在任 PM\n发生了什么：项目已存在，但当前没有负责组织团队的 PM。\n已有内容：项目记录和已有对话不会被删除。\n下一步：请到「项目 → 成员与 PM 任职」任命一位可用成员；之后这里会出现与 PM 对话的入口。\n查看项目成员\n项目进展\n需要你处理的、正在跑的、等待验收的和已经验收的，都在这里。\n需要我处理\n0\n\n暂无\n\n执行中\n0\n\n暂无\n\n待验收\n0\n\n暂无\n\n已完成\n0\n\n暂无\n\n其他 Bot\n项目经理\n仅本项目可见 · 尚未开始对话\n开始对话\n设置\n频道\n会话",
+    "headerButton": [
+      {
+        "text": "查看项目成员",
+        "disabled": false,
+        "entry": "resolve"
+      }
+    ],
+    "hasNoPmTitle": true,
+    "hasNext": true,
+    "hasMembersAction": true
+  },
+  "uninitialized": {
+    "text": "delta-uninitialized\n\n当前项目：delta-uninitialized · 当前 PM：尚未任命\n\n切换项目\n验收 A · 北极星\n验收 B · 南十字\n验收 C · 状态样本\n验收 E · 暂无 PM\ndelta-uninitialized · 未初始化\n初始化项目\n把这个工作区变成项目\n\n初始化后，你会得到项目主页和一位项目经理（PM）。你只需要直接向 PM 描述想完成的成果，已有工作区文件不会被删除。\n\n初始化项目",
+    "hasGuide": true,
+    "hasPlainDescription": true,
+    "hasReassurance": true
+  }
+}

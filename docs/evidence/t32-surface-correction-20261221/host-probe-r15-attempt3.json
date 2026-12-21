@@ -1,0 +1,73 @@
+{
+  "probe": "t32-unified-dispatch-probe",
+  "schema": 1,
+  "evidenceClass": "formal-unified-isolated-fixture",
+  "formalDispatch": true,
+  "productionGate": "restricted-runtime-preflight-required",
+  "runId": "t32-2026-12-21T15-29-55-838Z-ef71f1",
+  "startedAt": "2026-12-21T15:29:55.883Z",
+  "durationMs": 7287,
+  "pid": 33808,
+  "exit": 1,
+  "signal": null,
+  "timedOut": false,
+  "elapsedMs": 7287,
+  "ports": [
+    56779,
+    65503
+  ],
+  "listenersAfterExit": 0,
+  "childClosed": true,
+  "leakedPorts": false,
+  "isolation": "fresh run root; explicit minimal environment; loopback fake provider; no real model/credentials; process-local network guard is not an OS firewall",
+  "sourceUnchanged": true,
+  "result": {
+    "driverPid": 33808,
+    "stage": "plugin",
+    "at": "2026-12-21T15:29:55.967Z",
+    "checks": {},
+    "requests": [],
+    "attempts": [],
+    "events": [],
+    "ports": [
+      56779,
+      65503
+    ],
+    "network": {
+      "guard": "process-local TCP loopback only, not an OS firewall",
+      "blocked": 0,
+      "accepted": 0
+    },
+    "ok": false,
+    "evidenceClass": "formal-unified-fixture",
+    "versions": {
+      "dsh": "0.3.0-rc.4",
+      "dsh-agent-loop": "0.3.0-rc.4",
+      "dsh-tools": "0.3.0-rc.4",
+      "dsh-working-directory": "0.3.0-rc.4",
+      "electron": "44.11.5",
+      "node": "24.22.3"
+    },
+    "presetSha256": "3619c7d7f832f68c888de33196c89e8668514cbd6a7bab885486450be66c8bfa",
+    "actualHome": "run/home",
+    "plugin": {
+      "name": "project-workbench",
+      "state": 2
+    },
+    "surface": {
+      "registered": false,
+      "guardInstalled": false,
+      "reason": "RESTRICTED_SURFACE_NOT_REGISTERED"
+    },
+    "error": {
+      "name": "AssertionError",
+      "code": "ERR_ASSERTION",
+      "message": "Expected values to be strictly equal:",
+      "site": "t32-unified-dispatch-probe.mjs:252:65"
+    },
+    "dispatchError": {
+      "code": "ERR_ASSERTION"
+    }
+  },
+  "ok": false
+}

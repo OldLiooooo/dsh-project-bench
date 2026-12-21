@@ -1,0 +1,23 @@
+{
+  "probe": "t32-unified-dispatch-probe",
+  "schema": 1,
+  "evidenceClass": "component-fixture",
+  "formalDispatch": false,
+  "productionGate": "RESTRICTED_WRITE_UNAVAILABLE",
+  "runId": "t32-2026-12-21T15-29-35-163Z-c342a1",
+  "startedAt": "2026-12-21T15:29:35.205Z",
+  "durationMs": 170,
+  "pid": 13844,
+  "exit": 1,
+  "signal": null,
+  "timedOut": false,
+  "elapsedMs": 170,
+  "ports": [],
+  "listenersAfterExit": 0,
+  "childClosed": true,
+  "leakedPorts": false,
+  "isolation": "fresh run root; explicit minimal environment; loopback fake provider; no real model/credentials; process-local network guard is not an OS firewall",
+  "sourceUnchanged": true,
+  "result": null,
+  "ok": false
+}

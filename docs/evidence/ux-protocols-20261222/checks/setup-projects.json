@@ -1,0 +1,20 @@
+{
+  "a": {
+    "root": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-protocols-20261222\\projects\\alpha-verified",
+    "name": "协议 A · 验收样本",
+    "workspaceId": "c1c36dea-827f-47bd-8823-1ee600f5bbc1",
+    "projectId": "proj-09d21c5a-2785-4cf6-90de-5c7467f9a749"
+  },
+  "b": {
+    "root": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-protocols-20261222\\projects\\beta-recovery",
+    "name": "协议 B · 恢复样本",
+    "workspaceId": "cc0c7abd-4ad7-463b-9097-f0fdc34955bd",
+    "projectId": "proj-bd04591b-8c7b-4e72-b418-90ac47c6a35f"
+  },
+  "c": {
+    "root": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-protocols-20261222\\projects\\gamma-handover",
+    "name": "协议 C · 交接样本",
+    "workspaceId": "95641c05-b137-49c7-ab6b-2ecdc48e5f46",
+    "projectId": "proj-1a9f3ca1-f024-4ba0-b985-35996cfda7ef"
+  }
+}

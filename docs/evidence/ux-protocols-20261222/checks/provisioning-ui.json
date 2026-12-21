@@ -1,0 +1,32 @@
+{
+  "bindingId": "bmb-0ce0e558-5c78-42e9-8190-f41f722df43b",
+  "oldAt": "2026-12-21T19:54:06.828Z",
+  "before": {
+    "text": "贝塔 PM 的主对话预留已超时，系统没有重复创建，也没有自动释放。\n接下来：先重新检查；若仍是预留状态，请到 DSH 核对是否已生成未绑定的主对话。只有确认宿主没有创建会话，才能释放本次预留，再发起新尝试。原主会话（如有）不会被改动。\n重新检查\n已确认未创建，释放预留\n查看技术详情",
+    "button": "bmb-0ce0e558-5c78-42e9-8190-f41f722df43b",
+    "label": "已确认未创建，释放预留"
+  },
+  "confirmLog": [
+    "请先确认已在 DSH 核对过：宿主没有为这次预留创建会话。\n释放后再次创建会是一个新尝试；如果宿主其实已经创建，请不要确认释放，改为联系管理员对账。"
+  ],
+  "reserveRow": {
+    "status": "retired",
+    "retired_at": "2026-12-21T20:04:11.920Z"
+  },
+  "abandoned": {
+    "pending": [],
+    "botSessions": []
+  },
+  "hero": "开始和项目 PM 对话",
+  "active": [
+    {
+      "id": "session-8a0220b1-d9a7-478f-8d91-5be2e81f0896",
+      "botId": "pm:proj-bd04591b-8c7b-4e72-b418-90ac47c6a35f",
+      "dshSessionId": "session-6ede7c38-8136-44d7-afc2-5a748146c90b",
+      "name": "项目办公室",
+      "bindingId": "bmb-49b1ef99-58e5-4444-b2a2-9bee551b12c2",
+      "generation": 2
+    }
+  ],
+  "replyVisible": true
+}

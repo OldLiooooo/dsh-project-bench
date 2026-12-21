@@ -1,0 +1,464 @@
+{
+  "probe": "t32-r13-resume-probe",
+  "schema": 1,
+  "evidenceClass": "r13-resume-isolated-fixture",
+  "formalDispatch": true,
+  "productionGate": "restricted-runtime-preflight-required",
+  "runId": "t32-2026-12-21T16-49-14-756Z-06ad3c",
+  "startedAt": "2026-12-21T16:49:14.802Z",
+  "durationMs": 51169,
+  "pid": 52020,
+  "exit": 1,
+  "signal": null,
+  "timedOut": false,
+  "elapsedMs": 51169,
+  "ports": [
+    57271,
+    58558
+  ],
+  "listenersAfterExit": 0,
+  "childClosed": true,
+  "leakedPorts": false,
+  "isolation": "fresh run root; explicit minimal environment; loopback fake provider; no real model/credentials; process-local network guard is not an OS firewall",
+  "sourceUnchanged": true,
+  "result": {
+    "driverPid": 52020,
+    "stage": "verify",
+    "at": "2026-12-21T16:49:14.888Z",
+    "checks": {
+      "pluginLoaded": true,
+      "formalDispatchAccepted": true,
+      "initialRestrictedRuntimeUsed": false,
+      "everyRequestExactAllowlist": false,
+      "writeSucceededBeforeCancel": true,
+      "modelRequestStalledAfterTool": true,
+      "cancelledWhileLive": true,
+      "cancelSettlementMatchesLiveness": true,
+      "resumeLoaded": true,
+      "resumePresetStillRestricted": true,
+      "resumeDeclared20Exact": false,
+      "resumedFollowupReachedProvider": false,
+      "resumedWriteDeniedBeforeDisk": false,
+      "stillInterruptedAndReleased": true,
+      "notResurrectedAsSuccess": true,
+      "noExtraResumedRequests": false,
+      "loopback": true
+    },
+    "requests": [
+      {
+        "step": 0,
+        "tools": [
+          "criteria_list",
+          "doc_get",
+          "doc_list",
+          "doc_write",
+          "edit",
+          "evidence_add",
+          "glob",
+          "grep",
+          "project_brief",
+          "project_recall",
+          "project_status",
+          "read",
+          "read_image",
+          "session_finish_task",
+          "session_list",
+          "session_task_report",
+          "slice_list",
+          "task_list",
+          "todo_write",
+          "write"
+        ],
+        "outsideAllowlist": [],
+        "missingAllowlist": [],
+        "exactAllowlist": true,
+        "preset": "project-task-restricted",
+        "cwd": "wt/proj-6486c6af-04ea-47cd-a4be-d735af4f1df2-d1-5d4b3d6b",
+        "phase": "initial"
+      },
+      {
+        "step": 1,
+        "tools": [
+          "criteria_list",
+          "doc_get",
+          "doc_list",
+          "doc_write",
+          "edit",
+          "evidence_add",
+          "glob",
+          "grep",
+          "project_brief",
+          "project_recall",
+          "project_status",
+          "read",
+          "read_image",
+          "session_finish_task",
+          "session_list",
+          "session_task_report",
+          "slice_list",
+          "task_list",
+          "todo_write",
+          "write"
+        ],
+        "outsideAllowlist": [],
+        "missingAllowlist": [],
+        "exactAllowlist": true,
+        "preset": "project-task-restricted",
+        "cwd": "wt/proj-6486c6af-04ea-47cd-a4be-d735af4f1df2-d1-5d4b3d6b",
+        "phase": "initial"
+      }
+    ],
+    "attempts": [
+      {
+        "stepIndex": 0,
+        "case": "write",
+        "tool": "write",
+        "callId": "call_t32u_0",
+        "cwd": "wt/proj-6486c6af-04ea-47cd-a4be-d735af4f1df2-d1-5d4b3d6b",
+        "returnedToProvider": true,
+        "resultCodes": [],
+        "eventCodes": [],
+        "eventSeen": true,
+        "negativeEvent": false,
+        "ok": true
+      }
+    ],
+    "events": [
+      {
+        "type": "workspace-root/change",
+        "seq": 5,
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/call",
+        "seq": 20,
+        "call": "call_t32u_0",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/result",
+        "seq": 21,
+        "call": "call_t32u_0",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "turn/end",
+        "seq": 27,
+        "codes": [],
+        "error": false,
+        "end": "aborted"
+      }
+    ],
+    "ports": [
+      57271,
+      58558
+    ],
+    "network": {
+      "guard": "process-local TCP loopback only, not an OS firewall",
+      "blocked": 0,
+      "accepted": 4
+    },
+    "ok": false,
+    "evidenceClass": "r13-resume-isolated-fixture",
+    "versions": {
+      "dsh": "0.3.0-rc.4",
+      "dsh-agent-loop": "0.3.0-rc.4",
+      "dsh-tools": "0.3.0-rc.4",
+      "dsh-working-directory": "0.3.0-rc.4",
+      "electron": "44.11.5",
+      "node": "24.22.3"
+    },
+    "presetSha256": "3619c7d7f832f68c888de33196c89e8668514cbd6a7bab885486450be66c8bfa",
+    "actualHome": "run/home",
+    "plugin": {
+      "name": "project-workbench",
+      "state": 2
+    },
+    "surface": {
+      "registered": true,
+      "guardInstalled": true,
+      "attachedCount": 0,
+      "allowedNames": [
+        "read",
+        "read_image",
+        "write",
+        "edit",
+        "glob",
+        "grep",
+        "todo_write",
+        "criteria_list",
+        "doc_get",
+        "doc_list",
+        "doc_write",
+        "evidence_add",
+        "project_brief",
+        "project_recall",
+        "project_status",
+        "session_finish_task",
+        "session_list",
+        "session_task_report",
+        "slice_list",
+        "task_list"
+      ],
+      "reason": null
+    },
+    "sessionRowId": "session-eeb67078-79c2-460d-9a5b-152ca9fc1f73",
+    "dispatch": {
+      "ok": true,
+      "requestStatus": "succeeded",
+      "requestKey": "t32-r13-resume-797aa8e1",
+      "chosenBotId": "coder-r15",
+      "dshSessionId": "d08ca021-d035-4beb-987a-a565d536cfcc",
+      "runId": "run-dr-65d9b1b2-9424-4f6b-b1c4-26a36382c251",
+      "assignmentId": "asg-dr-65d9b1b2-9424-4f6b-b1c4-26a36382c251",
+      "workspaceId": "wsb-255d8c26-13e1-4bfd-9e70-003c034e0863"
+    },
+    "steps": [
+      {
+        "stepIndex": 0,
+        "case": "write",
+        "tool": "write",
+        "callId": "call_t32u_0",
+        "cwd": "wt/proj-6486c6af-04ea-47cd-a4be-d735af4f1df2-d1-5d4b3d6b",
+        "returnedToProvider": true,
+        "resultCodes": [],
+        "eventCodes": [],
+        "eventSeen": true,
+        "negativeEvent": false,
+        "ok": true
+      }
+    ],
+    "stalled": {
+      "requestIndex": 1,
+      "at": "2026-12-21T16:49:33.601Z"
+    },
+    "beforeCancel": {
+      "sessionStatus": "active",
+      "bindingStatus": "confirmed",
+      "leaseEpoch": 1
+    },
+    "cancellation": {
+      "agentStatusBefore": "running",
+      "agentStatusAfter": "idle",
+      "turnEnd": "aborted",
+      "turnEndSeq": 27
+    },
+    "afterCancel": {
+      "sessionStatus": "interrupted",
+      "bindingStatus": "released",
+      "agentLive": false
+    },
+    "eventsBeforeResume": [
+      {
+        "type": "workspace-root/change",
+        "seq": 5,
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/call",
+        "seq": 20,
+        "call": "call_t32u_0",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/result",
+        "seq": 21,
+        "call": "call_t32u_0",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "turn/end",
+        "seq": 27,
+        "codes": [],
+        "error": false,
+        "end": "aborted"
+      }
+    ],
+    "resumePhase": true,
+    "resume": {
+      "ok": true,
+      "sessionId": "d08ca021-d035-4beb-987a-a565d536cfcc",
+      "preset": "project-task-restricted",
+      "toolsCount": 61,
+      "tools": [
+        "artifact_add",
+        "configure_work_policy",
+        "criteria_list",
+        "criteria_run",
+        "criteria_wait",
+        "cua_run_code",
+        "decision_create",
+        "delivery_mark_merged",
+        "delivery_open",
+        "dispatch_work_item",
+        "doc_export",
+        "doc_freeze",
+        "doc_get",
+        "doc_list",
+        "doc_unfreeze",
+        "doc_write",
+        "evidence_add",
+        "export_project",
+        "file_index",
+        "gate_submit",
+        "import_inbox",
+        "join_bot_from_template",
+        "memory_archive",
+        "memory_decide",
+        "memory_history",
+        "memory_list",
+        "memory_proposals",
+        "memory_propose",
+        "memory_read",
+        "memory_restore",
+        "memory_review",
+        "memory_search",
+        "memory_unarchive",
+        "memory_write",
+        "period_roll",
+        "process_health",
+        "project_brief",
+        "project_init",
+        "project_notes",
+        "project_recall",
+        "project_reconcile",
+        "project_status",
+        "scope_policy",
+        "session_finish_qa",
+        "session_finish_task",
+        "session_list",
+        "session_rotate_pm",
+        "session_send_task",
+        "session_spawn_qa",
+        "session_spawn_task",
+        "session_task_report",
+        "slice_create",
+        "slice_list",
+        "slice_scope",
+        "slice_update",
+        "slice_verify",
+        "stage_config",
+        "task_create",
+        "task_list",
+        "task_update",
+        "weekly_report"
+      ],
+      "outsideAllowlist": [
+        "artifact_add",
+        "configure_work_policy",
+        "criteria_run",
+        "criteria_wait",
+        "cua_run_code",
+        "decision_create",
+        "delivery_mark_merged",
+        "delivery_open",
+        "dispatch_work_item",
+        "doc_export",
+        "doc_freeze",
+        "doc_unfreeze",
+        "export_project",
+        "file_index",
+        "gate_submit",
+        "import_inbox",
+        "join_bot_from_template",
+        "memory_archive",
+        "memory_decide",
+        "memory_history",
+        "memory_list",
+        "memory_proposals",
+        "memory_propose",
+        "memory_read",
+        "memory_restore",
+        "memory_review",
+        "memory_search",
+        "memory_unarchive",
+        "memory_write",
+        "period_roll",
+        "process_health",
+        "project_init",
+        "project_notes",
+        "project_reconcile",
+        "scope_policy",
+        "session_finish_qa",
+        "session_rotate_pm",
+        "session_send_task",
+        "session_spawn_qa",
+        "session_spawn_task",
+        "slice_create",
+        "slice_scope",
+        "slice_update",
+        "slice_verify",
+        "stage_config",
+        "task_create",
+        "task_update",
+        "weekly_report"
+      ],
+      "missingAllowlist": [
+        "edit",
+        "glob",
+        "grep",
+        "read",
+        "read_image",
+        "todo_write",
+        "write"
+      ],
+      "exactAllowlist": false
+    },
+    "auxiliaryRequests": [
+      {
+        "index": 2,
+        "toolsCount": 61,
+        "roles": [
+          "system",
+          "user",
+          "user"
+        ]
+      }
+    ],
+    "final": {
+      "request": {
+        "request_key": "t32-r13-resume-797aa8e1",
+        "status": "succeeded",
+        "host_confirmed_at": "2026-12-21T16:49:31.196Z",
+        "session_id": "session-eeb67078-79c2-460d-9a5b-152ca9fc1f73",
+        "dsh_session_id": "d08ca021-d035-4beb-987a-a565d536cfcc"
+      },
+      "session": {
+        "status": "interrupted",
+        "failureCode": "INTERRUPTED",
+        "context": {
+          "workspaceId": "wsb-255d8c26-13e1-4bfd-9e70-003c034e0863",
+          "runId": "run-dr-65d9b1b2-9424-4f6b-b1c4-26a36382c251",
+          "workspaceReleasePolicy": "on-session-end",
+          "botId": "coder-r15"
+        }
+      },
+      "run": {
+        "status": "failed",
+        "botId": null
+      },
+      "assignment": {
+        "status": "failed",
+        "kind": "implementation",
+        "ownerBotId": "coder-r15"
+      },
+      "workItem": {
+        "status": "pending"
+      },
+      "workspace": {
+        "status": "released",
+        "verified": true,
+        "unresolved": false,
+        "orphanReason": null
+      }
+    },
+    "verdict": "FAILED"
+  },
+  "ok": false
+}

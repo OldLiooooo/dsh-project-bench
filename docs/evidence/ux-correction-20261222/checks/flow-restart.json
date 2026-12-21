@@ -1,0 +1,17 @@
+{
+  "aHeroAfterRestart": "当前项目：验收 A · 北极星 · 当前 PM：北极星 PM\n\n继续和项目 PM 对话\n\n直接说说你想完成什么。PM 会理解需求、组织团队，并在需要你决定时来问你。\n\n继续和项目 PM 对话\n查看 PM 设置\n查看当前对话信息",
+  "opened": true,
+  "conversationHasA02Reply": true,
+  "conversationHasA01": true,
+  "bindingAfterRestart": {
+    "dshSessionId": "session-6e92ea99-43cd-404a-bb9f-3db295a1b2be",
+    "generation": 1,
+    "bindingId": "bmb-45753e0f-dc07-42b8-96d7-662c441d9646"
+  },
+  "init": {
+    "hasGuide": true,
+    "hasPlainDescription": true,
+    "hasReassurance": true
+  },
+  "initScreenshot": "91-uninitialized.png"
+}

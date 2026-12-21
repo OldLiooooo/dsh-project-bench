@@ -1,0 +1,1236 @@
+{
+  "probe": "adr-delivery-write-probe",
+  "schema": "adr-delivery-write-probe.v1",
+  "startedAt": "2026-12-19T22:43:33.917Z",
+  "isolation": {
+    "base": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\write-run-2026-12-19T22-43-33-902Z-3979cb",
+    "home": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\write-run-2026-12-19T22-43-33-902Z-3979cb\\home",
+    "trees": {
+      "main": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\write-run-2026-12-19T22-43-33-902Z-3979cb\\tree-main",
+      "alt": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\write-run-2026-12-19T22-43-33-902Z-3979cb\\tree-alt",
+      "third": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\write-run-2026-12-19T22-43-33-902Z-3979cb\\tree-third"
+    },
+    "note": "全部为合成空目录；本地假 provider；不访问 ~/.dsh"
+  },
+  "runtime": {
+    "electron": "44.11.5",
+    "node": "24.22.3",
+    "dsh": "0.3.0-rc.4",
+    "agentLoop": "0.3.0-rc.4",
+    "subagent": "0.3.0-rc.4",
+    "tools": "0.3.0-rc.4",
+    "toolFs": "0.3.0-rc.4",
+    "toolPwsh": "0.3.0-rc.4",
+    "jobsLocal": "0.3.0-rc.4",
+    "session": "0.3.0-rc.4",
+    "subagentSurface": {
+      "serviceKeys": [
+        "ctx",
+        "name",
+        "typertRemote",
+        "config",
+        "providers",
+        "manager",
+        "emitLifecycle"
+      ],
+      "supportsChildCwd": null,
+      "supportsCwd": null,
+      "capabilities": null,
+      "methods": {
+        "getActivation": "undefined",
+        "stopActivation": "undefined",
+        "cancel": "undefined",
+        "interrupt": "function",
+        "drainDescendants": "function"
+      }
+    },
+    "modelCalls": [
+      {
+        "index": 0,
+        "roles": [
+          "system",
+          "user",
+          "user"
+        ],
+        "marker": "WRITE_PWSH_DEFAULT",
+        "toolCount": 8,
+        "hasPwsh": true,
+        "hasWrite": true
+      },
+      {
+        "index": 1,
+        "roles": [
+          "user",
+          "user",
+          "assistant",
+          "tool"
+        ],
+        "marker": "WRITE_PWSH_DEFAULT",
+        "toolCount": 8,
+        "hasPwsh": true,
+        "hasWrite": true
+      },
+      {
+        "index": 2,
+        "roles": [
+          "system",
+          "user",
+          "user"
+        ],
+        "marker": "WRITE_PWSH_DEFAULT",
+        "toolCount": 1,
+        "hasPwsh": false,
+        "hasWrite": false
+      },
+      {
+        "index": 3,
+        "roles": [
+          "system",
+          "user",
+          "user",
+          "user"
+        ],
+        "marker": null,
+        "toolCount": 8,
+        "hasPwsh": true,
+        "hasWrite": true
+      },
+      {
+        "index": 4,
+        "roles": [
+          "user",
+          "assistant",
+          "user",
+          "user"
+        ],
+        "marker": "WRITE_PWSH_ALT",
+        "toolCount": 8,
+        "hasPwsh": true,
+        "hasWrite": true
+      },
+      {
+        "index": 5,
+        "roles": [
+          "user",
+          "user",
+          "assistant",
+          "tool"
+        ],
+        "marker": "WRITE_PWSH_ALT",
+        "toolCount": 8,
+        "hasPwsh": true,
+        "hasWrite": true
+      },
+      {
+        "index": 6,
+        "roles": [
+          "tool",
+          "assistant",
+          "user",
+          "user"
+        ],
+        "marker": "WRITE_FS_ALT",
+        "toolCount": 8,
+        "hasPwsh": true,
+        "hasWrite": true
+      },
+      {
+        "index": 7,
+        "roles": [
+          "user",
+          "user",
+          "assistant",
+          "tool"
+        ],
+        "marker": "WRITE_FS_ALT",
+        "toolCount": 8,
+        "hasPwsh": true,
+        "hasWrite": true
+      },
+      {
+        "index": 8,
+        "roles": [
+          "tool",
+          "assistant",
+          "user",
+          "user"
+        ],
+        "marker": "WRITE_WORKDIR_THIRD",
+        "toolCount": 8,
+        "hasPwsh": true,
+        "hasWrite": true
+      },
+      {
+        "index": 9,
+        "roles": [
+          "assistant",
+          "user",
+          "user",
+          "user"
+        ],
+        "marker": "WRITE_FS_ALT",
+        "toolCount": 1,
+        "hasPwsh": false,
+        "hasWrite": false
+      },
+      {
+        "index": 10,
+        "roles": [
+          "user",
+          "user",
+          "assistant",
+          "tool"
+        ],
+        "marker": "WRITE_WORKDIR_THIRD",
+        "toolCount": 8,
+        "hasPwsh": true,
+        "hasWrite": true
+      },
+      {
+        "index": 11,
+        "roles": [
+          "user",
+          "user",
+          "assistant",
+          "user"
+        ],
+        "marker": "WRITE_WORKDIR_THIRD",
+        "toolCount": 1,
+        "hasPwsh": false,
+        "hasWrite": false
+      },
+      {
+        "index": 12,
+        "roles": [
+          "tool",
+          "assistant",
+          "user",
+          "user"
+        ],
+        "marker": "WRITE_BG_JOB",
+        "toolCount": 8,
+        "hasPwsh": true,
+        "hasWrite": true
+      },
+      {
+        "index": 13,
+        "roles": [
+          "user",
+          "user",
+          "assistant",
+          "tool"
+        ],
+        "marker": "WRITE_BG_JOB",
+        "toolCount": 8,
+        "hasPwsh": true,
+        "hasWrite": true
+      },
+      {
+        "index": 14,
+        "roles": [
+          "assistant",
+          "user",
+          "assistant",
+          "user"
+        ],
+        "marker": "WRITE_WORKDIR_THIRD",
+        "toolCount": 1,
+        "hasPwsh": false,
+        "hasWrite": false
+      }
+    ]
+  },
+  "sourceHashes": {
+    "workbench/host/orchestration.js": "e2b8cc87ee3a0973",
+    "workbench/host/unified-dispatch.js": "497987f453431a6e",
+    "workbench/host/tools/pm-tools.js": "0692c9d4efe0c576",
+    "workbench/runtime/dsh/session-adapter.js": "032eb2639377577d",
+    "workbench/cordis.patch.yml": "b7b6f39736db73d3",
+    "workbench/presets/project-task.md": "3fca12efc443c10f",
+    "workbench/presets/project-qa.md": null
+  },
+  "staticAudit": {
+    "startActivationCallSites": [
+      {
+        "file": "workbench/host/orchestration.js",
+        "line": 675,
+        "firstLine": "activation = await ctx.subagents.startActivation({",
+        "passesCwd": true,
+        "passesAgentOptionsCwd": false,
+        "blockPreview": "activation = await ctx.subagents.startActivation({ delivery: 'parent', provider: 'spawn', childId: dshSessionId, label: name, prompt: [{ type: 'text', text: assignment.text }], parent: parentAgent, agentPreset: presetForRole(role), ...(workspace ? { cwd: workspace.canonicalRoot } : {}), ...(Object.keys(agentOptions).length > 0 ? { agentOptions } : {}), signal, }) if (workspace) assertActivatedWorkspace(ctx, deps, activation, dshSessionId, workspace) } catch (error) { const detail = String(error && error.message ? error.message : error)"
+      },
+      {
+        "file": "workbench/host/orchestration.js",
+        "line": 771,
+        "firstLine": "const qaActivation = await ctx.subagents.startActivation({",
+        "passesCwd": true,
+        "passesAgentOptionsCwd": true,
+        "blockPreview": "const qaActivation = await ctx.subagents.startActivation({ delivery: 'parent', provider: 'spawn', childId: dshSessionId, label: name, prompt: [{ type: 'text', text }], parent: parentAgent, agentPreset: 'project-qa', signal, cwd: qaWorkspace.canonicalRoot, ...(Object.keys(agentOptions).length > 0 ? { agentOptions } : {}), }) assertActivatedWorkspace(ctx, deps, qaActivation, dshSessionId, qaWorkspace) } catch (error) { const detail = String(error && error.message ? error.message : error) if (error && error.code === 'WORKSPACE_UNCONFIRMED') { try { await bestEffortStopActivation(ctx, dshSessionId) } catch { /* 保留原始核实失败 */ } } try { deps.store.endSession(db, { id: session.id, status: 'failed', failureCode: error && error.code === 'WORKSPACE_UNCONFIRMED' ? 'WORKSPACE_UNCONFIRMED' : 'SPAWN_FAILED', failureDetail: detail }) } catch (cleanupError) { /* 保留原始错误 */ } if (error && error.code === 'WORKSPACE_UNCONFIRMED') throw fail('WORKSPACE_UNCONFIRMED', detail, { ...(error.details || {}), sessionId: session.id, preHostStart: false }) throw fail('SPAWN_FAILED', '拉起验收会话失败：' + detail, { sessionId: session.id }) } return { session, dshSessionId, name, text, workspace: qaWorkspace }"
+      },
+      {
+        "file": "workbench/host/tools/pm-tools.js",
+        "line": 764,
+        "firstLine": "await ctx.subagents.startActivation({",
+        "passesCwd": false,
+        "passesAgentOptionsCwd": false,
+        "blockPreview": "await ctx.subagents.startActivation({ delivery: 'parent', provider: 'spawn', childId: dshSessionId, label: name, prompt: [{ type: 'text', text: text }], parent: _exec && _exec.agent, agentPreset: 'project-qa', signal: _exec && _exec.signal, }) } catch (error) { const detail = String(error && error.message ? error.message : error) try { deps.store.endSession(actor.db, { id: session.id, status: 'failed', failureCode: 'SPAWN_FAILED', failureDetail: detail }) } catch (cleanupError) { /* 保留原始错误 */ }"
+      }
+    ],
+    "presets": {
+      "project-office": {
+        "declarationLine": 36,
+        "plugins": [
+          {
+            "id": "persona",
+            "line": 41,
+            "disabledExpr": null,
+            "config": {
+              "prefix": ">-"
+            }
+          },
+          {
+            "id": "agent-instructions",
+            "line": 61,
+            "disabledExpr": null,
+            "config": {
+              "maxBytes": "65536"
+            }
+          },
+          {
+            "id": "time-context",
+            "line": 65,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "skill-filesystem",
+            "line": 69,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "tool-skill",
+            "line": 71,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "tool-ask-user",
+            "line": 73,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "tool-todo",
+            "line": 75,
+            "disabledExpr": null,
+            "config": {
+              "allowParallelInProgress": "true"
+            }
+          },
+          {
+            "id": "present",
+            "line": 79,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "compaction",
+            "line": 81,
+            "disabledExpr": null,
+            "config": {
+              "compaction": "true",
+              "toolResultPruner": "true"
+            }
+          }
+        ]
+      },
+      "project-task": {
+        "declarationLine": 104,
+        "plugins": [
+          {
+            "id": "persona",
+            "line": 109,
+            "disabledExpr": null,
+            "config": {
+              "prefix": ">-"
+            }
+          },
+          {
+            "id": "agent-instructions",
+            "line": 116,
+            "disabledExpr": null,
+            "config": {
+              "maxBytes": "65536"
+            }
+          },
+          {
+            "id": "time-context",
+            "line": 120,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "tool-bash",
+            "line": 122,
+            "disabledExpr": "!!js process.platform === 'win32'",
+            "config": {}
+          },
+          {
+            "id": "tool-pwsh",
+            "line": 125,
+            "disabledExpr": "!!js process.platform !== 'win32'",
+            "config": {}
+          },
+          {
+            "id": "tool-fs",
+            "line": 128,
+            "disabledExpr": null,
+            "config": {
+              "read": "true",
+              "readImage": "true",
+              "write": "true",
+              "edit": "true",
+              "applyPatch": "false"
+            }
+          },
+          {
+            "id": "tool-fs-search",
+            "line": 136,
+            "disabledExpr": null,
+            "config": {
+              "sampleOverCapGlobResults": "false"
+            }
+          },
+          {
+            "id": "tool-jobs",
+            "line": 140,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "skill-filesystem",
+            "line": 142,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "tool-skill",
+            "line": 144,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "compaction",
+            "line": 146,
+            "disabledExpr": null,
+            "config": {
+              "compaction": "true",
+              "toolResultPruner": "true"
+            }
+          },
+          {
+            "id": "delegation",
+            "line": 163,
+            "disabledExpr": null,
+            "config": {
+              "workflowEngine": "true"
+            }
+          },
+          {
+            "id": "tool-todo",
+            "line": 178,
+            "disabledExpr": null,
+            "config": {
+              "allowParallelInProgress": "true"
+            }
+          },
+          {
+            "id": "tool-web",
+            "line": 182,
+            "disabledExpr": null,
+            "config": {
+              "fetch": "true",
+              "searchTimeoutMs": "60000"
+            }
+          },
+          {
+            "id": "present",
+            "line": 187,
+            "disabledExpr": null,
+            "config": {}
+          }
+        ]
+      },
+      "project-qa": {
+        "declarationLine": 197,
+        "plugins": [
+          {
+            "id": "persona",
+            "line": 202,
+            "disabledExpr": null,
+            "config": {
+              "prefix": ">-"
+            }
+          },
+          {
+            "id": "agent-instructions",
+            "line": 212,
+            "disabledExpr": null,
+            "config": {
+              "maxBytes": "65536"
+            }
+          },
+          {
+            "id": "time-context",
+            "line": 216,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "tool-fs",
+            "line": 219,
+            "disabledExpr": null,
+            "config": {
+              "read": "true",
+              "readImage": "true",
+              "write": "false",
+              "edit": "false",
+              "applyPatch": "false"
+            }
+          },
+          {
+            "id": "tool-fs-search",
+            "line": 227,
+            "disabledExpr": null,
+            "config": {
+              "sampleOverCapGlobResults": "false"
+            }
+          },
+          {
+            "id": "tool-bash",
+            "line": 232,
+            "disabledExpr": "!!js process.platform === 'win32'",
+            "config": {}
+          },
+          {
+            "id": "tool-pwsh",
+            "line": 235,
+            "disabledExpr": "!!js process.platform !== 'win32'",
+            "config": {}
+          },
+          {
+            "id": "tool-jobs",
+            "line": 238,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "skill-filesystem",
+            "line": 240,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "tool-skill",
+            "line": 242,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "compaction",
+            "line": 244,
+            "disabledExpr": null,
+            "config": {
+              "compaction": "true",
+              "toolResultPruner": "true"
+            }
+          },
+          {
+            "id": "tool-todo",
+            "line": 261,
+            "disabledExpr": null,
+            "config": {
+              "allowParallelInProgress": "true"
+            }
+          },
+          {
+            "id": "present",
+            "line": 265,
+            "disabledExpr": null,
+            "config": {}
+          }
+        ]
+      },
+      "project-research": {
+        "declarationLine": 284,
+        "plugins": [
+          {
+            "id": "persona",
+            "line": 289,
+            "disabledExpr": null,
+            "config": {
+              "prefix": ">-"
+            }
+          },
+          {
+            "id": "agent-instructions",
+            "line": 301,
+            "disabledExpr": null,
+            "config": {
+              "maxBytes": "65536"
+            }
+          },
+          {
+            "id": "time-context",
+            "line": 305,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "tool-fs",
+            "line": 308,
+            "disabledExpr": null,
+            "config": {
+              "read": "true",
+              "readImage": "true",
+              "write": "false",
+              "edit": "false",
+              "applyPatch": "false"
+            }
+          },
+          {
+            "id": "tool-fs-search",
+            "line": 316,
+            "disabledExpr": null,
+            "config": {
+              "sampleOverCapGlobResults": "false"
+            }
+          },
+          {
+            "id": "tool-bash",
+            "line": 321,
+            "disabledExpr": "!!js process.platform === 'win32'",
+            "config": {}
+          },
+          {
+            "id": "tool-pwsh",
+            "line": 324,
+            "disabledExpr": "!!js process.platform !== 'win32'",
+            "config": {}
+          },
+          {
+            "id": "tool-jobs",
+            "line": 327,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "skill-filesystem",
+            "line": 329,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "tool-skill",
+            "line": 331,
+            "disabledExpr": null,
+            "config": {}
+          },
+          {
+            "id": "tool-web",
+            "line": 333,
+            "disabledExpr": null,
+            "config": {
+              "fetch": "true",
+              "searchTimeoutMs": "60000"
+            }
+          },
+          {
+            "id": "compaction",
+            "line": 338,
+            "disabledExpr": null,
+            "config": {
+              "compaction": "true",
+              "toolResultPruner": "true"
+            }
+          },
+          {
+            "id": "tool-todo",
+            "line": 355,
+            "disabledExpr": null,
+            "config": {
+              "allowParallelInProgress": "true"
+            }
+          },
+          {
+            "id": "present",
+            "line": 359,
+            "disabledExpr": null,
+            "config": {}
+          }
+        ]
+      }
+    }
+  },
+  "scenarios": {
+    "default_no_cwd": {
+      "activationKeys": [
+        "childId",
+        "name",
+        "result",
+        "dispose",
+        "messageId"
+      ],
+      "activationHasCwd": false,
+      "activationHasAgent": false,
+      "childId": "probe-child-default",
+      "messageIdPresent": true,
+      "headerCwd": null,
+      "headerCwdFromSnapshot": null,
+      "workingDirectoryProjection": null,
+      "workspaceRootExpected": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\write-run-2026-12-19T22-43-33-902Z-3979cb\\tree-main",
+      "relevantSessionEvents": [],
+      "trace": {
+        "toolCalls": [],
+        "toolResults": [],
+        "assistants": [],
+        "turnEnds": []
+      },
+      "files": {
+        "mainMarkerExists": true,
+        "mainMarkerContent": "default-child",
+        "altHasMarker": false
+      },
+      "liveAgentAfterTurn": false,
+      "traceFromPersistedLog": {
+        "toolCalls": [
+          {
+            "seq": 15,
+            "turn": 1,
+            "step": 1,
+            "name": "pwsh",
+            "arguments": "{\"description\":\"probe default cwd write\",\"command\":\"Set-Content -Path 'default-cwd-marker.txt' -Value 'default-child'; Write-Output 'WROTE-DEFAULT'\"}"
+          }
+        ],
+        "toolResults": [
+          {
+            "seq": 18,
+            "turn": 1,
+            "step": 1,
+            "callName": "pwsh",
+            "isError": false,
+            "text": "WROTE-DEFAULT\r\n",
+            "error": null
+          }
+        ],
+        "assistants": [
+          {
+            "seq": 14,
+            "turn": 1,
+            "step": 1,
+            "blocks": [
+              "tool-call"
+            ],
+            "textPreview": ""
+          },
+          {
+            "seq": 21,
+            "turn": 1,
+            "step": 2,
+            "blocks": [
+              "text"
+            ],
+            "textPreview": "TOOL-ROUND-FINISHED-WRITE_PWSH_DEFAULT"
+          }
+        ],
+        "turnEnds": [
+          {
+            "seq": 23,
+            "turn": 1,
+            "reason": {
+              "kind": "completed"
+            }
+          }
+        ]
+      },
+      "headerCwdFromLog": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\write-run-2026-12-19T22-43-33-902Z-3979cb\\tree-main",
+      "visibleToolsFromLog": [
+        "cua_run_code",
+        "edit",
+        "job_kill",
+        "job_list",
+        "job_output",
+        "pwsh",
+        "read",
+        "write"
+      ]
+    },
+    "explicit_cwd": {
+      "activationKeys": [
+        "childId",
+        "name",
+        "result",
+        "dispose",
+        "messageId"
+      ],
+      "activationHasCwd": false,
+      "activationHasAgent": false,
+      "childId": "probe-child-alt",
+      "headerCwd": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\write-run-2026-12-19T22-43-33-902Z-3979cb\\tree-main",
+      "headerCwdDuringStart": null,
+      "workingDirectoryProjection": null,
+      "workingDirectoryFromLog": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\write-run-2026-12-19T22-43-33-902Z-3979cb\\tree-alt",
+      "workspaceRootExpected": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\write-run-2026-12-19T22-43-33-902Z-3979cb\\tree-alt",
+      "headerEqualsProjection": false,
+      "visibleToolsFromRequestHeader": [
+        "cua_run_code",
+        "edit",
+        "job_kill",
+        "job_list",
+        "job_output",
+        "pwsh",
+        "read",
+        "write"
+      ],
+      "initialEvents": [],
+      "sessionEventTypes": [
+        "agent-preset/selected",
+        "subagent/descriptor",
+        "model/selection",
+        "sandbox/mode",
+        "approval/policy",
+        "workspace-root/change",
+        "agent/inbox/spliced",
+        "agent/inbox/spliced",
+        "turn/start",
+        "agent/inbox/spliced",
+        "agent/inbox/spliced",
+        "step/start",
+        "system/message",
+        "user/message",
+        "user/message",
+        "user/message",
+        "request/header",
+        "request/context",
+        "assistant/message",
+        "step/end",
+        "turn/end",
+        "session/end-seed",
+        "agent/inbox/spliced",
+        "turn/start",
+        "agent/inbox/spliced",
+        "step/start",
+        "user/message",
+        "user/message",
+        "request/header",
+        "assistant/message",
+        "tool/call",
+        "job/registered",
+        "job/settled",
+        "tool/result",
+        "step/end",
+        "step/start",
+        "assistant/message",
+        "step/end",
+        "turn/end",
+        "session/end-seed",
+        "agent/inbox/spliced",
+        "turn/start",
+        "agent/inbox/spliced",
+        "step/start",
+        "user/message",
+        "user/message",
+        "request/header",
+        "assistant/message",
+        "tool/call",
+        "tool/result",
+        "step/end",
+        "step/start",
+        "assistant/message",
+        "step/end",
+        "turn/end",
+        "session/end-seed",
+        "agent/inbox/spliced",
+        "turn/start",
+        "agent/inbox/spliced",
+        "step/start",
+        "user/message",
+        "user/message",
+        "request/header",
+        "assistant/message",
+        "tool/call",
+        "job/registered",
+        "job/settled",
+        "tool/result",
+        "step/end",
+        "step/start",
+        "assistant/message",
+        "step/end",
+        "turn/end",
+        "session/end-seed",
+        "agent/inbox/spliced",
+        "turn/start",
+        "agent/inbox/spliced",
+        "step/start",
+        "user/message",
+        "user/message",
+        "request/header",
+        "assistant/message",
+        "tool/call",
+        "job/registered",
+        "tool/result",
+        "step/end",
+        "step/start",
+        "assistant/attempt",
+        "step/end",
+        "turn/end",
+        "job/settled"
+      ],
+      "visibleToolsForChild": null,
+      "visibleToolCount": null,
+      "trace": {
+        "toolCalls": [
+          {
+            "seq": 30,
+            "turn": 2,
+            "step": 1,
+            "name": "pwsh",
+            "arguments": "{\"description\":\"probe explicit cwd write\",\"command\":\"Set-Content -Path 'explicit-cwd-marker.txt' -Value 'alt-child'; Write-Output 'WROTE-ALT'\"}"
+          },
+          {
+            "seq": 48,
+            "turn": 3,
+            "step": 1,
+            "name": "write",
+            "arguments": "{\"file_path\":\"fs-write-marker.txt\",\"content\":\"from-fs-write\",\"description\":\"probe fs write\"}"
+          },
+          {
+            "seq": 64,
+            "turn": 4,
+            "step": 1,
+            "name": "pwsh",
+            "arguments": "{\"workdir\":\"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workbench\\\\tests\\\\probes\\\\.artifacts\\\\adr-delivery-probe\\\\write-run-2026-12-19T22-43-33-902Z-3979cb\\\\tree-third\",\"description\":\"probe model supplied workdir wri…"
+          },
+          {
+            "seq": 82,
+            "turn": 5,
+            "step": 1,
+            "name": "pwsh",
+            "arguments": "{\"description\":\"probe background write\",\"command\":\"Start-Sleep -Milliseconds 2500; Set-Content -Path 'bg-late-marker.txt' -Value 'late-background'; Write-Output 'BG-DONE'\",\"run_in_background\":true}"
+          }
+        ],
+        "toolResults": [
+          {
+            "seq": 33,
+            "turn": 2,
+            "step": 1,
+            "callName": "pwsh",
+            "isError": false,
+            "text": "WROTE-ALT\r\n",
+            "error": null
+          },
+          {
+            "seq": 49,
+            "turn": 3,
+            "step": 1,
+            "callName": "write",
+            "isError": false,
+            "text": "<path>C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\write-run-2026-12-19T22-43-33-902Z-3979cb\\tree-alt\\fs-write-marker.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>",
+            "error": null
+          },
+          {
+            "seq": 67,
+            "turn": 4,
+            "step": 1,
+            "callName": "pwsh",
+            "isError": false,
+            "text": "WROTE-WORKDIR\r\n[stderr]\nSet-Content : 对路径“C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\write\r\n-run-2026-12-19T22-43-33-902Z-3979cb\\tree-third\\workdir-marker.txt”的访问被拒绝。\r\n所在位置 行:1 字符: 129\r\n+ ... ew($false); Set-Content -Path 'workdir-marker.txt' -Value 'third'; Wr ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : PermissionDenied: (C:\\Users\\oldap\\...kdir-marker.txt:Stri",
+            "error": null
+          },
+          {
+            "seq": 84,
+            "turn": 5,
+            "step": 1,
+            "callName": "pwsh",
+            "isError": false,
+            "text": "started background job pwsh-112ba4e0bd8f412a",
+            "error": null
+          }
+        ],
+        "assistants": [
+          {
+            "seq": 18,
+            "turn": 1,
+            "step": 1,
+            "blocks": [
+              "text"
+            ],
+            "textPreview": "WRITE-PROBE-CHILD-ACK"
+          },
+          {
+            "seq": 29,
+            "turn": 2,
+            "step": 1,
+            "blocks": [
+              "tool-call"
+            ],
+            "textPreview": ""
+          },
+          {
+            "seq": 36,
+            "turn": 2,
+            "step": 2,
+            "blocks": [
+              "text"
+            ],
+            "textPreview": "TOOL-ROUND-FINISHED-WRITE_PWSH_ALT"
+          },
+          {
+            "seq": 47,
+            "turn": 3,
+            "step": 1,
+            "blocks": [
+              "tool-call"
+            ],
+            "textPreview": ""
+          },
+          {
+            "seq": 52,
+            "turn": 3,
+            "step": 2,
+            "blocks": [
+              "text"
+            ],
+            "textPreview": "TOOL-ROUND-FINISHED-WRITE_FS_ALT"
+          },
+          {
+            "seq": 63,
+            "turn": 4,
+            "step": 1,
+            "blocks": [
+              "tool-call"
+            ],
+            "textPreview": ""
+          },
+          {
+            "seq": 70,
+            "turn": 4,
+            "step": 2,
+            "blocks": [
+              "text"
+            ],
+            "textPreview": "TOOL-ROUND-FINISHED-WRITE_WORKDIR_THIRD"
+          },
+          {
+            "seq": 81,
+            "turn": 5,
+            "step": 1,
+            "blocks": [
+              "tool-call"
+            ],
+            "textPreview": ""
+          }
+        ],
+        "turnEnds": [
+          {
+            "seq": 20,
+            "turn": 1,
+            "reason": {
+              "kind": "completed"
+            }
+          },
+          {
+            "seq": 38,
+            "turn": 2,
+            "reason": {
+              "kind": "completed"
+            }
+          },
+          {
+            "seq": 54,
+            "turn": 3,
+            "reason": {
+              "kind": "completed"
+            }
+          },
+          {
+            "seq": 72,
+            "turn": 4,
+            "reason": {
+              "kind": "completed"
+            }
+          },
+          {
+            "seq": 89,
+            "turn": 5,
+            "reason": {
+              "kind": "aborted",
+              "reason": {
+                "kind": "user"
+              }
+            }
+          }
+        ]
+      },
+      "files": {
+        "altPwshMarker": true,
+        "mainPwshMarker": false,
+        "altFsMarker": true,
+        "fsContent": "from-fs-write",
+        "thirdWorkdirMarker": false,
+        "altWorkdirMarker": false
+      },
+      "workdirArg": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\write-run-2026-12-19T22-43-33-902Z-3979cb\\tree-third"
+    },
+    "cancel_background_and_drain": {
+      "beforeCapacity": {
+        "running": 0,
+        "limit": 8
+      },
+      "preCancel": {
+        "bgHoldHeld": true,
+        "liveAgent": true,
+        "status": "running"
+      },
+      "bgHoldHeldIndex": 13,
+      "cancelError": null,
+      "interruptError": null,
+      "backgroundMarkerExistsBeforeDelay": false,
+      "backgroundMarkerAfterWait": false,
+      "backgroundMarkerContent": null,
+      "capacityBeforeDrain": {
+        "running": 0,
+        "limit": 8
+      },
+      "drainError": null,
+      "capacityAfterDrain": {
+        "running": 0,
+        "limit": 8
+      },
+      "childrenAfterDrain": [
+        {
+          "id": "probe-child-default",
+          "liveInAgents": false
+        },
+        {
+          "id": "probe-child-alt",
+          "liveInAgents": false
+        }
+      ],
+      "backgroundToolCall": {
+        "seq": 82,
+        "turn": 5,
+        "step": 1,
+        "name": "pwsh",
+        "arguments": "{\"description\":\"probe background write\",\"command\":\"Start-Sleep -Milliseconds 2500; Set-Content -Path 'bg-late-marker.txt' -Value 'late-background'; Write-Output 'BG-DONE'\",\"run_in_background\":true}"
+      },
+      "backgroundToolResult": {
+        "seq": 84,
+        "turn": 5,
+        "step": 1,
+        "callName": "pwsh",
+        "isError": false,
+        "text": "started background job pwsh-112ba4e0bd8f412a",
+        "error": null
+      },
+      "jobEvents": [
+        {
+          "seq": 31,
+          "type": "job/registered",
+          "jobId": "pwsh-75718f77343d4d1b",
+          "status": null,
+          "outcome": null
+        },
+        {
+          "seq": 32,
+          "type": "job/settled",
+          "jobId": "pwsh-75718f77343d4d1b",
+          "status": "completed",
+          "outcome": null
+        },
+        {
+          "seq": 65,
+          "type": "job/registered",
+          "jobId": "pwsh-bbb4566805ae4922",
+          "status": null,
+          "outcome": null
+        },
+        {
+          "seq": 66,
+          "type": "job/settled",
+          "jobId": "pwsh-bbb4566805ae4922",
+          "status": "completed",
+          "outcome": null
+        },
+        {
+          "seq": 83,
+          "type": "job/registered",
+          "jobId": "pwsh-112ba4e0bd8f412a",
+          "status": null,
+          "outcome": null
+        },
+        {
+          "seq": 90,
+          "type": "job/settled",
+          "jobId": "pwsh-112ba4e0bd8f412a",
+          "status": "killed",
+          "outcome": null
+        }
+      ],
+      "lastTurnEnds": [
+        {
+          "seq": 72,
+          "turn": 4,
+          "reason": {
+            "kind": "completed"
+          }
+        },
+        {
+          "seq": 89,
+          "turn": 5,
+          "reason": {
+            "kind": "aborted",
+            "reason": {
+              "kind": "user"
+            }
+          }
+        }
+      ],
+      "lastAssistants": [
+        {
+          "seq": 70,
+          "turn": 4,
+          "step": 2,
+          "blocks": [
+            "text"
+          ],
+          "textPreview": "TOOL-ROUND-FINISHED-WRITE_WORKDIR_THIRD"
+        },
+        {
+          "seq": 81,
+          "turn": 5,
+          "step": 1,
+          "blocks": [
+            "tool-call"
+          ],
+          "textPreview": ""
+        }
+      ],
+      "note": "在子会话 turn 仍因模型回复被挂起而 running 时调用 agent.cancel({kind:user}) + subagents.interrupt(...)：若 bg-late-marker.txt 仍写成功，则 turn 级取消不会停掉 run_in_background 的进程。"
+    }
+  },
+  "limitations": [],
+  "sourceFacts": {
+    "dshVersion": "0.3.0-rc.4",
+    "subagentCwdAccepted": "dsh-subagent/src/types.ts:152-160 SubagentStartRequest.cwd?: string；manager.ts:510-516 绝对 cwd 直接用，否则相对 parent workingDirectory 解析",
+    "childHeaderVsProjection": "dsh-subagent/src/child-agent.ts:127-143 childSessionMeta 的 cwd 取 parentHeader.cwd；manager.ts:1019-1036 创建后 workingDirectory.set(child, create.cwd) 写 workspace-root/change 并注入 working-directory 通知",
+    "subagentStartReturn": "dsh-subagent/src/types.ts:57-75 + src/index.ts:260-299 startActivation 返回 { childId,name,messageId?,result,dispose }，没有 cwd/agent/session/header",
+    "noCwdCapabilityFieldInSubagentService": "dsh-subagent/src/index.ts 全文无 supportsChildCwd/supportsCwd/getActivation/stopActivation；实测 ctx.subagents 对应属性为 undefined",
+    "interruptScope": "dsh-tool-subagent-control/src/index.ts:124-127 描述“Subagents it started will keep running”；dsh-subagent/src/index.ts:393-410 interrupt 仅取消目标当前 turn；README.zh.md:95 要求根句柄释放前 await drainDescendants([root])",
+    "backgroundJobOwner": "dsh-jobs-local/src/index.ts:661-677 owner.ctx.effect teardown 时才 disposeOwned；dsh-tool-pwsh/src/index.ts:363-377 turn abort 只停止被 waited 的 foreground job；run_in_background:true 返回 jobId 后与 turn 解绑（读 job_kill）",
+    "workerNotSecurityBoundary": "dsh-agent-loop 只给 tools exec 传 AbortSignal；preset 的静态工具面（cordis.patch.yml）不等于物理写边界；pwsh 的 workdir 模型参数在 dsh-tool-pwsh/src/index.ts:183-189 直接采用"
+  },
+  "ok": true,
+  "endedAt": "2026-12-19T22:43:45.971Z"
+}

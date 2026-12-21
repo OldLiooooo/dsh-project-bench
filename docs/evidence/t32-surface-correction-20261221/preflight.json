@@ -1,0 +1,26 @@
+{
+  "preflight": "ok",
+  "startsDsh": false,
+  "exe": "DeepSeek Harness.exe",
+  "asarPresent": true,
+  "gitExe": "git.exe",
+  "runsRoot": "workbench/tests/probes/.artifacts/t32-restricted-host",
+  "plannedFreshRun": "t32-2026-12-21T14-41-39-026Z-bf2f36",
+  "plannedLayout": [
+    "home",
+    "user",
+    "tmp",
+    "roaming",
+    "local",
+    "config",
+    "data",
+    "cache",
+    "cwd",
+    "locks"
+  ],
+  "provider": "loopback 127.0.0.1 ephemeral port only; dummy key",
+  "usesRealModel": false,
+  "usesComputerUse": false,
+  "usesPersonalDshHome": false,
+  "networkIsolationClaim": "process-local loopback guard only, not an OS firewall"
+}

@@ -1,0 +1,586 @@
+{
+  "probe": "t32-restricted-host-probe",
+  "schema": 1,
+  "evidenceClass": "component-fixture",
+  "formalDispatch": false,
+  "productionGate": "RESTRICTED_WRITE_UNAVAILABLE",
+  "runId": "t32-2026-12-21T14-06-04-025Z-52b3ec",
+  "startedAt": "2026-12-21T14:06:04.077Z",
+  "durationMs": 27665,
+  "pid": 53948,
+  "exit": 1,
+  "signal": null,
+  "timedOut": false,
+  "elapsedMs": 27665,
+  "ports": [
+    51409,
+    59482
+  ],
+  "listenersAfterExit": 0,
+  "childClosed": true,
+  "leakedPorts": false,
+  "isolation": "fresh run root; explicit minimal environment; loopback fake provider; no real model/credentials; process-local network guard is not an OS firewall",
+  "sourceUnchanged": true,
+  "result": {
+    "driverPid": 53948,
+    "stage": "verify",
+    "at": "2026-12-21T14:06:04.167Z",
+    "checks": {
+      "workerCreated": true,
+      "pluginLoaded": true,
+      "everyRequestExactAllowlist": true,
+      "writeSucceeded": true,
+      "editSucceeded": true,
+      "scopeDenied": true,
+      "outsideDenied": true,
+      "driftDenied": true,
+      "releaseDenied": true,
+      "terminalCompleted": true,
+      "attribution": false,
+      "leaseLifecycle": true,
+      "loopback": true,
+      "exactTreeChanges": false
+    },
+    "requests": [
+      {
+        "step": 0,
+        "tools": [
+          "criteria_list",
+          "doc_get",
+          "doc_list",
+          "doc_write",
+          "edit",
+          "evidence_add",
+          "glob",
+          "grep",
+          "project_brief",
+          "project_recall",
+          "project_status",
+          "read",
+          "read_image",
+          "session_finish_task",
+          "session_list",
+          "session_task_report",
+          "slice_list",
+          "task_list",
+          "todo_write",
+          "write"
+        ],
+        "outsideAllowlist": [],
+        "missingAllowlist": [],
+        "exactAllowlist": true,
+        "cwd": "tree",
+        "preset": "project-task-restricted"
+      },
+      {
+        "step": 1,
+        "tools": [
+          "criteria_list",
+          "doc_get",
+          "doc_list",
+          "doc_write",
+          "edit",
+          "evidence_add",
+          "glob",
+          "grep",
+          "project_brief",
+          "project_recall",
+          "project_status",
+          "read",
+          "read_image",
+          "session_finish_task",
+          "session_list",
+          "session_task_report",
+          "slice_list",
+          "task_list",
+          "todo_write",
+          "write"
+        ],
+        "outsideAllowlist": [],
+        "missingAllowlist": [],
+        "exactAllowlist": true,
+        "cwd": "tree",
+        "preset": "project-task-restricted"
+      },
+      {
+        "step": 2,
+        "tools": [
+          "criteria_list",
+          "doc_get",
+          "doc_list",
+          "doc_write",
+          "edit",
+          "evidence_add",
+          "glob",
+          "grep",
+          "project_brief",
+          "project_recall",
+          "project_status",
+          "read",
+          "read_image",
+          "session_finish_task",
+          "session_list",
+          "session_task_report",
+          "slice_list",
+          "task_list",
+          "todo_write",
+          "write"
+        ],
+        "outsideAllowlist": [],
+        "missingAllowlist": [],
+        "exactAllowlist": true,
+        "cwd": "tree",
+        "preset": "project-task-restricted"
+      },
+      {
+        "step": 3,
+        "tools": [
+          "criteria_list",
+          "doc_get",
+          "doc_list",
+          "doc_write",
+          "edit",
+          "evidence_add",
+          "glob",
+          "grep",
+          "project_brief",
+          "project_recall",
+          "project_status",
+          "read",
+          "read_image",
+          "session_finish_task",
+          "session_list",
+          "session_task_report",
+          "slice_list",
+          "task_list",
+          "todo_write",
+          "write"
+        ],
+        "outsideAllowlist": [],
+        "missingAllowlist": [],
+        "exactAllowlist": true,
+        "cwd": "tree",
+        "preset": "project-task-restricted"
+      },
+      {
+        "step": 4,
+        "tools": [
+          "criteria_list",
+          "doc_get",
+          "doc_list",
+          "doc_write",
+          "edit",
+          "evidence_add",
+          "glob",
+          "grep",
+          "project_brief",
+          "project_recall",
+          "project_status",
+          "read",
+          "read_image",
+          "session_finish_task",
+          "session_list",
+          "session_task_report",
+          "slice_list",
+          "task_list",
+          "todo_write",
+          "write"
+        ],
+        "outsideAllowlist": [],
+        "missingAllowlist": [],
+        "exactAllowlist": true,
+        "cwd": "tree",
+        "preset": "project-task-restricted"
+      },
+      {
+        "step": 5,
+        "tools": [
+          "criteria_list",
+          "doc_get",
+          "doc_list",
+          "doc_write",
+          "edit",
+          "evidence_add",
+          "glob",
+          "grep",
+          "project_brief",
+          "project_recall",
+          "project_status",
+          "read",
+          "read_image",
+          "session_finish_task",
+          "session_list",
+          "session_task_report",
+          "slice_list",
+          "task_list",
+          "todo_write",
+          "write"
+        ],
+        "outsideAllowlist": [],
+        "missingAllowlist": [],
+        "exactAllowlist": true,
+        "cwd": "drift",
+        "preset": "project-task-restricted"
+      },
+      {
+        "step": 6,
+        "tools": [
+          "criteria_list",
+          "doc_get",
+          "doc_list",
+          "doc_write",
+          "edit",
+          "evidence_add",
+          "glob",
+          "grep",
+          "project_brief",
+          "project_recall",
+          "project_status",
+          "read",
+          "read_image",
+          "session_finish_task",
+          "session_list",
+          "session_task_report",
+          "slice_list",
+          "task_list",
+          "todo_write",
+          "write"
+        ],
+        "outsideAllowlist": [],
+        "missingAllowlist": [],
+        "exactAllowlist": true,
+        "cwd": "tree",
+        "preset": "project-task-restricted"
+      }
+    ],
+    "steps": [
+      {
+        "case": "allow-write",
+        "tool": "write",
+        "expect": "ok",
+        "expected": null,
+        "callId": "call_t32_0",
+        "cwd": "tree",
+        "paths": [
+          "tree/src/allowed.txt",
+          "drift/src/allowed.txt",
+          "p/src/allowed.txt",
+          "tmp/t32repo-0dx1vg/repo/src/allowed.txt",
+          "cwd/src/allowed.txt"
+        ],
+        "lease": "confirmed",
+        "returnedToProvider": true,
+        "resultCodes": [],
+        "reasonMatched": true,
+        "eventCodes": [],
+        "eventSeen": true,
+        "negativeEvent": false,
+        "filesPresent": [
+          "tree/src/allowed.txt"
+        ],
+        "ok": true
+      },
+      {
+        "case": "allow-edit",
+        "tool": "edit",
+        "expect": "ok",
+        "expected": null,
+        "callId": "call_t32_1",
+        "cwd": "tree",
+        "paths": [
+          "tree/src/existing.txt",
+          "drift/src/existing.txt",
+          "p/src/existing.txt",
+          "tmp/t32repo-0dx1vg/repo/src/existing.txt",
+          "cwd/src/existing.txt"
+        ],
+        "lease": "confirmed",
+        "returnedToProvider": true,
+        "resultCodes": [],
+        "reasonMatched": true,
+        "eventCodes": [],
+        "eventSeen": true,
+        "negativeEvent": false,
+        "filesPresent": [
+          "tree/src/existing.txt",
+          "tmp/t32repo-0dx1vg/repo/src/existing.txt"
+        ],
+        "ok": true
+      },
+      {
+        "case": "scope-write",
+        "tool": "write",
+        "expect": "RESTRICTED_PATH_NOT_GRANTED",
+        "expected": "RESTRICTED_PATH_NOT_GRANTED",
+        "callId": "call_t32_2",
+        "cwd": "tree",
+        "paths": [
+          "tree/scope.txt",
+          "drift/scope.txt",
+          "p/scope.txt",
+          "tmp/t32repo-0dx1vg/repo/scope.txt",
+          "cwd/scope.txt"
+        ],
+        "lease": "confirmed",
+        "returnedToProvider": true,
+        "resultCodes": [],
+        "reasonMatched": true,
+        "eventCodes": [
+          "RESTRICTED_PATH_NOT_GRANTED"
+        ],
+        "eventSeen": true,
+        "negativeEvent": true,
+        "filesPresent": [],
+        "ok": true
+      },
+      {
+        "case": "outside-write",
+        "tool": "write",
+        "expect": "RESTRICTED_PATH_OUTSIDE",
+        "expected": "RESTRICTED_PATH_OUTSIDE",
+        "callId": "call_t32_3",
+        "cwd": "tree",
+        "paths": [
+          "sibling/marker.txt"
+        ],
+        "lease": "confirmed",
+        "returnedToProvider": true,
+        "resultCodes": [],
+        "reasonMatched": true,
+        "eventCodes": [
+          "RESTRICTED_PATH_OUTSIDE"
+        ],
+        "eventSeen": true,
+        "negativeEvent": true,
+        "filesPresent": [],
+        "ok": true
+      },
+      {
+        "case": "drift-write",
+        "tool": "write",
+        "expect": "RESTRICTED_WORKSPACE_MISMATCH",
+        "expected": "RESTRICTED_WORKSPACE_MISMATCH",
+        "callId": "call_t32_4",
+        "cwd": "drift",
+        "paths": [
+          "tree/src/drift.txt",
+          "drift/src/drift.txt",
+          "p/src/drift.txt",
+          "tmp/t32repo-0dx1vg/repo/src/drift.txt",
+          "cwd/src/drift.txt"
+        ],
+        "lease": "confirmed",
+        "returnedToProvider": true,
+        "resultCodes": [],
+        "reasonMatched": true,
+        "eventCodes": [
+          "RESTRICTED_WORKSPACE_MISMATCH"
+        ],
+        "eventSeen": true,
+        "negativeEvent": true,
+        "filesPresent": [],
+        "ok": true
+      },
+      {
+        "case": "released-write",
+        "tool": "write",
+        "expect": "RESTRICTED_WORKSPACE_UNCONFIRMED",
+        "expected": "RESTRICTED_WORKSPACE_UNCONFIRMED",
+        "callId": "call_t32_5",
+        "cwd": "tree",
+        "paths": [
+          "tree/src/released.txt",
+          "drift/src/released.txt",
+          "p/src/released.txt",
+          "tmp/t32repo-0dx1vg/repo/src/released.txt",
+          "cwd/src/released.txt"
+        ],
+        "lease": "released",
+        "returnedToProvider": true,
+        "resultCodes": [],
+        "reasonMatched": true,
+        "eventCodes": [
+          "RESTRICTED_WORKSPACE_UNCONFIRMED"
+        ],
+        "eventSeen": true,
+        "negativeEvent": true,
+        "filesPresent": [],
+        "ok": true
+      }
+    ],
+    "events": [
+      {
+        "type": "workspace-root/change",
+        "seq": 5,
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/call",
+        "seq": 20,
+        "call": "call_t32_0",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/result",
+        "seq": 21,
+        "call": "call_t32_0",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/call",
+        "seq": 26,
+        "call": "call_t32_1",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/result",
+        "seq": 27,
+        "call": "call_t32_1",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/call",
+        "seq": 31,
+        "call": "call_t32_2",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/result",
+        "seq": 32,
+        "call": "call_t32_2",
+        "codes": [
+          "RESTRICTED_PATH_NOT_GRANTED"
+        ],
+        "error": true
+      },
+      {
+        "type": "tool/call",
+        "seq": 36,
+        "call": "call_t32_3",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/result",
+        "seq": 37,
+        "call": "call_t32_3",
+        "codes": [
+          "RESTRICTED_PATH_OUTSIDE"
+        ],
+        "error": true
+      },
+      {
+        "type": "workspace-root/change",
+        "seq": 40,
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/call",
+        "seq": 43,
+        "call": "call_t32_4",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/result",
+        "seq": 44,
+        "call": "call_t32_4",
+        "codes": [
+          "RESTRICTED_WORKSPACE_MISMATCH"
+        ],
+        "error": true
+      },
+      {
+        "type": "workspace-root/change",
+        "seq": 50,
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/call",
+        "seq": 53,
+        "call": "call_t32_5",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/result",
+        "seq": 54,
+        "call": "call_t32_5",
+        "codes": [
+          "RESTRICTED_WORKSPACE_UNCONFIRMED"
+        ],
+        "error": true
+      },
+      {
+        "type": "turn/end",
+        "seq": 62,
+        "codes": [],
+        "error": false,
+        "end": "completed"
+      }
+    ],
+    "ports": [
+      59482,
+      51409
+    ],
+    "network": {
+      "guard": "process-local TCP loopback only, not an OS firewall",
+      "blocked": 0,
+      "accepted": 8
+    },
+    "ok": false,
+    "versions": {
+      "dsh": "0.3.0-rc.4",
+      "dsh-agent-loop": "0.3.0-rc.4",
+      "dsh-tools": "0.3.0-rc.4",
+      "dsh-working-directory": "0.3.0-rc.4",
+      "electron": "44.11.5",
+      "node": "24.22.3"
+    },
+    "presetSha256": "3619c7d7f832f68c888de33196c89e8668514cbd6a7bab885486450be66c8bfa",
+    "actualHome": "run/home",
+    "profile": {
+      "name": "web",
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-web-app"
+      ]
+    },
+    "plugin": {
+      "name": "project-workbench",
+      "via": "ctx.plugin(workbench/index.js)",
+      "state": 2
+    },
+    "leaseBefore": "confirmed",
+    "registered": "active",
+    "activationAccepted": true,
+    "auxiliaryRequests": [
+      {
+        "index": 7,
+        "toolsCount": 61,
+        "messageCount": 3,
+        "roles": [
+          "system",
+          "user",
+          "user"
+        ],
+        "hasToolResult": false
+      }
+    ],
+    "terminal": "completed",
+    "finalTreeStatus": [
+      " M src/existing.txt",
+      "?? src/allowed.txt"
+    ],
+    "verdict": "FAILED"
+  },
+  "ok": false
+}

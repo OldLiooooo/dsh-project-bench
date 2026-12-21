@@ -1,0 +1,34 @@
+{
+  "units": [
+    {
+      "title": "完成验收演示",
+      "effective": "passed",
+      "reasons": [],
+      "state": {
+        "implementation": "complete",
+        "verification": "passed",
+        "integration": "not_started",
+        "release": "not_released"
+      }
+    }
+  ],
+  "projection": {
+    "goals": [],
+    "delivery": {
+      "total": 1,
+      "implementationComplete": 1,
+      "verifiedPassed": 1,
+      "merged": 0,
+      "released": 0,
+      "fullyDelivered": 0,
+      "mergedToMain": 0
+    },
+    "runs": {
+      "total": 0,
+      "active": 0,
+      "failed": 0
+    },
+    "pendingProposals": 0,
+    "anomalies": 0
+  }
+}

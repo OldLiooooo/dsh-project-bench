@@ -1,0 +1,87 @@
+{
+  "probe": "t32-r16-restart-probe",
+  "schema": 1,
+  "evidenceClass": "r16-crash-restart-isolated-fixture",
+  "runId": "t32-restart-2026-12-21T18-21-38-788Z-a176e2",
+  "startedAt": "2026-12-21T18:21:38.797Z",
+  "isolation": "fresh run root; explicit minimal environment; loopback fake provider; real SIGKILL + new process; process-local network guard only, not OS firewall",
+  "usesRealModel": false,
+  "usesComputerUse": false,
+  "ok": true,
+  "stageA": {
+    "pid": 5152,
+    "ready": {
+      "sessionRowId": "session-0790cf2b-7f11-4e88-9d53-71e7cf20aa2a",
+      "workspaceId": "wsb-019c1249-4154-4d08-928d-630525e48375",
+      "ownerEpoch": 1
+    },
+    "exit": {
+      "code": null,
+      "signal": "SIGKILL"
+    }
+  },
+  "stageB": {
+    "pid": 42512,
+    "exit": {
+      "code": 0,
+      "signal": null
+    }
+  },
+  "recovery": {
+    "stage": "recover-start",
+    "recoveryPid": 42512,
+    "state": {
+      "sessionRowId": "session-0790cf2b-7f11-4e88-9d53-71e7cf20aa2a",
+      "workspaceId": "wsb-019c1249-4154-4d08-928d-630525e48375"
+    },
+    "checks": {
+      "realRestartReconciled": true,
+      "heldOrphanKeptDiskLock": true,
+      "unverifiedAfterRestart": true,
+      "newWriterRejected": true,
+      "wrongEpochRejected": true,
+      "originalReceiptReleased": true,
+      "runNotSucceeded": true
+    },
+    "ok": true,
+    "before": {
+      "status": "interrupted",
+      "failureCode": "HOST_RESTART"
+    },
+    "reconcile": {
+      "projects": 1,
+      "checked": 0,
+      "interrupted": 0,
+      "runsInterrupted": 0,
+      "runsRecovered": 0,
+      "leasesReleased": 0,
+      "orphanLeases": 0,
+      "phantomTasks": 0,
+      "errors": [],
+      "interruptedSessions": []
+    },
+    "afterReconcile": {
+      "sessionStatus": "interrupted",
+      "failureCode": "HOST_RESTART",
+      "bindingStatus": "held-orphan",
+      "verified": false,
+      "unresolved": true,
+      "orphanReason": "HOST_RESTART_SESSION_NOT_LIVE_IN_THIS_PROCESS",
+      "leasePresent": true,
+      "leaseOwner": "run-dr-fabb35bb-b677-4962-a1ea-2af238b95927",
+      "leaseEpoch": 1
+    },
+    "afterExplicitRelease": {
+      "ok": true,
+      "bindingStatus": "released",
+      "leasePresent": false
+    },
+    "verdict": "R16_CRASH_RESTART_HELD_ORPHAN_PASS"
+  },
+  "verdict": "R16_REAL_CRASH_RESTART_HELD_ORPHAN_PASS",
+  "durationMs": 24672,
+  "ports": [
+    54797,
+    56286
+  ]
+}

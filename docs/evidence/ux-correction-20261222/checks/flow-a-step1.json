@@ -1,0 +1,13 @@
+{
+  "before": [],
+  "after": [
+    {
+      "id": "session-0846fe66-913a-4c06-a5d0-9ac8895854dd",
+      "botId": "pm:proj-2a3ca5c2-86ca-43b8-9ee7-3e08e42db2d2",
+      "dshSessionId": "session-6e92ea99-43cd-404a-bb9f-3db295a1b2be",
+      "name": "项目办公室",
+      "bindingId": "bmb-45753e0f-dc07-42b8-96d7-662c441d9646",
+      "generation": 1
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+{
+  "appointmentBotBefore": "pm:proj-1a9f3ca1-f024-4ba0-b985-35996cfda7ef",
+  "appointmentBotAfter": "pm:proj-1a9f3ca1-f024-4ba0-b985-35996cfda7ef",
+  "oldBinding": {
+    "id": "session-75e8628d-3106-4e36-876d-394aa209c284",
+    "botId": "pm:proj-1a9f3ca1-f024-4ba0-b985-35996cfda7ef",
+    "dshSessionId": "session-5eb8bb6a-5bcf-4a55-8212-a59316cacff0",
+    "name": "项目办公室",
+    "bindingId": "bmb-8a4471f1-49ff-483b-ac0a-1b3fb0800e49",
+    "generation": 1
+  },
+  "newBinding": {
+    "id": "session-1c90fc1b-8615-444a-ab1d-446a867d9c71",
+    "botId": "pm:proj-1a9f3ca1-f024-4ba0-b985-35996cfda7ef",
+    "dshSessionId": "session-480d22cd-da46-4831-b407-49271467426f",
+    "name": "项目办公室",
+    "bindingId": "bmb-f742a3b3-b8ae-4b57-82bb-38f6b76da9f8",
+    "generation": 2
+  },
+  "oldRow": {
+    "kind": "pm",
+    "status": "ended",
+    "dshSessionId": "session-5eb8bb6a-5bcf-4a55-8212-a59316cacff0",
+    "archived": false,
+    "supersededByDshSessionId": null
+  },
+  "newRow": {
+    "kind": "pm",
+    "status": "active",
+    "dshSessionId": "session-480d22cd-da46-4831-b407-49271467426f"
+  },
+  "handoverBefore": null,
+  "handoverAfter": {
+    "docId": "doc-0eae7fe4-0931-4204-8c52-e3e5125b6872",
+    "version": 1,
+    "updatedAt": "2026-12-21T20:10:11.365Z"
+  },
+  "snapshotPm": {
+    "botId": "pm:proj-1a9f3ca1-f024-4ba0-b985-35996cfda7ef",
+    "dshSessionId": "session-480d22cd-da46-4831-b407-49271467426f",
+    "kind": "pm"
+  },
+  "uiMainAfter": "探索未至之境\n预览版\ngamma-handover\n项目任务会话\n描述你想要构建的内容, / 调用指令, @ 文件或对话\n工作区内修改\nLocal Fixture",
+  "uiErrorHints": [],
+  "rows": [
+    {
+      "id": "session-75e8628d-3106-4e36-876d-394aa209c284",
+      "name": "项目办公室",
+      "kind": "pm",
+      "status": "ended",
+      "dshSessionId": "session-5eb8bb6a-5bcf-4a55-8212-a59316cacff0",
+      "archived": true,
+      "archivedReason": "bot session rebuilt",
+      "supersededBySessionId": "session-1c90fc1b-8615-444a-ab1d-446a867d9c71",
+      "supersededByDshSessionId": "session-480d22cd-da46-4831-b407-49271467426f",
+      "createdBy": "bot-provisioning",
+      "replacesSessionId": null
+    },
+    {
+      "id": "session-1c90fc1b-8615-444a-ab1d-446a867d9c71",
+      "name": "项目办公室",
+      "kind": "pm",
+      "status": "active",
+      "dshSessionId": "session-480d22cd-da46-4831-b407-49271467426f",
+      "archived": false,
+      "archivedReason": null,
+      "supersededBySessionId": null,
+      "supersededByDshSessionId": null,
+      "createdBy": "bot-rebuild",
+      "replacesSessionId": "session-75e8628d-3106-4e36-876d-394aa209c284"
+    }
+  ],
+  "rotationEvents": [
+    {
+      "kind": "bot/session-activated",
+      "reason": null,
+      "from": null,
+      "to": null,
+      "generation": 1,
+      "rebuilt": false
+    },
+    {
+      "kind": "session/rotate",
+      "reason": null,
+      "from": null,
+      "to": null,
+      "generation": null,
+      "rebuilt": false
+    },
+    {
+      "kind": "session/rebind",
+      "reason": "explicit-rebuild",
+      "from": "session-75e8628d-3106-4e36-876d-394aa209c284",
+      "to": "session-1c90fc1b-8615-444a-ab1d-446a867d9c71",
+      "generation": null,
+      "rebuilt": false
+    },
+    {
+      "kind": "bot/session-activated",
+      "reason": null,
+      "from": null,
+      "to": null,
+      "generation": 2,
+      "rebuilt": true
+    }
+  ],
+  "bindings": [
+    {
+      "id": "bmb-8a4471f1-49ff-483b-ac0a-1b3fb0800e49",
+      "status": "retired",
+      "generation": 1,
+      "previous_binding_id": null,
+      "dsh_session_id": "session-5eb8bb6a-5bcf-4a55-8212-a59316cacff0"
+    },
+    {
+      "id": "bmb-f742a3b3-b8ae-4b57-82bb-38f6b76da9f8",
+      "status": "active",
+      "generation": 2,
+      "previous_binding_id": "bmb-8a4471f1-49ff-483b-ac0a-1b3fb0800e49",
+      "dsh_session_id": "session-480d22cd-da46-4831-b407-49271467426f"
+    }
+  ]
+}

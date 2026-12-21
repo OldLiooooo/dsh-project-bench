@@ -1,0 +1,9 @@
+{
+  "labels": [
+    "和项目 PM 对话",
+    "和项目 PM 对话",
+    "查看历史对话"
+  ],
+  "oldHistoryVisible": true,
+  "oldMainSnippet": "UX-ROTATE-START 交接前请只回复回\n项目任务会话\n会话面板\n对话\n轨迹\n环境\ngamma-handover\nC:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-protocols-20261222\\projects\nUX-ROTATE-START 交接前请只回复回执。\n04:09\n已完成\n已完成，用时 3秒\n\n验收回执：已收到 UX-ROTATE-START\n\n用量 44 tok\n04:09\n收到执行请求\n04:10\n已完成\n已完成，用时 2秒\n\n交接已写入，请打开新的主会话继续。\n\n用量 82 tok\n04:10\n发消息或创建任务, / 调用指令, @ 文件或对话\n工作区内修改\nLocal Fixture\n2 轮 3 步·33000 tok/s\n126 tok·缓存命中 0%\n0%"
+}

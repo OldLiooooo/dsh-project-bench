@@ -1,0 +1,2661 @@
+{
+  "probe": "adr-delivery-message-probe",
+  "schema": "adr-delivery-message-probe.v1",
+  "startedAt": "2026-12-19T22:25:04.842Z",
+  "isolation": {
+    "home": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\message-run-2026-12-19T22-25-04-827Z-28f51c\\home",
+    "work": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\message-run-2026-12-19T22-25-04-827Z-28f51c\\work",
+    "tmp": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\message-run-2026-12-19T22-25-04-827Z-28f51c\\tmp",
+    "note": "仅合成样本；本地假 provider；不访问 ~/.dsh"
+  },
+  "runtime": {
+    "electron": "44.11.5",
+    "node": "24.22.3",
+    "chrome": "152.0.7977.169",
+    "platform": "win32",
+    "dshPackage": "0.3.0-rc.4",
+    "agentLoop": "0.3.0-rc.4",
+    "agent": "0.3.0-rc.4",
+    "subagent": "0.3.0-rc.4",
+    "tools": "0.3.0-rc.4",
+    "session": "0.3.0-rc.4",
+    "compaction": "0.3.0-rc.4",
+    "llm": "0.3.0-rc.4",
+    "piAi": "0.3.0-rc.4",
+    "asar": "C:\\Users\\oldap\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\app.asar",
+    "patchApplied": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\message-run-2026-12-19T22-25-04-827Z-28f51c\\probe.patch.yml",
+    "mounted": [
+      {
+        "name": "agents",
+        "present": true
+      },
+      {
+        "name": "sessions",
+        "present": true
+      },
+      {
+        "name": "sessionData",
+        "present": true
+      },
+      {
+        "name": "llm",
+        "present": true
+      },
+      {
+        "name": "tools",
+        "present": true
+      },
+      {
+        "name": "subagents",
+        "present": true
+      },
+      {
+        "name": "compaction",
+        "present": true
+      },
+      {
+        "name": "systemPrompt",
+        "present": true
+      }
+    ]
+  },
+  "scenarios": {
+    "S1_followup_basic": {
+      "sentMessage": {
+        "id": "29256176-46af-4909-a277-28ff3b5bafa4",
+        "role": "user",
+        "source": {
+          "kind": "user"
+        },
+        "text": "PING-1"
+      },
+      "streamCalls": [
+        {
+          "scenario": "S1-followup-basic",
+          "index": 0,
+          "model": "fake-1",
+          "stream": true,
+          "messageCount": 3,
+          "lastRole": "user",
+          "lastPreview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workbench\\\\tests\\\\probes\\\\.",
+          "toolNames": [
+            "cua_run_code"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "seq": 0,
+          "type": "permission/preset",
+          "data": {
+            "keys": [
+              "preset"
+            ]
+          }
+        },
+        {
+          "seq": 1,
+          "type": "sandbox/mode",
+          "data": {
+            "keys": [
+              "mode"
+            ]
+          }
+        },
+        {
+          "seq": 2,
+          "type": "approval/policy",
+          "data": {
+            "keys": [
+              "policy"
+            ]
+          }
+        },
+        {
+          "seq": 3,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 0,
+            "inserted": [
+              {
+                "id": "29256176-46af-4909-a277-28ff3b5bafa4",
+                "role": "user",
+                "source": "user",
+                "text": "PING-1"
+              }
+            ],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 4,
+          "type": "turn/start",
+          "data": {
+            "turn": 1
+          }
+        },
+        {
+          "seq": 5,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": [],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 6,
+          "type": "step/start",
+          "data": {
+            "turn": 1,
+            "step": 1
+          }
+        },
+        {
+          "seq": 7,
+          "type": "system/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 1,
+            "contentBlocks": [
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text"
+            ]
+          }
+        },
+        {
+          "seq": 8,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "29256176-46af-4909-a277-28ff3b5bafa4",
+            "role": "user",
+            "source": "user",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 6,
+                "preview": "PING-1"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 9,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "3a84dcf0-5b9a-4cf6-879f-8922cf6fda86",
+            "role": "user",
+            "source": "runtime-context",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 1025,
+                "preview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workben…"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 10,
+          "type": "request/header",
+          "data": {
+            "reason": "initial",
+            "provider": "localfake",
+            "model": "fake-1"
+          }
+        },
+        {
+          "seq": 11,
+          "type": "request/context",
+          "data": {
+            "keys": [
+              "provider",
+              "model",
+              "contextWindow"
+            ]
+          }
+        },
+        {
+          "seq": 12,
+          "type": "session/title",
+          "data": {
+            "preview": "PING-1"
+          }
+        },
+        {
+          "seq": 13,
+          "type": "assistant/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 1,
+            "messageId": "2c23b809-3a2b-4338-8eee-9343319a71a0",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 7,
+                "preview": "REPLY-1"
+              }
+            ],
+            "interrupted": false,
+            "usage": {
+              "inputTokens": 0,
+              "outputTokens": 0,
+              "totalTokens": 0
+            }
+          }
+        },
+        {
+          "seq": 14,
+          "type": "step/end",
+          "data": {
+            "turn": 1,
+            "step": 1
+          }
+        },
+        {
+          "seq": 15,
+          "type": "turn/end",
+          "data": {
+            "turn": 1,
+            "reason": {
+              "kind": "completed"
+            }
+          }
+        }
+      ],
+      "checks": {
+        "userMessageSameId": true,
+        "sameIdCountInLog": 1,
+        "turnStartCount": 1,
+        "successfulTurnEnd": true,
+        "assistantTurnStep": [
+          {
+            "turn": 1,
+            "step": 1,
+            "interrupted": false
+          }
+        ],
+        "userMessageHasTurnStepFields": false,
+        "compact": false
+      },
+      "eventCountObservedByPluginApi": 16
+    },
+    "S2_send_nonwaking_then_followup": {
+      "sentMessage": {
+        "id": "d52de38b-2f5c-4b25-8bb6-616eb62052af",
+        "text": "FOLLOWUP-WAKES"
+      },
+      "nonWakingSendMessage": {
+        "id": "69f52136-4094-4677-9eb2-d4b39829fe92",
+        "text": "CONTEXT-NONWAKING",
+        "target": "next-step",
+        "wakeup": false
+      },
+      "afterSendBeforeWake": {
+        "status": "idle",
+        "events": [
+          {
+            "seq": 0,
+            "type": "permission/preset",
+            "data": {
+              "keys": [
+                "preset"
+              ]
+            }
+          },
+          {
+            "seq": 1,
+            "type": "sandbox/mode",
+            "data": {
+              "keys": [
+                "mode"
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "type": "approval/policy",
+            "data": {
+              "keys": [
+                "policy"
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "type": "agent/inbox/spliced",
+            "data": {
+              "target": "next-step",
+              "start": 0,
+              "removedCount": 0,
+              "inserted": [
+                {
+                  "id": "69f52136-4094-4677-9eb2-d4b39829fe92",
+                  "role": "user",
+                  "source": "user",
+                  "text": "CONTEXT-NONWAKING"
+                }
+              ],
+              "outcome": null
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "seq": 0,
+          "type": "permission/preset",
+          "data": {
+            "keys": [
+              "preset"
+            ]
+          }
+        },
+        {
+          "seq": 1,
+          "type": "sandbox/mode",
+          "data": {
+            "keys": [
+              "mode"
+            ]
+          }
+        },
+        {
+          "seq": 2,
+          "type": "approval/policy",
+          "data": {
+            "keys": [
+              "policy"
+            ]
+          }
+        },
+        {
+          "seq": 3,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-step",
+            "start": 0,
+            "removedCount": 0,
+            "inserted": [
+              {
+                "id": "69f52136-4094-4677-9eb2-d4b39829fe92",
+                "role": "user",
+                "source": "user",
+                "text": "CONTEXT-NONWAKING"
+              }
+            ],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 4,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 0,
+            "inserted": [
+              {
+                "id": "d52de38b-2f5c-4b25-8bb6-616eb62052af",
+                "role": "user",
+                "source": "user",
+                "text": "FOLLOWUP-WAKES"
+              }
+            ],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 5,
+          "type": "turn/start",
+          "data": {
+            "turn": 1
+          }
+        },
+        {
+          "seq": 6,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-step",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": [],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 7,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": [],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 8,
+          "type": "step/start",
+          "data": {
+            "turn": 1,
+            "step": 1
+          }
+        },
+        {
+          "seq": 9,
+          "type": "system/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 1,
+            "contentBlocks": [
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text"
+            ]
+          }
+        },
+        {
+          "seq": 10,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "69f52136-4094-4677-9eb2-d4b39829fe92",
+            "role": "user",
+            "source": "user",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 17,
+                "preview": "CONTEXT-NONWAKING"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 11,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "d52de38b-2f5c-4b25-8bb6-616eb62052af",
+            "role": "user",
+            "source": "user",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 14,
+                "preview": "FOLLOWUP-WAKES"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 12,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "e20385b7-65a1-4f33-9ee4-c648e1e38fb1",
+            "role": "user",
+            "source": "runtime-context",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 1025,
+                "preview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workben…"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 13,
+          "type": "request/header",
+          "data": {
+            "reason": "initial",
+            "provider": "localfake",
+            "model": "fake-1"
+          }
+        },
+        {
+          "seq": 14,
+          "type": "request/context",
+          "data": {
+            "keys": [
+              "provider",
+              "model",
+              "contextWindow"
+            ]
+          }
+        },
+        {
+          "seq": 15,
+          "type": "session/title",
+          "data": {
+            "preview": "CONTEXT-NONWAKING"
+          }
+        },
+        {
+          "seq": 16,
+          "type": "assistant/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 1,
+            "messageId": "16e5991b-7bdf-403d-862c-4875bc1f9ca1",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 7,
+                "preview": "REPLY-2"
+              }
+            ],
+            "interrupted": false,
+            "usage": {
+              "inputTokens": 0,
+              "outputTokens": 0,
+              "totalTokens": 0
+            }
+          }
+        },
+        {
+          "seq": 17,
+          "type": "step/end",
+          "data": {
+            "turn": 1,
+            "step": 1
+          }
+        },
+        {
+          "seq": 18,
+          "type": "turn/end",
+          "data": {
+            "turn": 1,
+            "reason": {
+              "kind": "completed"
+            }
+          }
+        }
+      ],
+      "checks": {
+        "sendDidNotWake": true,
+        "sendWasDurableBeforeWake": true,
+        "bothUserMessagesLogged": true,
+        "sameStepClaimedTogether": true,
+        "orderOfUserMessages": [
+          {
+            "id": "69f52136-4094-4677-9eb2-d4b39829fe92",
+            "seq": 10,
+            "source": "user",
+            "preview": "CONTEXT-NONWAKING"
+          },
+          {
+            "id": "d52de38b-2f5c-4b25-8bb6-616eb62052af",
+            "seq": 11,
+            "source": "user",
+            "preview": "FOLLOWUP-WAKES"
+          },
+          {
+            "id": "e20385b7-65a1-4f33-9ee4-c648e1e38fb1",
+            "seq": 12,
+            "source": "runtime-context",
+            "preview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workben…"
+          }
+        ],
+        "singleAssistantStep": [
+          1
+        ]
+      },
+      "streamCalls": [
+        {
+          "scenario": "S2-send-nonwaking",
+          "index": 0,
+          "model": "fake-1",
+          "stream": true,
+          "messageCount": 4,
+          "lastRole": "user",
+          "lastPreview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workbench\\\\tests\\\\probes\\\\.",
+          "toolNames": [
+            "cua_run_code"
+          ]
+        }
+      ]
+    },
+    "S3_multistep_completed_turn": {
+      "messages": {
+        "start": "706675c0-522c-4fbf-abb6-9911932e1fad",
+        "steer": "6a60edf5-f3b5-4428-a74c-8f690ca10e2c"
+      },
+      "events": [
+        {
+          "seq": 0,
+          "type": "permission/preset",
+          "data": {
+            "keys": [
+              "preset"
+            ]
+          }
+        },
+        {
+          "seq": 1,
+          "type": "sandbox/mode",
+          "data": {
+            "keys": [
+              "mode"
+            ]
+          }
+        },
+        {
+          "seq": 2,
+          "type": "approval/policy",
+          "data": {
+            "keys": [
+              "policy"
+            ]
+          }
+        },
+        {
+          "seq": 3,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 0,
+            "inserted": [
+              {
+                "id": "706675c0-522c-4fbf-abb6-9911932e1fad",
+                "role": "user",
+                "source": "user",
+                "text": "START-MULTI-STEP"
+              }
+            ],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 4,
+          "type": "turn/start",
+          "data": {
+            "turn": 1
+          }
+        },
+        {
+          "seq": 5,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": [],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 6,
+          "type": "step/start",
+          "data": {
+            "turn": 1,
+            "step": 1
+          }
+        },
+        {
+          "seq": 7,
+          "type": "system/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 1,
+            "contentBlocks": [
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text"
+            ]
+          }
+        },
+        {
+          "seq": 8,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "706675c0-522c-4fbf-abb6-9911932e1fad",
+            "role": "user",
+            "source": "user",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 16,
+                "preview": "START-MULTI-STEP"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 9,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "2908af1e-93ec-46bf-89c4-0d7596b5d8a1",
+            "role": "user",
+            "source": "runtime-context",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 1025,
+                "preview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workben…"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 10,
+          "type": "request/header",
+          "data": {
+            "reason": "initial",
+            "provider": "localfake",
+            "model": "fake-1"
+          }
+        },
+        {
+          "seq": 11,
+          "type": "request/context",
+          "data": {
+            "keys": [
+              "provider",
+              "model",
+              "contextWindow"
+            ]
+          }
+        },
+        {
+          "seq": 12,
+          "type": "session/title",
+          "data": {
+            "preview": "START-MULTI-STEP"
+          }
+        },
+        {
+          "seq": 13,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-step",
+            "start": 0,
+            "removedCount": 0,
+            "inserted": [
+              {
+                "id": "6a60edf5-f3b5-4428-a74c-8f690ca10e2c",
+                "role": "user",
+                "source": "user",
+                "text": "STEER-NEXT-STEP"
+              }
+            ],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 14,
+          "type": "assistant/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 1,
+            "messageId": "f7eb69ab-3092-4e40-b6d5-d32fbcd7d52c",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 22,
+                "preview": "INTERMEDIATE-STEP-TEXT"
+              }
+            ],
+            "interrupted": false,
+            "usage": {
+              "inputTokens": 0,
+              "outputTokens": 0,
+              "totalTokens": 0
+            }
+          }
+        },
+        {
+          "seq": 15,
+          "type": "step/end",
+          "data": {
+            "turn": 1,
+            "step": 1
+          }
+        },
+        {
+          "seq": 16,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-step",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": [],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 17,
+          "type": "compaction/start",
+          "data": {
+            "compactionId": "c2d3eb64-d91a-4d68-9bbf-6209555afa5e",
+            "turn": 1
+          }
+        },
+        {
+          "seq": 18,
+          "type": "compaction/end",
+          "data": {
+            "compactionId": "c2d3eb64-d91a-4d68-9bbf-6209555afa5e",
+            "turn": 1,
+            "error": "summary is not smaller than the shadowed content (106 estimated framed tokens >= 12)"
+          }
+        },
+        {
+          "seq": 19,
+          "type": "step/start",
+          "data": {
+            "turn": 1,
+            "step": 2
+          }
+        },
+        {
+          "seq": 20,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "6a60edf5-f3b5-4428-a74c-8f690ca10e2c",
+            "role": "user",
+            "source": "user",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 15,
+                "preview": "STEER-NEXT-STEP"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 21,
+          "type": "assistant/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 2,
+            "messageId": "12a428bf-ff17-4481-ae5d-c91c0ca25c06",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 15,
+                "preview": "FINAL-STEP-TEXT"
+              }
+            ],
+            "interrupted": false,
+            "usage": {
+              "inputTokens": 0,
+              "outputTokens": 0,
+              "totalTokens": 0
+            }
+          }
+        },
+        {
+          "seq": 22,
+          "type": "step/end",
+          "data": {
+            "turn": 1,
+            "step": 2
+          }
+        },
+        {
+          "seq": 23,
+          "type": "turn/end",
+          "data": {
+            "turn": 1,
+            "reason": {
+              "kind": "completed"
+            }
+          }
+        }
+      ],
+      "checks": {
+        "assistantMessages": [
+          {
+            "seq": 14,
+            "turn": 1,
+            "step": 1,
+            "preview": "INTERMEDIATE-STEP-TEXT",
+            "blockTypes": [
+              "text"
+            ]
+          },
+          {
+            "seq": 21,
+            "turn": 1,
+            "step": 2,
+            "preview": "FINAL-STEP-TEXT",
+            "blockTypes": [
+              "text"
+            ]
+          }
+        ],
+        "assistantCount": 2,
+        "singleTurnNumber": [
+          1
+        ],
+        "distinctSteps": [
+          1,
+          2
+        ],
+        "assistantSeqsBeforeCompletedTurnEnd": true,
+        "steerClaimedInSecondStep": true
+      },
+      "streamCalls": [
+        {
+          "scenario": "S3-multi-step",
+          "index": 0,
+          "model": "fake-1",
+          "stream": true,
+          "messageCount": 3,
+          "lastRole": "user",
+          "lastPreview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workbench\\\\tests\\\\probes\\\\.",
+          "toolNames": [
+            "cua_run_code"
+          ]
+        },
+        {
+          "scenario": "S3-multi-step",
+          "index": 1,
+          "model": "fake-1",
+          "stream": true,
+          "messageCount": 3,
+          "lastRole": "user",
+          "lastPreview": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Import",
+          "toolNames": [
+            "cua_run_code"
+          ]
+        },
+        {
+          "scenario": "S3-multi-step",
+          "index": 2,
+          "model": "fake-1",
+          "stream": true,
+          "messageCount": 5,
+          "lastRole": "user",
+          "lastPreview": "STEER-NEXT-STEP",
+          "toolNames": [
+            "cua_run_code"
+          ]
+        }
+      ]
+    },
+    "S4_cancel_mid_stream": {
+      "messages": {
+        "start": "462dde66-c1e0-42a2-b79f-f29c4ae42aba",
+        "queued": "e32dbc8a-e38a-4d89-b23d-816ffdcaf6c8"
+      },
+      "events": [
+        {
+          "seq": 0,
+          "type": "permission/preset",
+          "data": {
+            "keys": [
+              "preset"
+            ]
+          }
+        },
+        {
+          "seq": 1,
+          "type": "sandbox/mode",
+          "data": {
+            "keys": [
+              "mode"
+            ]
+          }
+        },
+        {
+          "seq": 2,
+          "type": "approval/policy",
+          "data": {
+            "keys": [
+              "policy"
+            ]
+          }
+        },
+        {
+          "seq": 3,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 0,
+            "inserted": [
+              {
+                "id": "462dde66-c1e0-42a2-b79f-f29c4ae42aba",
+                "role": "user",
+                "source": "user",
+                "text": "START-CANCEL"
+              }
+            ],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 4,
+          "type": "turn/start",
+          "data": {
+            "turn": 1
+          }
+        },
+        {
+          "seq": 5,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": [],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 6,
+          "type": "step/start",
+          "data": {
+            "turn": 1,
+            "step": 1
+          }
+        },
+        {
+          "seq": 7,
+          "type": "system/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 1,
+            "contentBlocks": [
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text"
+            ]
+          }
+        },
+        {
+          "seq": 8,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "462dde66-c1e0-42a2-b79f-f29c4ae42aba",
+            "role": "user",
+            "source": "user",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 12,
+                "preview": "START-CANCEL"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 9,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "98e594d5-ef7e-4d6b-879e-fbd01cd1b894",
+            "role": "user",
+            "source": "runtime-context",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 1025,
+                "preview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workben…"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 10,
+          "type": "request/header",
+          "data": {
+            "reason": "initial",
+            "provider": "localfake",
+            "model": "fake-1"
+          }
+        },
+        {
+          "seq": 11,
+          "type": "request/context",
+          "data": {
+            "keys": [
+              "provider",
+              "model",
+              "contextWindow"
+            ]
+          }
+        },
+        {
+          "seq": 12,
+          "type": "session/title",
+          "data": {
+            "preview": "START-CANCEL"
+          }
+        },
+        {
+          "seq": 13,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 0,
+            "inserted": [
+              {
+                "id": "e32dbc8a-e38a-4d89-b23d-816ffdcaf6c8",
+                "role": "user",
+                "source": "user",
+                "text": "QUEUED-DISCARDED-ON-CANCEL"
+              }
+            ],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 14,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": [],
+            "outcome": "canceled"
+          }
+        },
+        {
+          "seq": 15,
+          "type": "assistant/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 1,
+            "messageId": "b8b8cb6c-533e-4fcd-931d-8def621bfb79",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 15,
+                "preview": "PARTIAL-VISIBLE"
+              }
+            ],
+            "interrupted": true,
+            "usage": null
+          }
+        },
+        {
+          "seq": 16,
+          "type": "step/end",
+          "data": {
+            "turn": 1,
+            "step": 1
+          }
+        },
+        {
+          "seq": 17,
+          "type": "turn/end",
+          "data": {
+            "turn": 1,
+            "reason": {
+              "kind": "aborted",
+              "reason": {
+                "kind": "user"
+              }
+            }
+          }
+        }
+      ],
+      "checks": {
+        "hookSawChunk": true,
+        "framesSeenBeforeCancel": [
+          {
+            "type": "block-start"
+          },
+          {
+            "type": "text-delta",
+            "text": "PARTIAL-"
+          },
+          {
+            "type": "text-delta",
+            "text": "VISIBLE"
+          }
+        ],
+        "cancelIssuedByStreamHook": true,
+        "assistantMessages": [
+          {
+            "seq": 15,
+            "turn": 1,
+            "step": 1,
+            "interrupted": true,
+            "text": "PARTIAL-VISIBLE"
+          }
+        ],
+        "interruptedAssistantMessagePresent": true,
+        "turnEndReasons": [
+          {
+            "kind": "aborted",
+            "reason": {
+              "kind": "user"
+            }
+          }
+        ],
+        "abortedByUser": true,
+        "queuedMessageNeverBecameUserMessage": true,
+        "queuedWasAcceptedThenDiscarded": true,
+        "finalInboxLengths": {
+          "nextTurn": 0,
+          "nextStep": 0
+        },
+        "finalStatus": "idle"
+      },
+      "streamCalls": [
+        {
+          "scenario": "S4-cancel",
+          "index": 0,
+          "model": "fake-1",
+          "stream": true,
+          "messageCount": 3,
+          "lastRole": "user",
+          "lastPreview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workbench\\\\tests\\\\probes\\\\.",
+          "toolNames": [
+            "cua_run_code"
+          ]
+        }
+      ]
+    },
+    "S5_compaction_pressure": {
+      "messages": {
+        "first": "6b6406ff-d02f-42e6-97d9-bf494b807640",
+        "second": "6c38c4b2-f4ae-453d-b656-28178ad8f13c"
+      },
+      "eventsBeforeSecond": [
+        {
+          "seq": 4,
+          "type": "turn/start",
+          "data": {
+            "turn": 1
+          }
+        },
+        {
+          "seq": 8,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "6b6406ff-d02f-42e6-97d9-bf494b807640",
+            "role": "user",
+            "source": "user",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 6009,
+                "preview": "S5-FIRST-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 9,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "022965c3-83e4-4e06-a302-395815cd2788",
+            "role": "user",
+            "source": "runtime-context",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 1025,
+                "preview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workben…"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 13,
+          "type": "assistant/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 1,
+            "messageId": "4e18ace5-76c3-4c7f-85d2-698192b44118",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 13,
+                "preview": "S5-RESPONSE-0"
+              }
+            ],
+            "interrupted": false,
+            "usage": {
+              "inputTokens": 0,
+              "outputTokens": 0,
+              "totalTokens": 0
+            }
+          }
+        },
+        {
+          "seq": 15,
+          "type": "turn/end",
+          "data": {
+            "turn": 1,
+            "reason": {
+              "kind": "completed"
+            }
+          }
+        }
+      ],
+      "events": [
+        {
+          "seq": 0,
+          "type": "permission/preset",
+          "data": {
+            "keys": [
+              "preset"
+            ]
+          }
+        },
+        {
+          "seq": 1,
+          "type": "sandbox/mode",
+          "data": {
+            "keys": [
+              "mode"
+            ]
+          }
+        },
+        {
+          "seq": 2,
+          "type": "approval/policy",
+          "data": {
+            "keys": [
+              "policy"
+            ]
+          }
+        },
+        {
+          "seq": 3,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 0,
+            "inserted": [
+              {
+                "id": "6b6406ff-d02f-42e6-97d9-bf494b807640",
+                "role": "user",
+                "source": "user",
+                "text": "S5-FIRST-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+              }
+            ],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 4,
+          "type": "turn/start",
+          "data": {
+            "turn": 1
+          }
+        },
+        {
+          "seq": 5,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": [],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 6,
+          "type": "step/start",
+          "data": {
+            "turn": 1,
+            "step": 1
+          }
+        },
+        {
+          "seq": 7,
+          "type": "system/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 1,
+            "contentBlocks": [
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text"
+            ]
+          }
+        },
+        {
+          "seq": 8,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "6b6406ff-d02f-42e6-97d9-bf494b807640",
+            "role": "user",
+            "source": "user",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 6009,
+                "preview": "S5-FIRST-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 9,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "022965c3-83e4-4e06-a302-395815cd2788",
+            "role": "user",
+            "source": "runtime-context",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 1025,
+                "preview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workben…"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 10,
+          "type": "request/header",
+          "data": {
+            "reason": "initial",
+            "provider": "localfake",
+            "model": "fake-1"
+          }
+        },
+        {
+          "seq": 11,
+          "type": "request/context",
+          "data": {
+            "keys": [
+              "provider",
+              "model",
+              "contextWindow"
+            ]
+          }
+        },
+        {
+          "seq": 12,
+          "type": "session/title",
+          "data": {
+            "preview": "S5-FIRST-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        },
+        {
+          "seq": 13,
+          "type": "assistant/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 1,
+            "messageId": "4e18ace5-76c3-4c7f-85d2-698192b44118",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 13,
+                "preview": "S5-RESPONSE-0"
+              }
+            ],
+            "interrupted": false,
+            "usage": {
+              "inputTokens": 0,
+              "outputTokens": 0,
+              "totalTokens": 0
+            }
+          }
+        },
+        {
+          "seq": 14,
+          "type": "step/end",
+          "data": {
+            "turn": 1,
+            "step": 1
+          }
+        },
+        {
+          "seq": 15,
+          "type": "turn/end",
+          "data": {
+            "turn": 1,
+            "reason": {
+              "kind": "completed"
+            }
+          }
+        },
+        {
+          "seq": 16,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 0,
+            "inserted": [
+              {
+                "id": "6c38c4b2-f4ae-453d-b656-28178ad8f13c",
+                "role": "user",
+                "source": "user",
+                "text": "S5-SECOND-AFTER-COMPACTION"
+              }
+            ],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 17,
+          "type": "turn/start",
+          "data": {
+            "turn": 2
+          }
+        },
+        {
+          "seq": 18,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": [],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 19,
+          "type": "compaction/start",
+          "data": {
+            "compactionId": "579ce018-60c1-40d4-9e08-a41e1734fe30",
+            "turn": 2
+          }
+        },
+        {
+          "seq": 20,
+          "type": "compaction/summary",
+          "data": {
+            "compactionId": "579ce018-60c1-40d4-9e08-a41e1734fe30",
+            "turn": null,
+            "shadowedRange": {
+              "start": 8,
+              "end": 8
+            },
+            "shadowedSeqs": [
+              8
+            ],
+            "shadowedTokenCount": 1511,
+            "summary": [
+              {
+                "type": "text",
+                "textLength": 13,
+                "preview": "S5-RESPONSE-1"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 21,
+          "type": "user/message",
+          "sourceEventSeqs": [
+            19,
+            20,
+            8
+          ],
+          "surfaceOp": {
+            "op": "replace",
+            "startSeq": 8,
+            "endSeq": 8
+          },
+          "data": {
+            "id": "b4b2b7b8-7f8e-4d3e-b19c-8ccaf7fa6878",
+            "role": "user",
+            "source": "compact-checkpoint",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 321,
+                "preview": "This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established backg…"
+              },
+              {
+                "type": "text",
+                "textLength": 13,
+                "preview": "S5-RESPONSE-1"
+              },
+              {
+                "type": "text",
+                "textLength": 20,
+                "preview": "</compacted-summary>"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 22,
+          "type": "compaction/end",
+          "data": {
+            "compactionId": "579ce018-60c1-40d4-9e08-a41e1734fe30",
+            "turn": 2,
+            "error": null
+          }
+        },
+        {
+          "seq": 23,
+          "type": "compaction/start",
+          "data": {
+            "compactionId": "015370f3-a5a0-4b4d-be16-00c648c52301",
+            "turn": 2
+          }
+        },
+        {
+          "seq": 24,
+          "type": "compaction/end",
+          "data": {
+            "compactionId": "015370f3-a5a0-4b4d-be16-00c648c52301",
+            "turn": 2,
+            "error": "summary is not smaller than the shadowed content (106 estimated framed tokens >= 106)"
+          }
+        },
+        {
+          "seq": 25,
+          "type": "step/start",
+          "data": {
+            "turn": 2,
+            "step": 1
+          }
+        },
+        {
+          "seq": 26,
+          "type": "system/message",
+          "sourceEventSeqs": [
+            7
+          ],
+          "surfaceOp": {
+            "op": "replace",
+            "startSeq": 7,
+            "endSeq": 7
+          },
+          "data": {
+            "turn": 2,
+            "step": 1,
+            "contentBlocks": [
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text"
+            ]
+          }
+        },
+        {
+          "seq": 27,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "6c38c4b2-f4ae-453d-b656-28178ad8f13c",
+            "role": "user",
+            "source": "user",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 26,
+                "preview": "S5-SECOND-AFTER-COMPACTION"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 28,
+          "type": "request/header",
+          "data": {
+            "reason": "series",
+            "provider": "localfake",
+            "model": "fake-1"
+          }
+        },
+        {
+          "seq": 29,
+          "type": "assistant/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 2,
+            "step": 1,
+            "messageId": "cd2e74b7-d539-4d71-a265-a950f14f00f2",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 13,
+                "preview": "S5-RESPONSE-3"
+              }
+            ],
+            "interrupted": false,
+            "usage": {
+              "inputTokens": 0,
+              "outputTokens": 0,
+              "totalTokens": 0
+            }
+          }
+        },
+        {
+          "seq": 30,
+          "type": "step/end",
+          "data": {
+            "turn": 2,
+            "step": 1
+          }
+        },
+        {
+          "seq": 31,
+          "type": "turn/end",
+          "data": {
+            "turn": 2,
+            "reason": {
+              "kind": "completed"
+            }
+          }
+        }
+      ],
+      "checks": {
+        "compactionEventTypes": [
+          "compaction/start",
+          "compaction/summary",
+          "compaction/end",
+          "compaction/start",
+          "compaction/end"
+        ],
+        "compactionStartEndIds": [
+          {
+            "type": "compaction/start",
+            "seq": 19,
+            "compactionId": "579ce018-60c1-40d4-9e08-a41e1734fe30",
+            "turn": 2
+          },
+          {
+            "type": "compaction/end",
+            "seq": 22,
+            "compactionId": "579ce018-60c1-40d4-9e08-a41e1734fe30",
+            "turn": 2
+          },
+          {
+            "type": "compaction/start",
+            "seq": 23,
+            "compactionId": "015370f3-a5a0-4b4d-be16-00c648c52301",
+            "turn": 2
+          },
+          {
+            "type": "compaction/end",
+            "seq": 24,
+            "compactionId": "015370f3-a5a0-4b4d-be16-00c648c52301",
+            "turn": 2
+          }
+        ],
+        "compactionSummary": [
+          {
+            "seq": 20,
+            "shadowedSeqs": [
+              8
+            ],
+            "shadowRange": {
+              "start": 8,
+              "end": 8
+            },
+            "shadowedTokenCount": 1511,
+            "summary": [
+              {
+                "type": "text",
+                "textLength": 13,
+                "preview": "S5-RESPONSE-1"
+              }
+            ]
+          }
+        ],
+        "checkpointUserMessages": [
+          {
+            "seq": 21,
+            "data": {
+              "id": "b4b2b7b8-7f8e-4d3e-b19c-8ccaf7fa6878",
+              "role": "user",
+              "source": "compact-checkpoint",
+              "content": [
+                {
+                  "type": "text",
+                  "textLength": 321,
+                  "preview": "This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established backg…"
+                },
+                {
+                  "type": "text",
+                  "textLength": 13,
+                  "preview": "S5-RESPONSE-1"
+                },
+                {
+                  "type": "text",
+                  "textLength": 20,
+                  "preview": "</compacted-summary>"
+                }
+              ]
+            },
+            "surfaceOp": {
+              "op": "replace",
+              "startSeq": 8,
+              "endSeq": 8
+            },
+            "sourceEventSeqsCount": 3
+          }
+        ],
+        "secondUserMessage": {
+          "seq": 27,
+          "surfaceOp": "append",
+          "data": {
+            "id": "6c38c4b2-f4ae-453d-b656-28178ad8f13c",
+            "role": "user",
+            "source": "user",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 26,
+                "preview": "S5-SECOND-AFTER-COMPACTION"
+              }
+            ]
+          }
+        },
+        "surfaceNodesBeforeCompaction": [
+          8,
+          9
+        ],
+        "rawLogStillHasCompactedFirstMessage": true,
+        "assistantMessages": [
+          {
+            "seq": 13,
+            "turn": 1,
+            "step": 1,
+            "text": "S5-RESPONSE-0"
+          },
+          {
+            "seq": 29,
+            "turn": 2,
+            "step": 1,
+            "text": "S5-RESPONSE-3"
+          }
+        ],
+        "turnEnds": [
+          {
+            "seq": 15,
+            "turn": 1,
+            "reason": {
+              "kind": "completed"
+            }
+          },
+          {
+            "seq": 31,
+            "turn": 2,
+            "reason": {
+              "kind": "completed"
+            }
+          }
+        ]
+      },
+      "liveSurfaceNodes": [
+        26,
+        21,
+        9,
+        13,
+        27,
+        29
+      ],
+      "streamCalls": [
+        {
+          "scenario": "S5-compaction",
+          "index": 0,
+          "model": "fake-1",
+          "stream": true,
+          "messageCount": 3,
+          "lastRole": "user",
+          "lastPreview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workbench\\\\tests\\\\probes\\\\.",
+          "toolNames": [
+            "cua_run_code"
+          ]
+        },
+        {
+          "scenario": "S5-compaction",
+          "index": 1,
+          "model": "fake-1",
+          "stream": true,
+          "messageCount": 3,
+          "lastRole": "user",
+          "lastPreview": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Import",
+          "toolNames": [
+            "cua_run_code"
+          ]
+        },
+        {
+          "scenario": "S5-compaction",
+          "index": 2,
+          "model": "fake-1",
+          "stream": true,
+          "messageCount": 3,
+          "lastRole": "user",
+          "lastPreview": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Import",
+          "toolNames": [
+            "cua_run_code"
+          ]
+        },
+        {
+          "scenario": "S5-compaction",
+          "index": 3,
+          "model": "fake-1",
+          "stream": true,
+          "messageCount": 5,
+          "lastRole": "user",
+          "lastPreview": "S5-SECOND-AFTER-COMPACTION",
+          "toolNames": [
+            "cua_run_code"
+          ]
+        }
+      ]
+    },
+    "S6_resume_and_replay_same_message": {
+      "sentMessage": {
+        "id": "799045c5-0482-40a9-9677-02fcf99bddbb",
+        "text": "PERSIST-THEN-REPLAY"
+      },
+      "persistedFiles": [
+        {
+          "relativeToRunHome": "sessions\\--C-Users-oldap-Documents-dsh-porject-bench-workbench-tests-probes-.artifacts-adr-delivery-probe-message-run-2026-12-19T22-25-04-827Z-28f51c-work--\\probe-s1-followup\\session.v4.jsonl.zstd",
+          "size": 11970
+        },
+        {
+          "relativeToRunHome": "sessions\\--C-Users-oldap-Documents-dsh-porject-bench-workbench-tests-probes-.artifacts-adr-delivery-probe-message-run-2026-12-19T22-25-04-827Z-28f51c-work--\\probe-s2-send\\session.v4.jsonl.zstd",
+          "size": 12294
+        },
+        {
+          "relativeToRunHome": "sessions\\--C-Users-oldap-Documents-dsh-porject-bench-workbench-tests-probes-.artifacts-adr-delivery-probe-message-run-2026-12-19T22-25-04-827Z-28f51c-work--\\probe-s3-multistep\\session.v4.jsonl.zstd",
+          "size": 13128
+        },
+        {
+          "relativeToRunHome": "sessions\\--C-Users-oldap-Documents-dsh-porject-bench-workbench-tests-probes-.artifacts-adr-delivery-probe-message-run-2026-12-19T22-25-04-827Z-28f51c-work--\\probe-s4-cancel\\session.v4.jsonl.zstd",
+          "size": 11919
+        },
+        {
+          "relativeToRunHome": "sessions\\--C-Users-oldap-Documents-dsh-porject-bench-workbench-tests-probes-.artifacts-adr-delivery-probe-message-run-2026-12-19T22-25-04-827Z-28f51c-work--\\probe-s5-compaction\\session.v4.jsonl.zstd",
+          "size": 23959
+        },
+        {
+          "relativeToRunHome": "sessions\\--C-Users-oldap-Documents-dsh-porject-bench-workbench-tests-probes-.artifacts-adr-delivery-probe-message-run-2026-12-19T22-25-04-827Z-28f51c-work--\\probe-s6-resume\\session.v4.jsonl.zstd",
+          "size": 11999
+        }
+      ],
+      "eventsBeforeDispose": [
+        {
+          "seq": 3,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 0,
+            "inserted": [
+              {
+                "id": "799045c5-0482-40a9-9677-02fcf99bddbb",
+                "role": "user",
+                "source": "user",
+                "text": "PERSIST-THEN-REPLAY"
+              }
+            ],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 4,
+          "type": "turn/start",
+          "data": {
+            "turn": 1
+          }
+        },
+        {
+          "seq": 5,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": [],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 8,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "799045c5-0482-40a9-9677-02fcf99bddbb",
+            "role": "user",
+            "source": "user",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 19,
+                "preview": "PERSIST-THEN-REPLAY"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 9,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "4b095ed5-0c54-46a5-9b2d-ba41dcd87d76",
+            "role": "user",
+            "source": "runtime-context",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 1025,
+                "preview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workben…"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 13,
+          "type": "assistant/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 1,
+            "messageId": "b63fc1ea-3710-4f7a-b428-b21589597b45",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 10,
+                "preview": "S6-REPLY-0"
+              }
+            ],
+            "interrupted": false,
+            "usage": {
+              "inputTokens": 0,
+              "outputTokens": 0,
+              "totalTokens": 0
+            }
+          }
+        },
+        {
+          "seq": 15,
+          "type": "turn/end",
+          "data": {
+            "turn": 1,
+            "reason": {
+              "kind": "completed"
+            }
+          }
+        }
+      ],
+      "eventsAfterResumeBeforeReplay": [
+        {
+          "seq": 3,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 0,
+            "inserted": [
+              {
+                "id": "799045c5-0482-40a9-9677-02fcf99bddbb",
+                "role": "user",
+                "source": "user",
+                "text": "PERSIST-THEN-REPLAY"
+              }
+            ],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 4,
+          "type": "turn/start",
+          "data": {
+            "turn": 1
+          }
+        },
+        {
+          "seq": 5,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": [],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 8,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "799045c5-0482-40a9-9677-02fcf99bddbb",
+            "role": "user",
+            "source": "user",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 19,
+                "preview": "PERSIST-THEN-REPLAY"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 9,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "4b095ed5-0c54-46a5-9b2d-ba41dcd87d76",
+            "role": "user",
+            "source": "runtime-context",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 1025,
+                "preview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workben…"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 13,
+          "type": "assistant/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 1,
+            "messageId": "b63fc1ea-3710-4f7a-b428-b21589597b45",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 10,
+                "preview": "S6-REPLY-0"
+              }
+            ],
+            "interrupted": false,
+            "usage": {
+              "inputTokens": 0,
+              "outputTokens": 0,
+              "totalTokens": 0
+            }
+          }
+        },
+        {
+          "seq": 15,
+          "type": "turn/end",
+          "data": {
+            "turn": 1,
+            "reason": {
+              "kind": "completed"
+            }
+          }
+        }
+      ],
+      "replayError": null,
+      "eventsAfterReplay": [
+        {
+          "seq": 0,
+          "type": "permission/preset",
+          "data": {
+            "keys": [
+              "preset"
+            ]
+          }
+        },
+        {
+          "seq": 1,
+          "type": "sandbox/mode",
+          "data": {
+            "keys": [
+              "mode"
+            ]
+          }
+        },
+        {
+          "seq": 2,
+          "type": "approval/policy",
+          "data": {
+            "keys": [
+              "policy"
+            ]
+          }
+        },
+        {
+          "seq": 3,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 0,
+            "inserted": [
+              {
+                "id": "799045c5-0482-40a9-9677-02fcf99bddbb",
+                "role": "user",
+                "source": "user",
+                "text": "PERSIST-THEN-REPLAY"
+              }
+            ],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 4,
+          "type": "turn/start",
+          "data": {
+            "turn": 1
+          }
+        },
+        {
+          "seq": 5,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": [],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 6,
+          "type": "step/start",
+          "data": {
+            "turn": 1,
+            "step": 1
+          }
+        },
+        {
+          "seq": 7,
+          "type": "system/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 1,
+            "contentBlocks": [
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text"
+            ]
+          }
+        },
+        {
+          "seq": 8,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "799045c5-0482-40a9-9677-02fcf99bddbb",
+            "role": "user",
+            "source": "user",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 19,
+                "preview": "PERSIST-THEN-REPLAY"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 9,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "4b095ed5-0c54-46a5-9b2d-ba41dcd87d76",
+            "role": "user",
+            "source": "runtime-context",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 1025,
+                "preview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workben…"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 10,
+          "type": "request/header",
+          "data": {
+            "reason": "initial",
+            "provider": "localfake",
+            "model": "fake-1"
+          }
+        },
+        {
+          "seq": 11,
+          "type": "request/context",
+          "data": {
+            "keys": [
+              "provider",
+              "model",
+              "contextWindow"
+            ]
+          }
+        },
+        {
+          "seq": 12,
+          "type": "session/title",
+          "data": {
+            "preview": "PERSIST-THEN-REPLAY"
+          }
+        },
+        {
+          "seq": 13,
+          "type": "assistant/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 1,
+            "step": 1,
+            "messageId": "b63fc1ea-3710-4f7a-b428-b21589597b45",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 10,
+                "preview": "S6-REPLY-0"
+              }
+            ],
+            "interrupted": false,
+            "usage": {
+              "inputTokens": 0,
+              "outputTokens": 0,
+              "totalTokens": 0
+            }
+          }
+        },
+        {
+          "seq": 14,
+          "type": "step/end",
+          "data": {
+            "turn": 1,
+            "step": 1
+          }
+        },
+        {
+          "seq": 15,
+          "type": "turn/end",
+          "data": {
+            "turn": 1,
+            "reason": {
+              "kind": "completed"
+            }
+          }
+        },
+        {
+          "seq": 16,
+          "type": "session/end-seed",
+          "data": {
+            "keys": []
+          }
+        },
+        {
+          "seq": 17,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 0,
+            "inserted": [
+              {
+                "id": "799045c5-0482-40a9-9677-02fcf99bddbb",
+                "role": "user",
+                "source": "user",
+                "text": "PERSIST-THEN-REPLAY"
+              }
+            ],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 18,
+          "type": "turn/start",
+          "data": {
+            "turn": 2
+          }
+        },
+        {
+          "seq": 19,
+          "type": "agent/inbox/spliced",
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": [],
+            "outcome": null
+          }
+        },
+        {
+          "seq": 20,
+          "type": "compaction/start",
+          "data": {
+            "compactionId": "77429531-df43-4c31-93dd-4dc7a8403d80",
+            "turn": 2
+          }
+        },
+        {
+          "seq": 21,
+          "type": "compaction/end",
+          "data": {
+            "compactionId": "77429531-df43-4c31-93dd-4dc7a8403d80",
+            "turn": 2,
+            "error": "summary is not smaller than the shadowed content (105 estimated framed tokens >= 13)"
+          }
+        },
+        {
+          "seq": 22,
+          "type": "step/start",
+          "data": {
+            "turn": 2,
+            "step": 1
+          }
+        },
+        {
+          "seq": 23,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "799045c5-0482-40a9-9677-02fcf99bddbb",
+            "role": "user",
+            "source": "user",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 19,
+                "preview": "PERSIST-THEN-REPLAY"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 24,
+          "type": "user/message",
+          "surfaceOp": "append",
+          "data": {
+            "id": "bfee4c9d-0b34-4182-9041-e3fbead8aea3",
+            "role": "user",
+            "source": "ptc-mode",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 231,
+                "preview": "<system-reminder>\nThis session has a fresh persistent PTC environment for `cua_run_code`. Recreate variables and object handles before using them. Check files a…"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 25,
+          "type": "request/header",
+          "data": {
+            "reason": "resume",
+            "provider": "localfake",
+            "model": "fake-1"
+          }
+        },
+        {
+          "seq": 26,
+          "type": "assistant/message",
+          "surfaceOp": "append",
+          "data": {
+            "turn": 2,
+            "step": 1,
+            "messageId": "66b325e2-13d7-4848-a18c-d55829ab88d6",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "textLength": 10,
+                "preview": "S6-REPLY-2"
+              }
+            ],
+            "interrupted": false,
+            "usage": {
+              "inputTokens": 0,
+              "outputTokens": 0,
+              "totalTokens": 0
+            }
+          }
+        },
+        {
+          "seq": 27,
+          "type": "step/end",
+          "data": {
+            "turn": 2,
+            "step": 1
+          }
+        },
+        {
+          "seq": 28,
+          "type": "turn/end",
+          "data": {
+            "turn": 2,
+            "reason": {
+              "kind": "completed"
+            }
+          }
+        }
+      ],
+      "checks": {
+        "logSurvivedDisposeResume": true,
+        "replayAcceptedByDsh": true,
+        "sameMessageIdUserMessageCountAfterReplay": 2,
+        "sameMessageIdDeliveredInTwoTurns": true,
+        "turnEnds": [
+          {
+            "seq": 15,
+            "turn": 1,
+            "reason": {
+              "kind": "completed"
+            }
+          },
+          {
+            "seq": 28,
+            "turn": 2,
+            "reason": {
+              "kind": "completed"
+            }
+          }
+        ],
+        "turnStartCountAfterReplay": 2
+      },
+      "streamCalls": [
+        {
+          "scenario": "S6-resume-replay",
+          "index": 0,
+          "model": "fake-1",
+          "stream": true,
+          "messageCount": 3,
+          "lastRole": "user",
+          "lastPreview": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"C:\\\\Users\\\\oldap\\\\Documents\\\\dsh-porject-bench\\\\workbench\\\\tests\\\\probes\\\\.",
+          "toolNames": [
+            "cua_run_code"
+          ]
+        },
+        {
+          "scenario": "S6-resume-replay",
+          "index": 1,
+          "model": "fake-1",
+          "stream": true,
+          "messageCount": 3,
+          "lastRole": "user",
+          "lastPreview": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Import",
+          "toolNames": [
+            "cua_run_code"
+          ]
+        },
+        {
+          "scenario": "S6-resume-replay",
+          "index": 2,
+          "model": "fake-1",
+          "stream": true,
+          "messageCount": 6,
+          "lastRole": "user",
+          "lastPreview": "<system-reminder>\nThis session has a fresh persistent PTC environment for `cua_run_code`. Recreate variables and object handles before using them. Check files and completed externa",
+          "toolNames": [
+            "cua_run_code"
+          ]
+        }
+      ]
+    }
+  },
+  "limitations": [],
+  "endedAt": "2026-12-19T22:25:23.837Z",
+  "ok": true
+}

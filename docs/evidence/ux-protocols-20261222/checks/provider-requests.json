@@ -1,0 +1,90 @@
+[
+  {
+    "n": 1,
+    "marker": "UX-DISPATCH-PM2",
+    "handoverRequest": false,
+    "shouldTool": false,
+    "tools": [
+      "project_status",
+      "session_rotate_pm"
+    ],
+    "lastRole": "user"
+  },
+  {
+    "n": 2,
+    "marker": "UX-DISPATCH-PM2",
+    "handoverRequest": false,
+    "shouldTool": false,
+    "tools": [
+      "project_status",
+      "session_rotate_pm"
+    ],
+    "lastRole": "user"
+  },
+  {
+    "n": 3,
+    "marker": "",
+    "handoverRequest": false,
+    "shouldTool": false,
+    "tools": [
+      "project_status",
+      "session_rotate_pm"
+    ],
+    "lastRole": "user"
+  },
+  {
+    "n": 4,
+    "marker": "UX-DISPATCH-PM2",
+    "handoverRequest": false,
+    "shouldTool": false,
+    "tools": [
+      "project_status",
+      "session_rotate_pm"
+    ],
+    "lastRole": "user"
+  },
+  {
+    "n": 5,
+    "marker": "UX-DISPATCH-PM2",
+    "handoverRequest": false,
+    "shouldTool": false,
+    "tools": [
+      "project_status",
+      "session_rotate_pm"
+    ],
+    "lastRole": "user"
+  },
+  {
+    "n": 6,
+    "marker": "UX-ROTATE-START",
+    "handoverRequest": false,
+    "shouldTool": false,
+    "tools": [
+      "project_status",
+      "session_rotate_pm"
+    ],
+    "lastRole": "user"
+  },
+  {
+    "n": 7,
+    "marker": "UX-ROTATE-START",
+    "handoverRequest": true,
+    "shouldTool": true,
+    "tools": [
+      "project_status",
+      "session_rotate_pm"
+    ],
+    "lastRole": "user"
+  },
+  {
+    "n": 8,
+    "marker": "UX-ROTATE-START",
+    "handoverRequest": true,
+    "shouldTool": false,
+    "tools": [
+      "project_status",
+      "session_rotate_pm"
+    ],
+    "lastRole": "user"
+  }
+]

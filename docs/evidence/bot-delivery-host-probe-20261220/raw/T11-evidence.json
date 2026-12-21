@@ -1,0 +1,575 @@
+{
+  "probe": "adr-delivery-evidence-trust-probe",
+  "schema": "adr-delivery-evidence-trust-probe.v1",
+  "startedAt": "2026-12-19T22:32:02.101Z",
+  "fixedClock": "2026-12-20T00:00:00.000Z",
+  "isolation": {
+    "base": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\evidence-run-2026-12-19T22-32-02-024Z-f712e5",
+    "home": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\workbench\\tests\\probes\\.artifacts\\adr-delivery-probe\\evidence-run-2026-12-19T22-32-02-024Z-f712e5\\home",
+    "note": "全部为合成临时项目、临时 HMAC 密钥；未访问个人 ~/.dsh 或真实项目"
+  },
+  "sourceHashes": {
+    "workbench/host/checkers.js": "ad4bb511e870497b",
+    "workbench/evidence/collector.js": "db18d4320dd20744",
+    "workbench/evidence/store.js": "1c50067185008002",
+    "workbench/application/delivery-provenance.js": "bd0532c5ec2794e5",
+    "workbench/application/delivery-service.js": "215fe179c3ab2e18",
+    "workbench/host/tools/task-tools.js": "557c3b820ee71a01",
+    "workbench/host/tools/pm-tools.js": "0692c9d4efe0c576",
+    "workbench/host/control-plane.js": "09eb352e6a7d522c",
+    "workbench/host/control-http.js": "73d304c6529c0108",
+    "workbench/host/http.js": "5fc36069884ebf51",
+    "workbench/host/store.js": "328d992559e15ac8"
+  },
+  "scenarios": {
+    "A_self_report_evidence": {
+      "toolReturns": {
+        "evidenceId": "evidence-3520c584-6bdd-4de4-8645-3969daef4bd1",
+        "trust": {
+          "level": "declared",
+          "origin": "declared",
+          "trusted": false,
+          "countsForAdvancement": false,
+          "reason": "DECLARED_EVIDENCE_NOT_TRUSTED"
+        },
+        "advancement": {
+          "allowed": false,
+          "reason": "DECLARED_EVIDENCE_NOT_TRUSTED",
+          "note": "Bot 自述证据只用于展示/收工留痕；推进验收、合入、发布需要宿主 checker 签名的 observed 证据或受信 collector 证据。"
+        },
+        "returnedTrustLevel": "declared",
+        "returnedOrigin": "declared",
+        "returnedProvenance": {
+          "origin": "declared",
+          "signer": "码农",
+          "sessionId": "dsh-task-declared",
+          "recordedAt": "2026-12-19T22:32:02.269Z"
+        },
+        "countsForAdvancement": false
+      },
+      "dbRow": {
+        "id": "evidence-3520c584-6bdd-4de4-8645-3969daef4bd1",
+        "kind": "command",
+        "source": "declared",
+        "command": "node --test synthetic-self-report",
+        "exit_code": 0,
+        "exitCodeType": "number",
+        "result_summaryPreview": "synthetic self-report: 999 passed, 0 failed",
+        "verified_by": null,
+        "verified_at": null,
+        "merge_sha": null
+      },
+      "authorityVerifyOfStoredRow": {
+        "level": "declared",
+        "origin": "declared",
+        "trusted": false,
+        "reasons": [
+          "declared-not-independently-observed"
+        ],
+        "verifiedAt": "2026-12-20T00:00:00.000Z"
+      },
+      "authorityVerifyOfToolReturnedObject": {
+        "level": "declared",
+        "origin": "declared",
+        "trusted": false,
+        "reasons": [
+          "declared-not-independently-observed"
+        ],
+        "verifiedAt": "2026-12-20T00:00:00.000Z"
+      },
+      "sliceVerifyWithOnlySelfReport": {
+        "ok": true,
+        "slice": {
+          "id": "slice-d68cd3c1-867b-4849-a7d5-7e1fd89081f6",
+          "key": "ev-slice-declared",
+          "title": "合成证据切片",
+          "status": "verified",
+          "verifiedBy": "qa-probe",
+          "verifiedAt": "2026-12-19T22:32:02.272Z"
+        },
+        "note": "切片已验收。进度只统计 verified 状态的切片；verified 是终态，返工请开新切片。"
+      },
+      "sliceAfter": {
+        "id": "slice-d68cd3c1-867b-4849-a7d5-7e1fd89081f6",
+        "status": "verified",
+        "verified_by": "qa-probe",
+        "verified_session": "dsh-qa-declared",
+        "verified_at": "2026-12-19T22:32:02.272Z"
+      },
+      "evidenceAfterSliceVerify": {
+        "id": "evidence-3520c584-6bdd-4de4-8645-3969daef4bd1",
+        "kind": "command",
+        "source": "declared",
+        "exit_code": 0,
+        "verified_by": "qa-probe",
+        "verified_at": "2026-12-19T22:32:02.272Z"
+      },
+      "gateSubmitWithOnlySelfReport": {
+        "ok": true,
+        "approvalId": "appr-76413acd-b57f-4cee-b922-52d70656383b",
+        "decisionId": "decision-87649bb3-e0a5-4617-b0f6-c663b24b1d97",
+        "evidenceCount": 1,
+        "machineCheck": {
+          "ok": true,
+          "skipped": true,
+          "reason": "no-checker-executed",
+          "durationMs": 1,
+          "checks": [
+            {
+              "name": "repository",
+              "status": "skipped",
+              "reason": "module-missing",
+              "module": "tools/engineering/checker.mjs",
+              "trust": "worker"
+            },
+            {
+              "name": "closeout",
+              "status": "skipped",
+              "reason": "module-missing",
+              "module": "tools/engineering/closeout.mjs",
+              "trust": "worker"
+            }
+          ],
+          "trust": {
+            "mode": "worker",
+            "isolated": 0,
+            "inProcess": 0,
+            "degraded": false,
+            "note": ""
+          }
+        }
+      },
+      "approvalSnapshot": {
+        "id": "appr-76413acd-b57f-4cee-b922-52d70656383b",
+        "status": "pending",
+        "evidenceIds": [
+          "evidence-3520c584-6bdd-4de4-8645-3969daef4bd1"
+        ],
+        "snapshotKeys": [
+          "decisionId",
+          "gate",
+          "stage",
+          "summary",
+          "docIds",
+          "docVersions",
+          "evidenceIds",
+          "checks",
+          "checkTrust",
+          "submittedBy",
+          "submittedAt",
+          "epoch",
+          "answerDeadline",
+          "policyVersion",
+          "decisionRevision",
+          "intent",
+          "targetRef",
+          "subjectId",
+          "blockingScope"
+        ]
+      },
+      "evidenceKindsInTable": [
+        {
+          "kind": "command",
+          "n": 1
+        }
+      ],
+      "docWrite": {
+        "ok": true,
+        "docId": "doc-b319c2db-b805-49b1-9fe2-cc36a527ce5b"
+      }
+    },
+    "B_hmac_provenance_chain": {
+      "keyId": "k-88e5f2f268320b1d",
+      "alg": "hmac-sha256",
+      "verifyDeclared": {
+        "level": "declared",
+        "origin": "declared",
+        "trusted": false,
+        "reasons": [
+          "declared-not-independently-observed"
+        ],
+        "verifiedAt": "2026-12-20T00:00:00.000Z"
+      },
+      "verifyFakeObservedSignature": {
+        "level": "unknown",
+        "origin": "observed",
+        "trusted": false,
+        "reasons": [
+          "signature-invalid"
+        ],
+        "verifiedAt": "2026-12-20T00:00:00.000Z"
+      },
+      "verifyClaimedObservedNoProvenance": {
+        "level": "unknown",
+        "origin": "unknown",
+        "trusted": false,
+        "reasons": [
+          "missing-provenance"
+        ],
+        "verifiedAt": "2026-12-20T00:00:00.000Z"
+      },
+      "verifyObserved": {
+        "level": "observed",
+        "origin": "observed",
+        "trusted": true,
+        "reasons": [],
+        "verifiedAt": "2026-12-20T00:00:00.000Z",
+        "signer": "host-checker",
+        "keyId": "k-88e5f2f268320b1d"
+      },
+      "verifyObservedWithOtherAuthorityKey": {
+        "level": "unknown",
+        "origin": "observed",
+        "trusted": false,
+        "reasons": [
+          "unknown-key"
+        ],
+        "verifiedAt": "2026-12-20T00:00:00.000Z"
+      },
+      "verifyTampered": {
+        "level": "unknown",
+        "origin": "observed",
+        "trusted": false,
+        "reasons": [
+          "signature-invalid"
+        ],
+        "verifiedAt": "2026-12-20T00:00:00.000Z"
+      },
+      "verifyObservedExpiredAtPlus2h": {
+        "level": "observed",
+        "origin": "observed",
+        "trusted": false,
+        "reasons": [
+          "evidence-expired"
+        ],
+        "verifiedAt": "2026-12-20T02:00:00.000Z",
+        "signer": "host-checker",
+        "keyId": "k-88e5f2f268320b1d"
+      },
+      "collector": {
+        "verifyValid": {
+          "level": "collector",
+          "origin": "collector",
+          "trusted": true,
+          "reasons": [],
+          "verifiedAt": "2026-12-20T00:00:00.000Z",
+          "signer": "ci-collector"
+        },
+        "verifyTampered": {
+          "level": "unknown",
+          "origin": "collector",
+          "trusted": false,
+          "reasons": [
+            "collector-proof-invalid"
+          ],
+          "verifiedAt": "2026-12-20T00:00:00.000Z"
+        },
+        "issueWithWrongToken": {
+          "ok": false,
+          "code": "UNTRUSTED_COLLECTOR",
+          "message": "collector 令牌不受信：ci-collector"
+        },
+        "verifyWithAuthorityWithoutTokenRegistry": {
+          "level": "unknown",
+          "origin": "collector",
+          "trusted": false,
+          "reasons": [
+            "untrusted-collector"
+          ],
+          "verifiedAt": "2026-12-20T00:00:00.000Z"
+        }
+      },
+      "normalizeEvidence": {
+        "unsignedWithAuthority": {
+          "validity": "unknown",
+          "origin": "declared"
+        },
+        "signedWithAuthority": {
+          "validity": "unknown",
+          "origin": "observed",
+          "provenanceOrigin": "observed"
+        },
+        "tamperedWithAuthority": {
+          "validity": "unknown"
+        },
+        "noAuthorityOption": "unknown"
+      },
+      "issuedObservedShape": {
+        "id": "ev-observed-b",
+        "type": "test",
+        "sourceSystem": "host-checker",
+        "origin": "observed",
+        "validity": "valid",
+        "observedAt": "2026-12-20T00:00:00.000Z",
+        "expiresAt": "2026-12-20T01:00:00.000Z",
+        "provenance": {
+          "origin": "observed",
+          "signer": "host-checker",
+          "alg": "hmac-sha256",
+          "keyId": "k-88e5f2f268320b1d",
+          "signatureLength": 64,
+          "issuedAt": "2026-12-20T00:00:00.000Z"
+        }
+      }
+    },
+    "C_host_checker_worker_and_issue": {
+      "workerRun": {
+        "ok": true,
+        "skipped": false,
+        "durationMs": 15,
+        "trust": {
+          "mode": "worker",
+          "isolated": 1,
+          "inProcess": 0,
+          "degraded": false,
+          "note": "判据在 worker 隔离执行（超时可强制终止）；注意：worker 不是安全边界，与宿主同进程空间"
+        },
+        "checks": [
+          {
+            "name": "probe-repo",
+            "status": "pass",
+            "module": "tools/engineering/checker.mjs",
+            "durationMs": 15,
+            "issueCount": 0,
+            "counts": {
+              "sawOutsideRoot": "OUTSIDE-ROOT-VISIBLE-TO-WORKER"
+            },
+            "trust": "worker",
+            "resultHash": "8ec14c689a9da266cc0c0ce2614f65b3d07ac00baf6f6d6c984140651cb773ea"
+          }
+        ],
+        "issues": []
+      },
+      "inProcessRunTrust": {
+        "mode": "in-process",
+        "isolated": 0,
+        "inProcess": 1,
+        "degraded": true,
+        "note": "全部判据在宿主进程内执行（未隔离）：判据可读取宿主状态，仅适用于可信判据"
+      },
+      "skippedRun": {
+        "ok": true,
+        "skipped": true,
+        "reason": "no-checker-executed",
+        "trust": {
+          "mode": "worker",
+          "isolated": 0,
+          "inProcess": 0,
+          "degraded": false,
+          "note": ""
+        },
+        "checks": [
+          {
+            "name": "repository",
+            "status": "skipped",
+            "reason": "module-missing",
+            "module": "tools/engineering/checker.mjs",
+            "trust": "worker"
+          },
+          {
+            "name": "closeout",
+            "status": "skipped",
+            "reason": "module-missing",
+            "module": "tools/engineering/closeout.mjs",
+            "trust": "worker"
+          }
+        ]
+      },
+      "issueObservedFromWorker": {
+        "ok": true,
+        "id": "ev-obs-72d767fa4ff69c10",
+        "origin": "observed",
+        "validity": "valid",
+        "sourceSystem": "host-checker",
+        "observedAt": "2026-12-20T00:00:00.000Z",
+        "expiresAt": "2026-12-20T01:00:00.000Z",
+        "independence": {
+          "executor": "host-checker",
+          "trust": "worker",
+          "degraded": false,
+          "runsInProcess": 0,
+          "checkCount": 1
+        },
+        "checkRunDigest": "66598e11cb1a2e8d3dfe46e1e94061f40505da94cb516c368c511b9a31a545ef",
+        "provenance": {
+          "origin": "observed",
+          "signer": "host-checker",
+          "alg": "hmac-sha256",
+          "keyIdMatch": true,
+          "signatureLength": 64
+        },
+        "verify": {
+          "level": "observed",
+          "origin": "observed",
+          "trusted": true,
+          "reasons": [],
+          "verifiedAt": "2026-12-20T00:00:00.000Z",
+          "signer": "host-checker",
+          "keyId": "k-88e5f2f268320b1d"
+        },
+        "verifyAfterExpiry": {
+          "level": "observed",
+          "origin": "observed",
+          "trusted": false,
+          "reasons": [
+            "evidence-expired"
+          ],
+          "verifiedAt": "2026-12-20T02:00:00.000Z",
+          "signer": "host-checker",
+          "keyId": "k-88e5f2f268320b1d"
+        }
+      },
+      "issueObservedFromInProcessRejected": {
+        "ok": false,
+        "code": "UNTRUSTED_OBSERVER",
+        "message": "只有独立 worker 实际执行且全部通过的宿主机检才能签发 observed 证据",
+        "details": "{\"skipped\":false,\"ok\":true,\"trust\":{\"mode\":\"in-process\",\"isolated\":0,\"inProcess\":1,\"degraded\":true,\"note\":\"全部判据在宿主进程内执行（未隔离）：判据可读取宿主状态，仅适用于可信判据\"},\"checks\":[{\"name\":\"probe-repo\",\"status\":\"pass\",\"trust\":\"in-process\"}]}"
+      },
+      "issueObservedFromSkippedRejected": {
+        "ok": false,
+        "code": "UNTRUSTED_OBSERVER",
+        "message": "只有独立 worker 实际执行且全部通过的宿主机检才能签发 observed 证据",
+        "details": "{\"skipped\":true,\"ok\":true,\"trust\":{\"mode\":\"worker\",\"isolated\":0,\"inProcess\":0,\"degraded\":false,\"note\":\"\"},\"checks\":[{\"name\":\"repository\",\"status\":\"skipped\",\"trust\":\"worker\"},{\"name\":\"closeout\",\"status\":\"skipped\",\"trust\":\"worker\"}]}"
+      },
+      "issueObservedWithoutAuthorityRejected": {
+        "ok": false,
+        "code": "UNTRUSTED_OBSERVER",
+        "message": "observed 证据需要受保护的签发权威（authority.issueObserved）"
+      },
+      "issueObservedFromHandBuiltRunObject": {
+        "ok": true,
+        "warning": "调用方在进程内手工构造 run 对象即可让 issueObservedEvidence 签名；该函数只做形状检查，不验证 run 真由 runProjectCheckers 产生"
+      },
+      "workerCanReadOutsideRoot": "OUTSIDE-ROOT-VISIBLE-TO-WORKER"
+    },
+    "D_service_verification_chain": {
+      "unitId": "du-mxuzsd3d-z7xnj",
+      "declaredRejected": {
+        "ok": false,
+        "code": "UNTRUSTED_EVIDENCE",
+        "message": "验收轮次不能推进：证据未通过来源验证或绑定不完整（evidence-untrusted:ev-d-declared:declared:declared-not-independently-observed；no-valid-evidence）",
+        "details": "{\"problems\":[\"evidence-untrusted:ev-d-declared:declared:declared-not-independently-observed\",\"no-valid-evidence\"],\"verificationId\":\"ver-declared\",\"commitSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+      },
+      "verificationStateAfterDeclared": "pending",
+      "observedRecordedAndPassed": {
+        "ok": true,
+        "record": {
+          "verificationId": "ver-observed",
+          "status": "passed",
+          "passed": true,
+          "evidenceIds": [
+            "ev-obs-ada5c7e306844f31"
+          ],
+          "commitSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "qa": {
+            "verifierId": "qa-probe",
+            "sessionId": "dsh-qa-verify",
+            "independent": true
+          }
+        }
+      },
+      "verificationStateAfterObserved": "passed",
+      "evaluateVerification": {
+        "status": "passed",
+        "verificationId": "ver-observed",
+        "reasons": []
+      },
+      "tamperedRejected": {
+        "ok": false,
+        "code": "UNTRUSTED_EVIDENCE",
+        "message": "验收轮次不能推进：证据未通过来源验证或绑定不完整（evidence-untrusted:ev-d-tampered:unknown:signature-invalid；no-valid-evidence）",
+        "details": "{\"problems\":[\"evidence-untrusted:ev-d-tampered:unknown:signature-invalid\",\"no-valid-evidence\"],\"verificationId\":\"ver-tampered\",\"commitSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+      },
+      "otherKeyRejected": {
+        "ok": false,
+        "code": "UNTRUSTED_EVIDENCE",
+        "message": "验收轮次不能推进：证据未通过来源验证或绑定不完整（evidence-untrusted:ev-d-otherkey:unknown:unknown-key；no-valid-evidence）",
+        "details": "{\"problems\":[\"evidence-untrusted:ev-d-otherkey:unknown:unknown-key\",\"no-valid-evidence\"],\"verificationId\":\"ver-otherkey\",\"commitSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+      },
+      "unitEvidenceIds": [
+        "ev-d-otherkey",
+        "ev-d-tampered",
+        "ev-obs-ada5c7e306844f31",
+        "ev-d-declared"
+      ],
+      "wiring": {
+        "toolCount": 48,
+        "verificationRelatedTools": [
+          "evidence_add",
+          "slice_create",
+          "slice_list",
+          "slice_scope",
+          "slice_update",
+          "slice_verify"
+        ],
+        "controlHttpActions": [
+          "reconcile",
+          "resolve-anomaly",
+          "register-bot",
+          "register-global-bot",
+          "remove-global-bot",
+          "advance",
+          "dispatch",
+          "bind-worktree",
+          "bind-bot-session",
+          "list-dispatch-exceptions",
+          "recheck-dispatch",
+          "resolve-dispatch",
+          "scheduler-audit",
+          "scheduler-mode",
+          "update-bot",
+          "set-work-policy",
+          "join-bot-from-template",
+          "bot-disable-impact",
+          "appoint-pm",
+          "reserve-bot-session",
+          "complete-bot-session",
+          "abort-bot-session",
+          "bot-unification-preflight",
+          "migrate-bot-unification",
+          "maintenance",
+          "create-unit",
+          "create-goal",
+          "create-work-item",
+          "decide",
+          "expire-decisions",
+          "merge-decisions",
+          "migrate-legacy",
+          "create-channel",
+          "add-channel-member",
+          "post-message",
+          "list-messages",
+          "list-thread",
+          "mark-read",
+          "list-reads",
+          "create-schedule",
+          "pause-schedule",
+          "resume-schedule",
+          "cancel-schedule",
+          "tick-schedules"
+        ],
+        "controlHttpHasRecordVerification": false,
+        "pmToolsTextHasObservedIssue": false,
+        "productionFilesCallingIssueObservedEvidence": [
+          "workbench/host/checkers.js"
+        ],
+        "productionFilesWithRecordVerificationWord": [
+          "workbench/application/delivery-service.js",
+          "workbench/host/control-plane.js"
+        ]
+      },
+      "note": "本场景使用 controlPlaneFor(db,{provenanceAuthority: authorityD}) 的真实服务对象+调用方注入 authority；这不是现有工具/HTTP 入口，仅证明服务层能验签与拒绝。"
+    },
+    "E_default_authority_key_on_disk": {
+      "keyFileRelativeToStore": "provenance\\provenance-key.json",
+      "exists": true,
+      "bytes": 158,
+      "modeOctal": "666",
+      "underProjectStoreDir": true,
+      "note": "同一用户/同一宿主进程可读该文件；Windows 上 mode 0600 不形成隔离边界。"
+    }
+  },
+  "limitations": [],
+  "endedAt": "2026-12-19T22:32:02.486Z",
+  "ok": true
+}

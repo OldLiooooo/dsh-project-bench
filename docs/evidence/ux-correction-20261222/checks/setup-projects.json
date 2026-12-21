@@ -1,0 +1,83 @@
+{
+  "alpha": {
+    "root": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-correction-20261222\\projects\\alpha-northstar",
+    "workspaceTitle": "验收 A · 北极星",
+    "init": {
+      "ok": true,
+      "workspaceId": "ae95823a-f07b-44f7-981e-807006d52182",
+      "revision": 2
+    },
+    "ws": {
+      "type": "server-response",
+      "rpcId": "ux-1797880162596-5a9888jet5",
+      "result": {
+        "ok": true,
+        "value": {
+          "workspace": {
+            "workspaceId": "ae95823a-f07b-44f7-981e-807006d52182",
+            "path": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-correction-20261222\\projects\\alpha-northstar",
+            "title": "alpha-northstar",
+            "sessionIds": [],
+            "createdAt": "2026-12-21T19:09:22.632Z",
+            "updatedAt": "2026-12-21T19:09:22.632Z"
+          },
+          "created": true
+        }
+      }
+    }
+  },
+  "beta": {
+    "root": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-correction-20261222\\projects\\beta-southerncross",
+    "workspaceTitle": "验收 B · 南十字",
+    "init": {
+      "ok": true,
+      "workspaceId": "e3d3b27c-b4e2-4a25-b7f8-d4a79250f875",
+      "revision": 2
+    },
+    "ws": {
+      "type": "server-response",
+      "rpcId": "ux-1797880162743-63jf84dj2qk",
+      "result": {
+        "ok": true,
+        "value": {
+          "workspace": {
+            "workspaceId": "e3d3b27c-b4e2-4a25-b7f8-d4a79250f875",
+            "path": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-correction-20261222\\projects\\beta-southerncross",
+            "title": "beta-southerncross",
+            "sessionIds": [],
+            "createdAt": "2026-12-21T19:09:22.744Z",
+            "updatedAt": "2026-12-21T19:09:22.744Z"
+          },
+          "created": true
+        }
+      }
+    }
+  },
+  "gamma": {
+    "root": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-correction-20261222\\projects\\gamma-states",
+    "workspaceTitle": "验收 C · 状态样本",
+    "init": {
+      "ok": true,
+      "workspaceId": "ce0208ad-fb80-4084-b969-f0e57554edf4",
+      "revision": 2
+    },
+    "ws": {
+      "type": "server-response",
+      "rpcId": "ux-1797880162838-kp5uq8hjnl",
+      "result": {
+        "ok": true,
+        "value": {
+          "workspace": {
+            "workspaceId": "ce0208ad-fb80-4084-b969-f0e57554edf4",
+            "path": "C:\\Users\\oldap\\Documents\\dsh-porject-bench\\.artifacts\\ux-correction-20261222\\projects\\gamma-states",
+            "title": "gamma-states",
+            "sessionIds": [],
+            "createdAt": "2026-12-21T19:09:22.839Z",
+            "updatedAt": "2026-12-21T19:09:22.839Z"
+          },
+          "created": true
+        }
+      }
+    }
+  }
+}

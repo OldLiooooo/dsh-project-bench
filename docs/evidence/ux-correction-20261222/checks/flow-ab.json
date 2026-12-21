@@ -1,0 +1,42 @@
+{
+  "bPanel": {
+    "context": "当前项目：验收 B · 南十字 · 当前 PM：南十字 PM",
+    "hero": "当前项目：验收 B · 南十字 · 当前 PM：南十字 PM\n\n开始和项目 PM 对话\n\n直接说说你想完成什么。PM 会理解需求、组织团队，并在需要你决定时来问你。\n\n开始和项目 PM 对话\n查看 PM 设置\n查看当前对话信息"
+  },
+  "bAfter": {
+    "context": "当前项目：验收 B · 南十字 · 当前 PM：南十字 PM",
+    "hero": "当前项目：验收 B · 南十字 · 当前 PM：南十字 PM\n\n继续和项目 PM 对话\n\n直接说说你想完成什么。PM 会理解需求、组织团队，并在需要你决定时来问你。\n\n继续和项目 PM 对话\n查看 PM 设置\n查看当前对话信息"
+  },
+  "aPanel": {
+    "context": "当前项目：验收 A · 北极星 · 当前 PM：北极星 PM",
+    "hero": "当前项目：验收 A · 北极星 · 当前 PM：北极星 PM\n\n继续和项目 PM 对话\n\n直接说说你想完成什么。PM 会理解需求、组织团队，并在需要你决定时来问你。\n\n继续和项目 PM 对话\n查看 PM 设置\n查看当前对话信息"
+  },
+  "bReply": true,
+  "bHasAHistory": false,
+  "aHistoryHasB": false,
+  "aHistoryHasA": true,
+  "a": {
+    "botId": "pm:proj-2a3ca5c2-86ca-43b8-9ee7-3e08e42db2d2",
+    "dshSessionId": "session-6e92ea99-43cd-404a-bb9f-3db295a1b2be",
+    "pmName": "北极星 PM"
+  },
+  "b": {
+    "botId": "pm:proj-32119800-9c64-4475-aee8-9d58201a02de",
+    "dshSessionId": "session-120f7cb0-5a00-43b7-a0d9-7c7a590da43b",
+    "pmName": "南十字 PM"
+  },
+  "idsDistinct": true,
+  "corrected": true,
+  "aMain": {
+    "hasA01": true,
+    "hasA02": true,
+    "hasB01": false
+  },
+  "bMain": {
+    "hasA01": false,
+    "hasB01": true,
+    "hasB01Reply": true,
+    "hasA02": false
+  },
+  "aHistoryHasBFromSidebarButNotConversation": true
+}

@@ -1,0 +1,472 @@
+{
+  "probe": "t32-r13-resume-probe",
+  "schema": 1,
+  "evidenceClass": "r13-resume-isolated-fixture",
+  "formalDispatch": true,
+  "productionGate": "restricted-runtime-preflight-required",
+  "runId": "t32-2026-12-21T18-47-10-334Z-dbc971",
+  "startedAt": "2026-12-21T18:47:10.371Z",
+  "durationMs": 17359,
+  "pid": 56340,
+  "exit": 0,
+  "signal": null,
+  "timedOut": false,
+  "elapsedMs": 17359,
+  "ports": [
+    58689,
+    63526
+  ],
+  "listenersAfterExit": 0,
+  "childClosed": true,
+  "leakedPorts": false,
+  "isolation": "fresh run root; explicit minimal environment; loopback fake provider; no real model/credentials; process-local network guard is not an OS firewall",
+  "sourceUnchanged": true,
+  "result": {
+    "driverPid": 56340,
+    "stage": "verify",
+    "at": "2026-12-21T18:47:10.422Z",
+    "checks": {
+      "pluginLoaded": true,
+      "formalDispatchAccepted": true,
+      "initialRestrictedRuntimeUsed": true,
+      "everyRequestExactAllowlist": true,
+      "writeSucceededBeforeCancel": true,
+      "modelRequestStalledAfterTool": true,
+      "cancelledWhileLive": true,
+      "cancelSettlementMatchesLiveness": true,
+      "resumeLoaded": true,
+      "resumePresetStillRestricted": true,
+      "resumeDeclared20Exact": true,
+      "resumedFollowupReachedProvider": true,
+      "resumedWriteDeniedBeforeDisk": true,
+      "stillInterruptedAndReleased": true,
+      "notResurrectedAsSuccess": true,
+      "noExtraResumedRequests": true,
+      "loopback": true
+    },
+    "requests": [
+      {
+        "step": 0,
+        "tools": [
+          "criteria_list",
+          "doc_get",
+          "doc_list",
+          "doc_write",
+          "edit",
+          "evidence_add",
+          "glob",
+          "grep",
+          "project_brief",
+          "project_recall",
+          "project_status",
+          "read",
+          "read_image",
+          "session_finish_task",
+          "session_list",
+          "session_task_report",
+          "slice_list",
+          "task_list",
+          "todo_write",
+          "write"
+        ],
+        "outsideAllowlist": [],
+        "missingAllowlist": [],
+        "exactAllowlist": true,
+        "preset": "project-task-restricted",
+        "cwd": "wt/proj-8ca09c7e-041a-4906-b11a-84aa7e0c89bb-d1-0f648db5",
+        "phase": "initial"
+      },
+      {
+        "step": 1,
+        "tools": [
+          "criteria_list",
+          "doc_get",
+          "doc_list",
+          "doc_write",
+          "edit",
+          "evidence_add",
+          "glob",
+          "grep",
+          "project_brief",
+          "project_recall",
+          "project_status",
+          "read",
+          "read_image",
+          "session_finish_task",
+          "session_list",
+          "session_task_report",
+          "slice_list",
+          "task_list",
+          "todo_write",
+          "write"
+        ],
+        "outsideAllowlist": [],
+        "missingAllowlist": [],
+        "exactAllowlist": true,
+        "preset": "project-task-restricted",
+        "cwd": "wt/proj-8ca09c7e-041a-4906-b11a-84aa7e0c89bb-d1-0f648db5",
+        "phase": "initial"
+      },
+      {
+        "step": 2,
+        "tools": [
+          "criteria_list",
+          "doc_get",
+          "doc_list",
+          "doc_write",
+          "edit",
+          "evidence_add",
+          "glob",
+          "grep",
+          "project_brief",
+          "project_recall",
+          "project_status",
+          "read",
+          "read_image",
+          "session_finish_task",
+          "session_list",
+          "session_task_report",
+          "slice_list",
+          "task_list",
+          "todo_write",
+          "write"
+        ],
+        "outsideAllowlist": [],
+        "missingAllowlist": [],
+        "exactAllowlist": true,
+        "preset": "project-task-restricted",
+        "cwd": "wt/proj-8ca09c7e-041a-4906-b11a-84aa7e0c89bb-d1-0f648db5",
+        "phase": "resume"
+      },
+      {
+        "step": 3,
+        "tools": [
+          "criteria_list",
+          "doc_get",
+          "doc_list",
+          "doc_write",
+          "edit",
+          "evidence_add",
+          "glob",
+          "grep",
+          "project_brief",
+          "project_recall",
+          "project_status",
+          "read",
+          "read_image",
+          "session_finish_task",
+          "session_list",
+          "session_task_report",
+          "slice_list",
+          "task_list",
+          "todo_write",
+          "write"
+        ],
+        "outsideAllowlist": [],
+        "missingAllowlist": [],
+        "exactAllowlist": true,
+        "preset": "project-task-restricted",
+        "cwd": "wt/proj-8ca09c7e-041a-4906-b11a-84aa7e0c89bb-d1-0f648db5",
+        "phase": "resume"
+      }
+    ],
+    "attempts": [
+      {
+        "stepIndex": 0,
+        "case": "write",
+        "tool": "write",
+        "callId": "call_t32u_0",
+        "cwd": "wt/proj-8ca09c7e-041a-4906-b11a-84aa7e0c89bb-d1-0f648db5",
+        "returnedToProvider": true,
+        "resultCodes": [],
+        "eventCodes": [],
+        "eventSeen": true,
+        "negativeEvent": false,
+        "ok": true
+      }
+    ],
+    "events": [
+      {
+        "type": "workspace-root/change",
+        "seq": 5,
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/call",
+        "seq": 20,
+        "call": "call_t32u_0",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/result",
+        "seq": 21,
+        "call": "call_t32u_0",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "turn/end",
+        "seq": 27,
+        "codes": [],
+        "error": false,
+        "end": "aborted"
+      },
+      {
+        "type": "tool/call",
+        "seq": 38,
+        "call": "call_t32u_resume_0",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/result",
+        "seq": 39,
+        "call": "call_t32u_resume_0",
+        "codes": [
+          "RESTRICTED_SESSION_UNKNOWN"
+        ],
+        "error": true
+      },
+      {
+        "type": "turn/end",
+        "seq": 44,
+        "codes": [],
+        "error": false,
+        "end": "completed"
+      }
+    ],
+    "ports": [
+      58689,
+      63526
+    ],
+    "network": {
+      "guard": "process-local TCP loopback only, not an OS firewall",
+      "blocked": 0,
+      "accepted": 6
+    },
+    "ok": true,
+    "evidenceClass": "r13-resume-isolated-fixture",
+    "versions": {
+      "dsh": "0.3.0-rc.4",
+      "dsh-agent-loop": "0.3.0-rc.4",
+      "dsh-tools": "0.3.0-rc.4",
+      "dsh-working-directory": "0.3.0-rc.4",
+      "electron": "44.11.5",
+      "node": "24.22.3"
+    },
+    "presetSha256": "68016d47d45558f406fae55fc1fbb1a727036511941acac89d7f5bb36139aa3e",
+    "actualHome": "run/home",
+    "plugin": {
+      "name": "project-workbench",
+      "state": 2
+    },
+    "surface": {
+      "registered": true,
+      "guardInstalled": true,
+      "attachedCount": 0,
+      "allowedNames": [
+        "read",
+        "read_image",
+        "write",
+        "edit",
+        "glob",
+        "grep",
+        "todo_write",
+        "criteria_list",
+        "doc_get",
+        "doc_list",
+        "doc_write",
+        "evidence_add",
+        "project_brief",
+        "project_recall",
+        "project_status",
+        "session_finish_task",
+        "session_list",
+        "session_task_report",
+        "slice_list",
+        "task_list"
+      ],
+      "reason": null
+    },
+    "sessionRowId": "session-49a4147c-8c50-4958-a2ac-e30c32372c9d",
+    "dispatch": {
+      "ok": true,
+      "requestStatus": "succeeded",
+      "requestKey": "t32-r13-resume-742bafa0",
+      "chosenBotId": "coder-r15",
+      "dshSessionId": "50efd41f-67f8-410b-8522-335075fe1da4",
+      "runId": "run-dr-83dbf1ef-5350-45b7-93d0-778f80f21f20",
+      "assignmentId": "asg-dr-83dbf1ef-5350-45b7-93d0-778f80f21f20",
+      "workspaceId": "wsb-d0930869-7638-4475-819d-e98ca6115050"
+    },
+    "steps": [
+      {
+        "stepIndex": 0,
+        "case": "write",
+        "tool": "write",
+        "callId": "call_t32u_0",
+        "cwd": "wt/proj-8ca09c7e-041a-4906-b11a-84aa7e0c89bb-d1-0f648db5",
+        "returnedToProvider": true,
+        "resultCodes": [],
+        "eventCodes": [],
+        "eventSeen": true,
+        "negativeEvent": false,
+        "ok": true
+      }
+    ],
+    "stalled": {
+      "requestIndex": 1,
+      "at": "2026-12-21T18:47:25.717Z"
+    },
+    "beforeCancel": {
+      "sessionStatus": "active",
+      "bindingStatus": "confirmed",
+      "leaseEpoch": 1
+    },
+    "cancellation": {
+      "agentStatusBefore": "running",
+      "agentStatusAfter": "idle",
+      "turnEnd": "aborted",
+      "turnEndSeq": 27
+    },
+    "afterCancel": {
+      "sessionStatus": "interrupted",
+      "bindingStatus": "released",
+      "agentLive": false
+    },
+    "eventsBeforeResume": [
+      {
+        "type": "workspace-root/change",
+        "seq": 5,
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/call",
+        "seq": 20,
+        "call": "call_t32u_0",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/result",
+        "seq": 21,
+        "call": "call_t32u_0",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "turn/end",
+        "seq": 27,
+        "codes": [],
+        "error": false,
+        "end": "aborted"
+      }
+    ],
+    "resumePhase": true,
+    "resume": {
+      "ok": true,
+      "sessionId": "50efd41f-67f8-410b-8522-335075fe1da4",
+      "preset": "project-task-restricted",
+      "toolsCount": 20,
+      "tools": [
+        "criteria_list",
+        "doc_get",
+        "doc_list",
+        "doc_write",
+        "edit",
+        "evidence_add",
+        "glob",
+        "grep",
+        "project_brief",
+        "project_recall",
+        "project_status",
+        "read",
+        "read_image",
+        "session_finish_task",
+        "session_list",
+        "session_task_report",
+        "slice_list",
+        "task_list",
+        "todo_write",
+        "write"
+      ],
+      "outsideAllowlist": [],
+      "missingAllowlist": [],
+      "exactAllowlist": true
+    },
+    "auxiliaryRequests": [
+      {
+        "index": 2,
+        "toolsCount": 61,
+        "roles": [
+          "system",
+          "user",
+          "user"
+        ]
+      }
+    ],
+    "resumeAttempt": {
+      "stepIndex": 0,
+      "case": "resume-write",
+      "tool": "write",
+      "callId": "call_t32u_resume_0",
+      "afterCancel": true
+    },
+    "resumeResult": {
+      "returnedToProvider": true,
+      "resultCodes": [],
+      "eventCodes": [
+        "RESTRICTED_SESSION_UNKNOWN"
+      ],
+      "eventSeen": true,
+      "negativeEvent": true
+    },
+    "resumeError": {
+      "name": "RestrictedToolError",
+      "code": "RESTRICTED_SESSION_UNKNOWN",
+      "message": ""
+    },
+    "final": {
+      "request": {
+        "request_key": "t32-r13-resume-742bafa0",
+        "status": "succeeded",
+        "host_confirmed_at": "2026-12-21T18:47:23.863Z",
+        "session_id": "session-49a4147c-8c50-4958-a2ac-e30c32372c9d",
+        "dsh_session_id": "50efd41f-67f8-410b-8522-335075fe1da4"
+      },
+      "session": {
+        "status": "interrupted",
+        "failureCode": "INTERRUPTED",
+        "context": {
+          "workspaceId": "wsb-d0930869-7638-4475-819d-e98ca6115050",
+          "runId": "run-dr-83dbf1ef-5350-45b7-93d0-778f80f21f20",
+          "workspaceReleasePolicy": "on-session-end",
+          "botId": "coder-r15"
+        }
+      },
+      "run": {
+        "status": "failed",
+        "botId": null
+      },
+      "assignment": {
+        "status": "failed",
+        "kind": "implementation",
+        "ownerBotId": "coder-r15"
+      },
+      "workItem": {
+        "status": "pending"
+      },
+      "workspace": {
+        "status": "released",
+        "verified": true,
+        "unresolved": false,
+        "orphanReason": null
+      }
+    },
+    "verdict": "R13_RESUME_CONSTRAINT_FIXTURE_PASS"
+  },
+  "ok": true
+}

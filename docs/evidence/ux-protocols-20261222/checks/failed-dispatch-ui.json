@@ -1,0 +1,93 @@
+{
+  "fixtureNote": "seed failed row is an isolated display fixture; subsequent attempts were created through real UI + host dispatch; child execution later interrupted by the loopback harness, not part of this protocol assertion",
+  "oldFailureUnchanged": true,
+  "firstNewAttempt": {
+    "id": "dr-f5dbbdcf-e849-445b-a4de-f19467b1df2d",
+    "requestKey": "ui:du-mxxpf8ka-7japr:wi-mxxpf8kj-4843ad7a:auto:auto:quick:try:mxxpit8m-2h5wr4",
+    "status": "failed",
+    "retryOf": "ui:du-mxxpf8ka-7japr:wi-mxxpf8kj-4843ad7a:auto:auto:standard:try:seed-failed-fixture",
+    "errorCode": "SPAWN_FAILED",
+    "errorMessage": "cannot get property \"workingDirectory\" without inject",
+    "chosenBotId": "dev-a",
+    "runId": null,
+    "updatedAt": "2026-12-21T20:08:03.373Z"
+  },
+  "secondNewAttempt": {
+    "id": "dr-1fab510c-b8c0-4869-8733-5e06422ee857",
+    "requestKey": "ui:du-mxxpf8ka-7japr:wi-mxxpf8kj-4843ad7a:auto:auto:quick:try:mxxpk4ps-og03vb",
+    "status": "succeeded",
+    "retryOf": "ui:du-mxxpf8ka-7japr:wi-mxxpf8kj-4843ad7a:auto:auto:quick:try:mxxpit8m-2h5wr4",
+    "errorCode": null,
+    "errorMessage": null,
+    "chosenBotId": "dev-a",
+    "runId": "run-dr-1fab510c-b8c0-4869-8733-5e06422ee857",
+    "updatedAt": "2026-12-21T20:09:07.241Z"
+  },
+  "chainIntact": true,
+  "oldPreservedCount": 1,
+  "requests": [
+    {
+      "id": "dr-ux-failed-fixture",
+      "requestKey": "ui:du-mxxpf8ka-7japr:wi-mxxpf8kj-4843ad7a:auto:auto:standard:try:seed-failed-fixture",
+      "status": "failed",
+      "retryOf": null,
+      "errorCode": "SPAWN_FAILED",
+      "errorMessage": "隔离显示夹具：宿主启动返回失败（不是真实模型失败）",
+      "chosenBotId": "dev-a",
+      "runId": null,
+      "updatedAt": "2026-12-21T20:04:12.417Z"
+    },
+    {
+      "id": "dr-f5dbbdcf-e849-445b-a4de-f19467b1df2d",
+      "requestKey": "ui:du-mxxpf8ka-7japr:wi-mxxpf8kj-4843ad7a:auto:auto:quick:try:mxxpit8m-2h5wr4",
+      "status": "failed",
+      "retryOf": "ui:du-mxxpf8ka-7japr:wi-mxxpf8kj-4843ad7a:auto:auto:standard:try:seed-failed-fixture",
+      "errorCode": "SPAWN_FAILED",
+      "errorMessage": "cannot get property \"workingDirectory\" without inject",
+      "chosenBotId": "dev-a",
+      "runId": null,
+      "updatedAt": "2026-12-21T20:08:03.373Z"
+    },
+    {
+      "id": "dr-1fab510c-b8c0-4869-8733-5e06422ee857",
+      "requestKey": "ui:du-mxxpf8ka-7japr:wi-mxxpf8kj-4843ad7a:auto:auto:quick:try:mxxpk4ps-og03vb",
+      "status": "succeeded",
+      "retryOf": "ui:du-mxxpf8ka-7japr:wi-mxxpf8kj-4843ad7a:auto:auto:quick:try:mxxpit8m-2h5wr4",
+      "errorCode": null,
+      "errorMessage": null,
+      "chosenBotId": "dev-a",
+      "runId": "run-dr-1fab510c-b8c0-4869-8733-5e06422ee857",
+      "updatedAt": "2026-12-21T20:09:07.241Z"
+    }
+  ],
+  "runs": [
+    {
+      "id": "run-dr-1fab510c-b8c0-4869-8733-5e06422ee857",
+      "status": "failed",
+      "failureCode": "INTERRUPTED",
+      "failureDetail": null
+    }
+  ],
+  "sessions": [
+    {
+      "id": "session-4e241cd8-f4a1-4781-9f6f-ab2177c5dd0e",
+      "name": "项目办公室",
+      "kind": "pm",
+      "status": "active",
+      "failureCode": null
+    },
+    {
+      "id": "session-f9344b9f-9039-40cd-9c1c-28820ff125b2",
+      "name": "码农-run-wi-mxxpf8kj-4843ad7a-执行 实现协议重试演示",
+      "kind": "task",
+      "status": "interrupted",
+      "failureCode": "INTERRUPTED"
+    }
+  ],
+  "screenshots": [
+    "08a-failed-dispatch-attention.png",
+    "08-failed-dispatch-persisted.png",
+    "09-failed-dispatch-new-attempt-ready.png",
+    "10-failed-dispatch-after-new-attempt.png"
+  ]
+}

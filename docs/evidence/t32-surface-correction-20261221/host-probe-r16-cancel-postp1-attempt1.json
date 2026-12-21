@@ -1,0 +1,324 @@
+{
+  "probe": "t32-r16-cancel-probe",
+  "schema": 1,
+  "evidenceClass": "r16-cancel-isolated-fixture",
+  "formalDispatch": true,
+  "productionGate": "restricted-runtime-preflight-required",
+  "runId": "t32-2026-12-21T17-56-30-852Z-1a982c",
+  "startedAt": "2026-12-21T17:56:30.880Z",
+  "durationMs": 14695,
+  "pid": 45352,
+  "exit": 0,
+  "signal": null,
+  "timedOut": false,
+  "elapsedMs": 14695,
+  "ports": [
+    52610,
+    62345
+  ],
+  "listenersAfterExit": 0,
+  "childClosed": true,
+  "leakedPorts": false,
+  "isolation": "fresh run root; explicit minimal environment; loopback fake provider; no real model/credentials; process-local network guard is not an OS firewall",
+  "sourceUnchanged": true,
+  "result": {
+    "driverPid": 45352,
+    "stage": "verify",
+    "at": "2026-12-21T17:56:30.928Z",
+    "checks": {
+      "pluginLoaded": true,
+      "formalDispatchAccepted": true,
+      "restrictedRuntimeUsed": true,
+      "everyRestrictedRequestExactAllowlist": true,
+      "writeSucceededBeforeCancel": true,
+      "modelRequestStalledAfterTool": true,
+      "cancelledWhileLive": true,
+      "cancelSettlementMatchesLiveness": true,
+      "abnormalSessionInterrupted": true,
+      "workspaceReleased": true,
+      "disposalClean": true,
+      "runNotSucceededAfterInterrupt": true,
+      "workItemNotDoneAfterInterrupt": true,
+      "noExtraRequestsAfterCancel": true,
+      "noAgentErrorBeforeDispose": true,
+      "loopback": true
+    },
+    "requests": [
+      {
+        "step": 0,
+        "tools": [
+          "criteria_list",
+          "doc_get",
+          "doc_list",
+          "doc_write",
+          "edit",
+          "evidence_add",
+          "glob",
+          "grep",
+          "project_brief",
+          "project_recall",
+          "project_status",
+          "read",
+          "read_image",
+          "session_finish_task",
+          "session_list",
+          "session_task_report",
+          "slice_list",
+          "task_list",
+          "todo_write",
+          "write"
+        ],
+        "outsideAllowlist": [],
+        "missingAllowlist": [],
+        "exactAllowlist": true,
+        "preset": "project-task-restricted",
+        "cwd": "wt/proj-facbb2dc-9f34-41a2-992e-2c06d0fd34fb-d1-49466d61"
+      },
+      {
+        "step": 1,
+        "tools": [
+          "criteria_list",
+          "doc_get",
+          "doc_list",
+          "doc_write",
+          "edit",
+          "evidence_add",
+          "glob",
+          "grep",
+          "project_brief",
+          "project_recall",
+          "project_status",
+          "read",
+          "read_image",
+          "session_finish_task",
+          "session_list",
+          "session_task_report",
+          "slice_list",
+          "task_list",
+          "todo_write",
+          "write"
+        ],
+        "outsideAllowlist": [],
+        "missingAllowlist": [],
+        "exactAllowlist": true,
+        "preset": "project-task-restricted",
+        "cwd": "wt/proj-facbb2dc-9f34-41a2-992e-2c06d0fd34fb-d1-49466d61"
+      }
+    ],
+    "attempts": [
+      {
+        "stepIndex": 0,
+        "case": "write",
+        "tool": "write",
+        "callId": "call_t32u_0",
+        "cwd": "wt/proj-facbb2dc-9f34-41a2-992e-2c06d0fd34fb-d1-49466d61",
+        "returnedToProvider": true,
+        "resultCodes": [],
+        "eventCodes": [],
+        "eventSeen": true,
+        "negativeEvent": false,
+        "ok": true
+      }
+    ],
+    "events": [
+      {
+        "type": "workspace-root/change",
+        "seq": 5,
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/call",
+        "seq": 20,
+        "call": "call_t32u_0",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/result",
+        "seq": 21,
+        "call": "call_t32u_0",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "turn/end",
+        "seq": 27,
+        "codes": [],
+        "error": false,
+        "end": "aborted"
+      }
+    ],
+    "ports": [
+      52610,
+      62345
+    ],
+    "network": {
+      "guard": "process-local TCP loopback only, not an OS firewall",
+      "blocked": 0,
+      "accepted": 3
+    },
+    "ok": true,
+    "evidenceClass": "r16-cancel-isolated-fixture",
+    "versions": {
+      "dsh": "0.3.0-rc.4",
+      "dsh-agent-loop": "0.3.0-rc.4",
+      "dsh-tools": "0.3.0-rc.4",
+      "dsh-working-directory": "0.3.0-rc.4",
+      "electron": "44.11.5",
+      "node": "24.22.3"
+    },
+    "presetSha256": "3619c7d7f832f68c888de33196c89e8668514cbd6a7bab885486450be66c8bfa",
+    "actualHome": "run/home",
+    "plugin": {
+      "name": "project-workbench",
+      "state": 2
+    },
+    "surface": {
+      "registered": true,
+      "guardInstalled": true,
+      "attachedCount": 0,
+      "allowedNames": [
+        "read",
+        "read_image",
+        "write",
+        "edit",
+        "glob",
+        "grep",
+        "todo_write",
+        "criteria_list",
+        "doc_get",
+        "doc_list",
+        "doc_write",
+        "evidence_add",
+        "project_brief",
+        "project_recall",
+        "project_status",
+        "session_finish_task",
+        "session_list",
+        "session_task_report",
+        "slice_list",
+        "task_list"
+      ],
+      "reason": null
+    },
+    "sessionRowId": "session-083ca840-7a9f-435f-a462-8cee8987e9ed",
+    "dispatch": {
+      "ok": true,
+      "requestStatus": "succeeded",
+      "requestKey": "t32-r16-cancel-59478681",
+      "chosenBotId": "coder-r15",
+      "dshSessionId": "74fb8c95-a05d-4cd8-a667-2baceb30f3c9",
+      "runId": "run-dr-64822dac-bb4b-41d7-9b02-d63f83d02736",
+      "assignmentId": "asg-dr-64822dac-bb4b-41d7-9b02-d63f83d02736",
+      "workspaceId": "wsb-b5df27c6-9ec9-4066-95cc-ab4e18240ed5"
+    },
+    "steps": [
+      {
+        "stepIndex": 0,
+        "case": "write",
+        "tool": "write",
+        "callId": "call_t32u_0",
+        "cwd": "wt/proj-facbb2dc-9f34-41a2-992e-2c06d0fd34fb-d1-49466d61",
+        "returnedToProvider": true,
+        "resultCodes": [],
+        "eventCodes": [],
+        "eventSeen": true,
+        "negativeEvent": false,
+        "ok": true
+      }
+    ],
+    "stalled": {
+      "requestIndex": 1,
+      "at": "2026-12-21T17:56:43.862Z"
+    },
+    "beforeCancel": {
+      "sessionStatus": "active",
+      "bindingStatus": "confirmed",
+      "leaseEpoch": 1
+    },
+    "cancellation": {
+      "agentStatusBefore": "running",
+      "agentStatusAfter": "idle",
+      "turnEnd": "aborted",
+      "turnEndSeq": 27
+    },
+    "afterCancel": {
+      "sessionStatus": "interrupted",
+      "bindingStatus": "released",
+      "agentLive": false
+    },
+    "eventsBeforeDispose": [
+      {
+        "type": "workspace-root/change",
+        "seq": 5,
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/call",
+        "seq": 20,
+        "call": "call_t32u_0",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "tool/result",
+        "seq": 21,
+        "call": "call_t32u_0",
+        "codes": [],
+        "error": false
+      },
+      {
+        "type": "turn/end",
+        "seq": 27,
+        "codes": [],
+        "error": false,
+        "end": "aborted"
+      }
+    ],
+    "disposal": {
+      "ok": true,
+      "ms": 39
+    },
+    "final": {
+      "request": {
+        "request_key": "t32-r16-cancel-59478681",
+        "status": "succeeded",
+        "host_confirmed_at": "2026-12-21T17:56:42.035Z",
+        "session_id": "session-083ca840-7a9f-435f-a462-8cee8987e9ed",
+        "dsh_session_id": "74fb8c95-a05d-4cd8-a667-2baceb30f3c9"
+      },
+      "session": {
+        "status": "interrupted",
+        "failureCode": "INTERRUPTED",
+        "context": {
+          "workspaceId": "wsb-b5df27c6-9ec9-4066-95cc-ab4e18240ed5",
+          "runId": "run-dr-64822dac-bb4b-41d7-9b02-d63f83d02736",
+          "workspaceReleasePolicy": "on-session-end",
+          "botId": "coder-r15"
+        }
+      },
+      "run": {
+        "status": "failed",
+        "botId": null
+      },
+      "assignment": {
+        "status": "failed",
+        "kind": "implementation",
+        "ownerBotId": "coder-r15"
+      },
+      "workItem": {
+        "status": "pending"
+      },
+      "workspace": {
+        "status": "released",
+        "verified": true,
+        "unresolved": false,
+        "orphanReason": null
+      }
+    },
+    "verdict": "R16_CANCEL_DISPOSE_FIXTURE_PASS"
+  },
+  "ok": true
+}

@@ -1,0 +1,36 @@
+{
+  "header": "当前项目：协议 A · 验收样本 · 当前 PM：阿尔法 PM",
+  "columns": [
+    {
+      "id": "attention",
+      "title": "需要我处理",
+      "count": "0",
+      "text": "需要我处理\n0\n\n暂无"
+    },
+    {
+      "id": "running",
+      "title": "执行中",
+      "count": "0",
+      "text": "执行中\n0\n\n暂无"
+    },
+    {
+      "id": "review",
+      "title": "待验收",
+      "count": "0",
+      "text": "待验收\n0\n\n暂无"
+    },
+    {
+      "id": "done",
+      "title": "已完成",
+      "count": "1",
+      "text": "已完成\n1\n完成验收演示\n已通过独立验收\n查看结果 ›"
+    }
+  ],
+  "truth": [
+    {
+      "title": "完成验收演示",
+      "effective": "passed",
+      "verificationId": "ver-ux-verified-live"
+    }
+  ]
+}

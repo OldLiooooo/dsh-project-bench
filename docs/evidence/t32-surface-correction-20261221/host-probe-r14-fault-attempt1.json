@@ -1,0 +1,155 @@
+{
+  "probe": "t32-r14-fault-probe",
+  "schema": 1,
+  "evidenceClass": "r14-fault-isolated-fixture",
+  "formalDispatch": true,
+  "productionGate": "restricted-runtime-preflight-required",
+  "runId": "t32-2026-12-21T17-14-07-660Z-4ccf24",
+  "startedAt": "2026-12-21T17:14:07.698Z",
+  "durationMs": 5383,
+  "pid": 54212,
+  "exit": 0,
+  "signal": null,
+  "timedOut": false,
+  "elapsedMs": 5383,
+  "ports": [
+    50481,
+    55792
+  ],
+  "listenersAfterExit": 0,
+  "childClosed": true,
+  "leakedPorts": false,
+  "isolation": "fresh run root; explicit minimal environment; loopback fake provider; no real model/credentials; process-local network guard is not an OS firewall",
+  "sourceUnchanged": true,
+  "result": {
+    "driverPid": 54212,
+    "stage": "verify",
+    "at": "2026-12-21T17:14:07.749Z",
+    "checks": {
+      "pluginLoaded": true,
+      "faultInjectionApplied": true,
+      "surfaceReportsGuardUnavailable": true,
+      "rejectedBeforeFallback": true,
+      "zeroDbSideEffects": true,
+      "noChildAgentStarted": true,
+      "noWorktreeCreated": true,
+      "noModelRequest": true,
+      "loopback": true
+    },
+    "requests": [],
+    "attempts": [],
+    "events": [],
+    "ports": [
+      50481,
+      55792
+    ],
+    "network": {
+      "guard": "process-local TCP loopback only, not an OS firewall",
+      "blocked": 0,
+      "accepted": 0
+    },
+    "ok": true,
+    "evidenceClass": "r14-fault-isolated-fixture",
+    "versions": {
+      "dsh": "0.3.0-rc.4",
+      "dsh-agent-loop": "0.3.0-rc.4",
+      "dsh-tools": "0.3.0-rc.4",
+      "dsh-working-directory": "0.3.0-rc.4",
+      "electron": "44.11.5",
+      "node": "24.22.3"
+    },
+    "presetSha256": "3619c7d7f832f68c888de33196c89e8668514cbd6a7bab885486450be66c8bfa",
+    "actualHome": "run/home",
+    "injection": {
+      "what": "real host ctx.tools.guard throws on plugin install (public service boundary)",
+      "originalGuardType": "function",
+      "patchApplied": true
+    },
+    "plugin": {
+      "name": "project-workbench",
+      "state": 2
+    },
+    "surface": {
+      "registered": true,
+      "guardInstalled": false,
+      "attachedCount": 0,
+      "allowedNames": [
+        "read",
+        "read_image",
+        "write",
+        "edit",
+        "glob",
+        "grep",
+        "todo_write",
+        "criteria_list",
+        "doc_get",
+        "doc_list",
+        "doc_write",
+        "evidence_add",
+        "project_brief",
+        "project_recall",
+        "project_status",
+        "session_finish_task",
+        "session_list",
+        "session_task_report",
+        "slice_list",
+        "task_list"
+      ],
+      "reason": "RESTRICTED_GUARD_UNAVAILABLE"
+    },
+    "rejection": {
+      "name": "DomainError",
+      "code": "RESTRICTED_WRITE_UNAVAILABLE",
+      "message": "受限写宿主能力不可用：正式限制层或执行守卫未注册；不会退回普通 Worker",
+      "details": {
+        "reason": "RESTRICTED_TOOL_SURFACE_NOT_CONFIRMED",
+        "surfaceReason": "RESTRICTED_GUARD_UNAVAILABLE",
+        "surface": {
+          "registered": true,
+          "guardInstalled": false,
+          "attachedCount": 0,
+          "allowedNames": [
+            "read",
+            "read_image",
+            "write",
+            "edit",
+            "glob",
+            "grep",
+            "todo_write",
+            "criteria_list",
+            "doc_get",
+            "doc_list",
+            "doc_write",
+            "evidence_add",
+            "project_brief",
+            "project_recall",
+            "project_status",
+            "session_finish_task",
+            "session_list",
+            "session_task_report",
+            "slice_list",
+            "task_list"
+          ],
+          "reason": "RESTRICTED_GUARD_UNAVAILABLE"
+        }
+      }
+    },
+    "before": {
+      "sessions": 1,
+      "workspaceBindings": 0,
+      "dispatchRequests": 0,
+      "evidence": 0,
+      "agents": 1
+    },
+    "after": {
+      "sessions": 1,
+      "workspaceBindings": 0,
+      "dispatchRequests": 0,
+      "evidence": 0,
+      "agents": 1
+    },
+    "auxiliaryRequests": [],
+    "verdict": "FORMAL_UNIFIED_FIXTURE_PASS"
+  },
+  "ok": true
+}

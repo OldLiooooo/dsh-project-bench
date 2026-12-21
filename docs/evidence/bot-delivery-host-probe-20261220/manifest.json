@@ -1,0 +1,62 @@
+{
+    "format":  "bot-delivery-host-probe-evidence.v1",
+    "createdAt":  "2026-12-19T22:46:26.3357307Z",
+    "capturedWindowLocal":  "2026-12-20 06:25–06:44 +08:00",
+    "scope":  "T08-T11 read-only capability matrix; synthetic isolated homes only; no production edits",
+    "runtime":  {
+                    "dsh":  "0.3.0-rc.4",
+                    "electron":  "44.11.5",
+                    "nodeUnderProbe":  "24.22.3",
+                    "rootNode":  "26.11.1",
+                    "os":  "Windows"
+                },
+    "raw":  [
+                {
+                    "file":  "raw/T08-decision.json",
+                    "bytes":  56835,
+                    "sha256":  "0720c08c040bafaa013d39d6598f5cfaa867e181aa2ecb0a5064f417b7f1add6"
+                },
+                {
+                    "file":  "raw/T09-message.json",
+                    "bytes":  69565,
+                    "sha256":  "6c62c783c9c456c6e64cde5eda134cdd3c61579110e4934d957c3a348fb19ebb"
+                },
+                {
+                    "file":  "raw/T10-write.json",
+                    "bytes":  36327,
+                    "sha256":  "6592ac12fd18d504237996fb7cf1250d231a2af2a180aae68018918613e57387"
+                },
+                {
+                    "file":  "raw/T11-evidence.json",
+                    "bytes":  20009,
+                    "sha256":  "2afc0a11f263c877db421a378c73d57a6cee8127332f31a6562c6524a911089e"
+                }
+            ],
+    "probeScripts":  [
+                         {
+                             "file":  "workbench/tests/probes/adr-delivery-decision-matrix.mjs",
+                             "bytes":  34899,
+                             "sha256":  "5785cc4c4c91e6e7fd56645d866b665ec9ad3a5eac2dcd00e5155d87f2ec4788"
+                         },
+                         {
+                             "file":  "workbench/tests/probes/adr-delivery-evidence-trust-probe.mjs",
+                             "bytes":  27767,
+                             "sha256":  "5e47bbdb5abcb4a9d5b05cce739de48b617997820a279aaa72f9eb07db948a08"
+                         },
+                         {
+                             "file":  "workbench/tests/probes/adr-delivery-message-probe.mjs",
+                             "bytes":  32706,
+                             "sha256":  "45bd18535b2943acb4c9da117137540e0022a010e128ffa7a3833cb9759637a0"
+                         },
+                         {
+                             "file":  "workbench/tests/probes/adr-delivery-write-probe.mjs",
+                             "bytes":  30197,
+                             "sha256":  "632bd8ef6d9a87e7ff11e92a12a9411a448b6bcdd395769cc2b88d21e09804cb"
+                         }
+                     ],
+    "matrix":  {
+                   "file":  "capability-matrix.zh.md",
+                   "bytes":  67161,
+                   "sha256":  "f51424abba2819c49023c4756a07aa3a880cea623441ae82e7c863190b255817"
+               }
+}

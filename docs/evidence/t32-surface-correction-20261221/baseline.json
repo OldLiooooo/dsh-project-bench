@@ -1,0 +1,25 @@
+{
+  "capturedAt": "2026-12-21T13:31:31.8379344Z",
+  "head": "55024cb7bcad94546d90620812b040aa79a40ce7",
+  "branch": "main",
+  "statusTotal": 339,
+  "trackedModifiedCount": 52,
+  "untrackedCount": 253,
+  "deletedCount": 34,
+  "candidateSha256": {
+    "workbench/workspaces/lease.js": "c1bc495aef04206c820381db0ae025e22d69fe34be8841d715d0e265eaebb544",
+    "workbench/workspaces/path-policy.js": "1129f5e86ec18547815b5b79a07a8910056658217112005fc2af99fbb1bfc1ec",
+    "workbench/host/session-hooks.js": "f42dec54fbeb340d555c32ce1a079cace2c662a91acc41ec45b1656c05208445",
+    "workbench/host/tools/register.js": "af53c26964af3726524023421355fc6158915da7ef0601828316c782b85494b2",
+    "workbench/tests/probes/adr-delivery-restricted-probe.mjs": "8e7cd17207a3a1704d2573c09da77631cf724e225237eda81f81b82255072d1a",
+    "workbench/cordis.patch.yml": "da76a4a7476360e24749dcbdaba3238288274851542f1a6de4ff2be5f5b0772c",
+    "workbench/host/orchestration.js": "004e4234ce113df9d8d211a2e61965fa807231d1a4ca85ff00a61f04d4f7ea25",
+    "workbench/host/tools/restricted-surface.js": "cb9ee067325fbe23b8cae23d4aff8f891e79aea692070f2d9d6cf9d15aef4312",
+    "workbench/index.js": "e2672216a02cb9d54a3609954b0ba6d832ca2b963854611fc15df51a00d9390b",
+    "workbench/tests/unit/adr13-restricted-guard.test.mjs": "755a64207ebc385e53d14b17feb9e507538c32983683de5504096fdf15cf0a7c",
+    "workbench/application/workspace-admission.js": "c178461ce41d843c97585266280780e9e10349b02c5535fbffd1361ae27ca94b",
+    "workbench/tests/unit/adr13-restricted-preset.test.mjs": "ff86839e816d21937fd8810c860090ff5be2495baac5c98a8bd7d2e4a04abaf1",
+    "workbench/host/unified-dispatch.js": "7842d2ac60c951e825fbd1071b88aa6a6782b3ee69a8c0354edc8b8e0cbc3a4d"
+  },
+  "note": "Pre-change baseline captured before this round edits; working tree already dirty/untracked, never used as a clean Git checkpoint."
+}

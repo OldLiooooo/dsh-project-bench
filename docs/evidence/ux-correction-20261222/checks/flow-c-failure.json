@@ -1,0 +1,11 @@
+{
+  "clicked": true,
+  "visible": "这里用于回看项目会话。想继续推进工作，请回到消息页或点右侧按钮找当前 PM。\n和项目 PM 对话\n会话由 PM 在项目内拉起，用户不直接新建任务会话。\n码农-首页改版-实现 任务码农\n失败 · 开始 12/22 03:09\nDSH 重启后，任务会话中断了\n已有内容：已保存的文档、证据和项目记录仍在；中断时没来得及保存的输出无法确认保留。\n下一步：先查看任务当前结果与证据，确认没有在跑的任务后，再到「交付 → 工作项与派单」重试。\n查看技术详情\ndsh-ux-failed-fixture\n查看会话",
+  "hasPlainTitle": true,
+  "hasKeep": true,
+  "hasNext": true,
+  "rawCodeHiddenByDefault": true,
+  "rawCodeVisibleAfterExpand": true,
+  "rawDetailVisibleAfterExpand": true,
+  "hasPmEntry": true
+}
