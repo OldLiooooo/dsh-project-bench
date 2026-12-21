@@ -2,7 +2,7 @@
 //
 // 纯数学：3D 点 -> 屏幕点。没有 DOM、没有 canvas，能在 node 里单测。
 // 为什么自己写而不是上 three.js：插件 client 是首屏预载的 CJS bundle，
-// 拖一个 WebGL 库进去会拖慢启动（见 docs/workbench-ui-architecture-v1.zh.md §6）。
+// 拖一个 WebGL 库进去会拖慢启动（见 docs/archive/pre-bot-v1/workbench-ui-architecture-v1.zh.md §6）。
 // 这个视图只需要「点、线、球」，正交/透视投影 + 深度排序一共不到 100 行，
 // 换成零依赖是明确更优的选择。
 

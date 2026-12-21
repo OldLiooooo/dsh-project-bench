@@ -6,13 +6,15 @@ A local bundle plugin for [DeepSeek Harness](https://github.com/deepseek-ai), pa
 
 <p align="left">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
-  <img alt="DSH" src="https://img.shields.io/badge/DSH-%E2%89%A5%200.2.2--rc.1-6f42c1">
+  <img alt="DSH" src="https://img.shields.io/badge/DSH-%E2%89%A5%200.3.0--rc.1-6f42c1">
   <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=node.js&logoColor=white">
   <img alt="Platform" src="https://img.shields.io/badge/platform-DSH%20Desktop%20%7C%20Web-orange">
   <img alt="Status" src="https://img.shields.io/badge/status-MVP%20complete-brightgreen">
 </p>
 
-**English** · [中文](README.md) · [Install and demo](docs/delivery.zh.md) · [Architecture](docs/workbench-architecture-v1.zh.md) · [Plugin guide](docs/dsh-plugin-guide.zh.md)
+**English** · [中文](README.md) · [Documentation map](docs/README.md) · [Current ADR index](docs/adr/README.md) · [Plugin guide](docs/dsh-plugin-guide.zh.md)
+
+> Design authority (2026-12-21): **the post-Bot design documents (from ADR-0009 on) are authoritative**. Pre-Bot v1 designs and old ADRs are archived under [docs/archive/](docs/archive/) and are no longer current.
 
 ---
 
@@ -22,7 +24,7 @@ Most AI sessions do not fail because the model cannot write. They fail because n
 
 This plugin turns a workspace into a project runtime:
 
-- 🗄️ **One SQLite database is the single source of truth** — documents, tasks, sessions, decisions, evidence and the timeline live in `.project/project.db`. Markdown under `docs/` is an **export snapshot** (generated header, write-only, never read back).
+- 🗄️ **One SQLite database is the single source of truth** — documents, tasks, sessions, decisions, evidence and the timeline live in `project.db`, by default under `$DSH_HOME/storages/project-workbench/<workspaceKey>/` (outside the workspace, unreachable from the agent sandbox). Markdown under `docs/` is an **export snapshot** (generated header, write-only, never read back).
 - 🧑‍💼 **You only talk to the PM** — the PM session (preset `project-office`) understands the request, slices the work, creates tasks, and spawns task sessions named `role-slice-action` (for example `product-refund-PRD`). Roles: product, UX, architecture, dev, test, release, retrospective.
 - 📊 **A tree-shaped cockpit** — stage badge and pending-decision count in the header, slices as a tree on the left, tabs on the right (overview, sessions, documents, decisions, timeline). Live updates over SSE: revision push, no polling.
 - 🚦 **Only a human can approve** — gates and irreversible decisions can only be settled by a human, from the panel or over HTTP. Agents have **no approval tool at all**, and irreversible actions need a second confirmation.
@@ -48,7 +50,7 @@ you ──▶ PM session (project-office)
    task sessions (project-task) ── product-refund-PRD / dev-refund-API / test-refund-e2e ...
         │  read and write only the facts inside their slice scope
         ▼
-   .project/project.db  ◀── single source of truth
+   $DSH_HOME/storages/project-workbench/<key>/project.db  ◀── single source of truth
         │
         ├─▶ cockpit panel (tree + tabs, SSE live updates)
         ├─▶ decision cards and gates ──▶ human approval only (second confirm if irreversible)
@@ -64,7 +66,7 @@ Three boundaries worth stating up front:
 
 ## Quick start
 
-**Requirements**: DSH Desktop `>= 0.2.2-rc.1`, Node.js `>= 20` (the Host ships its own Node).
+**Requirements**: DSH Desktop `>= 0.3.0-rc.1`, Node.js `>= 20` (the Host ships its own Node).
 
 ### Option A — install into DSH Desktop
 
@@ -93,7 +95,7 @@ An isolated instance has no model routing by default. To exercise real PM and ta
 
 ### Uninstall
 
-Remove the bundle in the plugin manager, quit and restart. Project data stays in the workspace `.project/` directory; deleting it removes everything (back up `project.db` first).
+Remove the bundle in the plugin manager, quit and restart. The authoritative store is by default `$DSH_HOME/storages/project-workbench/<workspaceKey>/project.db` (only `PROJECT_WORKBENCH_STORE=local` keeps it under `.project/`); `.project/exports` and `docs/` in the workspace are rebuildable export projections. Back up `project.db` before deleting anything.
 
 ## Ten-minute demo
 
@@ -108,8 +110,8 @@ Remove the bundle in the plugin manager, quit and restart. Project data stays in
 
 | Path | Contents |
 |---|---|
-| `workbench/` | **The plugin**: host runtime (45 modules), client bundle (`client.js`), `cordis.patch.yml`, 2 presets (PM and task), 10 role cards, 9 skill templates, zh/en locales, scripts and tests |
-| `docs/` | Design proposal, architecture, delivery and acceptance notes, plugin development guide, research |
+| `workbench/` | **The plugin**: host runtime (61 modules), client bundle (`client.js`), `cordis.patch.yml`, 2 presets (PM and task), 10 role cards, 9 skill templates, zh/en locales, scripts and tests |
+| `docs/` | [Documentation map](docs/README.md): current ADRs (`docs/adr/`), post-Bot implementation records (`docs/implementation/`), evidence, research, [archive](docs/archive/) |
 | `research/` | Background research |
 | `templates/` | Plugin skeletons: `host-bundle/` (host only) and `ui-decoration/` (with web UI) |
 | `poc/` | Small DSH capability probes |
@@ -126,23 +128,23 @@ export DSH_HOME="$(pwd)/.dshhome"                        # bad: MSYS /c/... beco
 
 | Suite | Command | Last result |
 |---|---|---|
-| Unit | `node --test --test-isolation=none workbench/tests/unit/` | 120 cases |
+| Unit (offline full) | `node --test --test-concurrency=4 workbench/tests/unit/*.test.mjs` | 64 files, 582/582 · 2026-12-21 |
 | Doc count drift | `node workbench/scripts/check-doc-counts.mjs` | PASS |
 | Real project flow | `node workbench/tests/probes/gate2-real-project.mjs` | 26/26 |
 | 14-step replay | `node workbench/tests/e2e/replay-14-steps.mjs --strict` | 17/17 |
 | Negative and security | `node workbench/tests/e2e/negative.test.mjs` | 10/10 |
-| UI contract | `node workbench/tests/e2e/ui-client.test.mjs` | 9/9 |
-| Instance scripts | `node workbench/tests/e2e/dev-instance.test.mjs` | 8/8 |
+| UI contract | `node workbench/tests/e2e/ui-client.test.mjs` | 26/26 · 2026-12-21 |
+| Instance scripts | `node workbench/tests/e2e/dev-instance.test.mjs` | 10/10 · 2026-12-21 |
 | Checker probes | `node workbench/tests/probes/gate-real-checkers.mjs` | 3/3 |
 | Real instance HTTP and SSE | `node workbench/tests/e2e/instance-http.mjs` | 10/10, 2026-11-19 |
 | Real model end to end | `node workbench/tests/e2e/live-e2e.mjs` | 4/4, 2026-11-19 |
 | 3D tree view | `cd 3d-tree && npm test` | 91/91 |
 
-> Dates are the last verified run, not today. Two suites can only run inside the DSH process (they import `profile-boot` from `app.asar`), and two need a running `dsh web` instance.
+> Dates are the last verified run, not today. Old records are in the archived [delivery audit](docs/archive/pre-bot-v1/delivery-audit-2026-11-21.zh.md); the 2026-12-21 offline Bot-delivery evidence is in the [evidence index](docs/evidence/bot-delivery-audit-followup-20261221/README.md) (`instance-http.mjs --strict` and other live-host items were not run this round and do not count as passed). Two suites can only run inside the DSH process (they import `profile-boot` from `app.asar`), and two need a running `dsh web` instance.
 
 ## Compatibility and known limits
 
-- **DSH version**: `>= 0.2.2-rc.1`. Trust the API of the installed runtime, not the repository source.
+- **DSH version**: `>= 0.3.0-rc.1`. Trust the API of the installed runtime, not the repository source.
 - **Profile**: `desktop` is an Electron reserved profile; external CLI installs are rejected, use the in-app plugin manager.
 - **Sandbox**: `~/.dsh` is EPERM for sessions. That is the physical support for "the plugin is the only writer", and the reason to point DSH_HOME at the workspace.
 - **UI slots**: additive only (append to list slots, never shadow single slots), so official capabilities are not silently removed.
@@ -152,12 +154,11 @@ export DSH_HOME="$(pwd)/.dshhome"                        # bad: MSYS /c/... beco
 
 ## Docs
 
-- [Install, demo and acceptance](docs/delivery.zh.md)
-- [Delivery audit 2026-11-21](docs/implementation/delivery-audit-2026-11-21.zh.md) and [BACKLOG](docs/implementation/BACKLOG.zh.md)
-- [Architecture](docs/workbench-architecture-v1.zh.md) and [UI architecture](docs/workbench-ui-architecture-v1.zh.md)
-- [Module contracts](docs/implementation/contracts-v1.zh.md) and [implementation notes](docs/implementation/implementation-notes.zh.md)
-- [DSH plugin development and publishing guide](docs/dsh-plugin-guide.zh.md)
-- [Design proposal](docs/project-workbench-design.zh.md)
+- 🗂 [Documentation map](docs/README.md) — the boundary between current design and archive (**post-Bot design, from ADR-0009 on, is authoritative**)
+- 🧭 [Current ADR index](docs/adr/README.md) — ADR-0009–0018 with their statuses (Proposed / Accepted / pending review)
+- 🚚 [Bot delivery progress](docs/implementation/bot-delivery-progress.zh.md) · [implementation and self-acceptance report](docs/implementation/bot-delivery-report.zh.md) · [evidence index](docs/evidence/bot-delivery-audit-followup-20261221/README.md)
+- 🧩 [DSH plugin development and publishing guide](docs/dsh-plugin-guide.zh.md)
+- 🗃 [Archive](docs/archive/) — pre-Bot v1 designs, old ADRs and handoffs (not current design authority)
 
 ## Use it as a DSH plugin template
 

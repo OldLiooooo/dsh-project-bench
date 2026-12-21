@@ -16,7 +16,7 @@
 | C 验收 | **测试全绿 ≠ 正确** | 假绿，带着缺陷发版 | 用户第一次用就撞上 |
 
 **最贵的一课**：README 写「v1 feature-complete、全部测试通过」的同一天，独立审查结论是
-「当前实现存在可触发的业务一致性缺陷，**不能判定业务逻辑正确**」（[business-logic-review.zh.md](implementation/business-logic-review.zh.md)）。
+「当前实现存在可触发的业务一致性缺陷，**不能判定业务逻辑正确**」（[business-logic-review.zh.md](archive/pre-bot-v1/business-logic-review.zh.md)）。
 两句话都对——因为测试测的是"我以为的行为"。
 
 ---

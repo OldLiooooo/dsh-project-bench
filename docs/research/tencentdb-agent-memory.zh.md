@@ -1,5 +1,5 @@
 # TencentDB Agent Memory 深度调研：四类资产、L0–L3 分层分片与团队治理
-> 对象：[TencentCloud/TencentDB-Agent-Memory](https://github.com/TencentCloud/TencentDB-Agent-Memory)（MIT，腾讯云数据库团队）。快照：2026-11-11，默认分支 `feat/server_team`，CHANGELOG 最新 v2.0.3（2026-10-26）。方法：Node fetch 抓 GitHub raw/HTML 与腾讯云文档（本机 web_fetch 不可用）；原始文本存 [docs/research/sources/](docs/research/sources/)，未获取项见 §9。
+> 对象：[TencentCloud/TencentDB-Agent-Memory](https://github.com/TencentCloud/TencentDB-Agent-Memory)（MIT，腾讯云数据库团队）。快照：2026-11-11，默认分支 `feat/server_team`，CHANGELOG 最新 v2.0.3（2026-10-26）。方法：Node fetch 抓 GitHub raw/HTML 与腾讯云文档（本机 web_fetch 不可用）；原始文本存 [docs/research/sources/](sources/)，未获取项见 §9。
 
 ## 0. 一页结论
 | 问题 | 结论 |

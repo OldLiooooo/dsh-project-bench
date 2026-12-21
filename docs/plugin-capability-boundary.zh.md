@@ -180,14 +180,14 @@ lumio 这段能推得动，主要靠**仓库侧自己造的一套工具链**：`
 
 | 材料 | 位置 | 用到的结论 |
 |---|---|---|
-| 平台缺陷清单 S4（26 条） | [platform-defect-issues-26-s4-20261129.md](platform-defect-issues-26-s4-20261129.md) | 撞号、目录级认领、租约冲突、截断、frozen 单向 |
-| 平台缺陷清单 S5（10 条） | [platform-defect-issues-10-s5-20261206.zh.md](platform-defect-issues-10-s5-20261206.zh.md) | 收工后仍能收消息、`list_agents` 无心跳、截断、子进程超时 |
+| 平台缺陷清单 S4（26 条） | [platform-defect-issues-26-s4-20261129.md](archive/pre-bot-v1/platform-defect-issues-26-s4-20261129.md) | 撞号、目录级认领、租约冲突、截断、frozen 单向 |
+| 平台缺陷清单 S5（10 条） | [platform-defect-issues-10-s5-20261206.zh.md](archive/pre-bot-v1/platform-defect-issues-10-s5-20261206.zh.md) | 收工后仍能收消息、`list_agents` 无心跳、截断、子进程超时 |
 | Git / CI 治理复盘 | [lumio-git-ci-postmortem.zh.md](lumio-git-ci-postmortem.zh.md) | 治理反噬、重复收尾、分支滞留、远端不可信 |
 | 插件坑位预演 | [plugin-project-pitfalls-dryrun.zh.md](plugin-project-pitfalls-dryrun.zh.md) | 12 种假绿、槽位、沙箱无 deny-list |
 | 两套治理对比 | [research/governance-mechanism-comparison.zh.md](research/governance-mechanism-comparison.zh.md) | 分层双权威、C1–C6 冲突、5 个前提 |
 | 插件约束实测 | [research/governance-facts/plugin-constraint-audit.zh.md](research/governance-facts/plugin-constraint-audit.zh.md) | 应用层 6 条、DB 层 0 条 |
-| lumio 反馈回执 v6.3 / v6.4 | [implementation/handoff-2026-11-24-lumio-feedback-v6.3.zh.md](implementation/handoff-2026-11-24-lumio-feedback-v6.3.zh.md) | 33 个工具、QA 离场、scope 归因三档 |
-| BACKLOG | [implementation/BACKLOG.zh.md](implementation/BACKLOG.zh.md) | verified 三道闸、N1–N6 缺口 |
+| lumio 反馈回执 v6.3 / v6.4 | [implementation/handoff-2026-11-24-lumio-feedback-v6.3.zh.md](archive/pre-bot-v1/handoff-2026-11-24-lumio-feedback-v6.3.zh.md) | 33 个工具、QA 离场、scope 归因三档 |
+| BACKLOG | [implementation/BACKLOG.zh.md](archive/pre-bot-v1/BACKLOG.zh.md) | verified 三道闸、N1–N6 缺口 |
 
 ## 13. 一句话收尾
 
@@ -198,7 +198,7 @@ lumio 这段能推得动，主要靠**仓库侧自己造的一套工具链**：`
 
 | 条目 | 现在 | 证据 |
 |---|---|---|
-| A1 判据采信 | 已落地（F8 `evidence.exit_code`），但**口径被 ADR-0006 取代**：自填退出码下线，只认执行器 | [ADR-0006](implementation/adr-0006-acceptance-bound-execution.zh.md) |
+| A1 判据采信 | 已落地（F8 `evidence.exit_code`），但**口径被 ADR-0006 取代**：自填退出码下线，只认执行器 | [ADR-0006](archive/pre-bot-v1/adr-0006-acceptance-bound-execution.zh.md) |
 | A3 scope 四形态 | 前三种已落地（F9），第三种按原设计保留「只计数不阻断」 | 修复计划 §3 F9 |
 | A4 交付唯一性 / A6 merge 回写 | 已落地（F11 `deliveries`） | 修复计划 §4 F11 |
 | A5 收尾对账 | 已落地（F12 `project_reconcile`） | 修复计划 §5 F12 |

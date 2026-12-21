@@ -2,7 +2,7 @@
 
 > 2026-11-11 · 只分析第三代 `lumio`（前两代 `lumio-gui`/`lumio-agent` 是已废弃尝试，不作为结论依据）。
 > 数据来自该仓库 git 历史与文档（main @ `b990243`，111 commits，2026-10-29 ~ 2026-11-10）；命令见文末附录，可复现。
-> 关联：[工作台设计 §12.2](project-workbench-design.zh.md)；记忆机制初版已归档（[docs/archive/memory-design-v1/](archive/memory-design-v1/)），分层分片调研见 [research/layered-sharded-memory-research.zh.md](research/layered-sharded-memory-research.zh.md)。
+> 关联：[工作台设计 §12.2](archive/pre-bot-v1/project-workbench-design.zh.md)；记忆机制初版已归档（[docs/archive/memory-design-v1/](archive/memory-design-v1/)），分层分片调研见 [research/layered-sharded-memory-research.zh.md](research/layered-sharded-memory-research.zh.md)。
 
 ---
 

@@ -3,7 +3,7 @@
 > 2026-11-12 · 只读核查（未改 lumio 与 workbench 任何代码）。事实底稿：
 > [lumio-facts.md](governance-facts/lumio-facts.md)、[plugin-facts.md](governance-facts/plugin-facts.md)。
 > 关联：[`docs/lumio-git-ci-postmortem.zh.md`](../lumio-git-ci-postmortem.zh.md)、[`docs/research/lumio-doc-system-audit.zh.md`](lumio-doc-system-audit.zh.md)、
-> [施工图 §12.1/§12.2](../workbench-architecture-v1.zh.md)、[`docs/delivery.zh.md`](../delivery.zh.md)。
+> [施工图 §12.1/§12.2](../archive/pre-bot-v1/workbench-architecture-v1.zh.md)、[`docs/delivery.zh.md`](../archive/pre-bot-v1/delivery.zh.md)。
 
 ## 0. 一页结论
 
