@@ -510,6 +510,7 @@ export const sessionSpawnTask = {
     workItemId: S('统一模式可选：已有工作项 id（项目归属与服务端记录一致）'),
     risk: S('统一模式风险档位 quick/standard/strict（默认 standard）'),
     requestKey: S('统一模式请求幂等键（可选；同一键同内容只执行一次，内容变化拒绝）'),
+    baselineSha: S('统一模式可选：新方向树的起始提交（完整/短 SHA 或 tag）。不给则从源仓库当前 HEAD 建树；只影响写任务新建的隔离工作树'),
   }, ['role', 'action', 'prompt']),
   actors: ['pm'],
   execute: async function (args, _exec, actor, deps, ctx) {
@@ -535,6 +536,8 @@ export const sessionSpawnTask = {
           workItemType: workType, risk: optionalText(args.risk) || 'standard', kind: 'implementation',
           role, action: action0, brief: args.prompt, acceptance: optionalText(args.acceptance), provider: optionalText(args.provider), model: optionalText(args.model),
           reasoningEffort: optionalText(args.reasoningEffort),
+          // 统一派单默认从源仓库 HEAD 建树；允许钉到指定提交（例如二期的基线 tag），避免把旧主检出的 HEAD 当基线。
+          ...(optionalText(args.baselineSha) ? { workspace: { baselineSha: optionalText(args.baselineSha) } } : {}),
           requestKey: optionalText(args.requestKey) || ('legacy-session_spawn_task:' + (optionalText(args.taskId) || optionalText(args.workItemId) || optionalText(args.sliceId) || optionalText(args.sliceKey) || 'none') + ':' + role + ':' + (args.mode || (args.targetBotId ? 'direct:' + args.targetBotId : 'auto')) + ':' + action0),
         },
       })
@@ -1508,6 +1511,7 @@ export const dispatchWorkItem = {
     acceptance: S('验收补充文本（可选）'), requestKey: S('请求幂等键（可选；建议自动化显式提供）'),
     provider: S('provider（可选）'), model: S('model（可选）'), reasoningEffort: S('推理强度（可选）'),
     goal: S('目标摘要（可选）'),
+    baselineSha: S('新方向树的起始提交（完整/短 SHA 或 tag，可选）。不给则用源仓库当前 HEAD'),
   }, ['workItemId']),
   actors: ['pm'],
   execute: async function (args, _exec, actor, deps, ctx) {
@@ -1520,6 +1524,7 @@ export const dispatchWorkItem = {
         risk: optionalText(args.risk) || 'standard', role: optionalText(args.role), taskType: optionalText(args.taskType), workItemType: optionalText(args.taskType),
         action: optionalText(args.action), brief: optionalText(args.prompt), acceptance: optionalText(args.acceptance),
         provider: optionalText(args.provider), model: optionalText(args.model), reasoningEffort: optionalText(args.reasoningEffort), goal: optionalText(args.goal),
+        ...(optionalText(args.baselineSha) ? { workspace: { baselineSha: optionalText(args.baselineSha) } } : {}),
         requestKey: optionalText(args.requestKey) || ('pm-dispatch:' + args.workItemId + ':' + (args.mode || (args.targetBotId ? 'direct:' + args.targetBotId : 'auto')) + ':' + (optionalText(args.action) || 'default')),
       },
     })
