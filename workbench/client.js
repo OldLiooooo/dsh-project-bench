@@ -739,6 +739,8 @@ window.__ModuleLoader__.load({
       'decisions.confirmIrreversible': '不可逆操作：批准后将冻结相关文档、推进阶段并写入门禁审计，且无法撤销。',
       'decisions.confirmIrreversibleControl': '不可逆操作：批准后将把所选答案作为人工批准写入控制面账本，生成带期限的批准记录且无法撤销。',
       'decisions.confirmIrreversibleReject': '不可逆决策：驳回同样会写入门禁审计且无法撤销，请确认。',
+      'decisions.confirmHighImpact': '高影响操作：服务端将该决策判定为高影响（不可逆、发布、范围或验收等）。确认后会以你的名义写入人工批准并推进后续流程，且无法撤销，请确认。',
+      'decisions.confirmHighImpactReject': '高影响决策：驳回同样会以你的名义写入人工决定记录且无法撤销，请确认。',
       'decisions.confirmCheckbox': '我了解此操作不可撤销，确认继续',
       'decisions.rationale': '理由（可选）',
       'decisions.rationaleReject': '驳回理由（建议填写）',
@@ -757,6 +759,7 @@ window.__ModuleLoader__.load({
       'decisions.recommended': '推荐',
       'decisions.consequences': '后果说明',
       'decisions.irreversible': '不可逆',
+      'decisions.highImpact': '高影响',
       'decisions.gate': '门禁 {gate}',
       'decisions.kind.gate': '门禁',
       'decisions.kind.decision': '决策',
@@ -770,7 +773,7 @@ window.__ModuleLoader__.load({
       'decisions.exportReplayPartial': '已补偿，仍有 {remaining} 个文件失败。',
       'decisions.exportReplay': '重新生成导出',
       'decisions.error': '决策提交失败',
-      'decisions.confirmRequired': '不可逆操作需要二次确认（confirmed=true）。',
+      'decisions.confirmRequired': '不可逆或高影响操作需要二次确认，请重新打开此决策后再确认。',
       'decisions.slice': '切片',
       'decisions.noSlice': '项目级',
       'decisions.emptyHint': '决策由 PM 汇总问题后生成；批准/驳回是人的身份操作。',
@@ -1160,6 +1163,8 @@ window.__ModuleLoader__.load({
       'decisions.confirmIrreversible': 'Irreversible action: approving freezes related documents, advances the stage and writes gate audit rows; it cannot be undone.',
       'decisions.confirmIrreversibleControl': 'Irreversible action: approving records the selected answer as a human approval in the control-plane ledger with a validity window; it cannot be undone.',
       'decisions.confirmIrreversibleReject': 'Irreversible decision: rejecting it also writes gate audit rows and cannot be undone. Please confirm.',
+      'decisions.confirmHighImpact': 'High-impact action: the server classifies this decision as high impact (irreversible, release, scope or acceptance). Confirming records your human approval and advances the workflow; it cannot be undone here.',
+      'decisions.confirmHighImpactReject': 'High-impact decision: rejecting it also records your decision under your name and cannot be undone here. Please confirm.',
       'decisions.confirmCheckbox': 'I understand this action is irreversible and want to continue',
       'decisions.rationale': 'Rationale (optional)',
       'decisions.rationaleReject': 'Rejection rationale (recommended)',
@@ -1182,6 +1187,7 @@ window.__ModuleLoader__.load({
       'decisions.recommended': 'Recommended',
       'decisions.consequences': 'Consequences',
       'decisions.irreversible': 'Irreversible',
+      'decisions.highImpact': 'High impact',
       'decisions.gate': 'Gate {gate}',
       'decisions.kind.gate': 'Gate',
       'decisions.kind.decision': 'Decision',
@@ -1191,7 +1197,7 @@ window.__ModuleLoader__.load({
       'decisions.success': 'Decision submitted; timeline and gate are updated.',
           'decisions.successControl': 'Control-plane decision recorded with the selected answer, human approval and validity window.',
       'decisions.error': 'Failed to submit the decision',
-      'decisions.confirmRequired': 'Irreversible actions need a second confirmation (confirmed=true).',
+      'decisions.confirmRequired': 'Irreversible or high-impact actions need a second confirmation. Reopen this decision and confirm again.',
       'decisions.slice': 'Slice',
       'decisions.noSlice': 'Project level',
       'decisions.emptyHint': 'The PM aggregates questions into decisions; approving or rejecting is a human action.',
@@ -2033,6 +2039,25 @@ window.__ModuleLoader__.load({
       if (!Array.isArray(options) || options.length === 0) return undefined
       const hit = options.find((option) => isRecommendedOption(option, decision && decision.recommended))
       return hit ? hit.value : undefined
+    }
+
+    /**
+     * 服务端要求「二次确认（confirmed=true）」的集合 = 不可逆 **或** 高影响（含不可逆、发布/上线/范围/验收等文本判定）。
+     * 旧收件箱过去只按 irreversible 判断，导致可逆但高影响的决策无论点几次确认都发 false → 409。
+     */
+    function decisionNeedsConfirmation(decision) {
+      return !!(decision && (decision.irreversible === true || decision.highImpact === true))
+    }
+
+    /**
+     * 旧文档账本 /decision 的 confirmed 取值：批准与驳回都要满足主账本守卫（高影响须 confirmed=true）。
+     * 不可逆仍要求勾选专门的确认框；仅高影响（可逆）时，用户点的「确认批准/确认驳回」弹窗本身就是二次确认。
+     * 普通决策保持 confirmed=false，不膨胀批准语义。
+     */
+    function legacyDecisionConfirmed(decision, irreversibleChecked) {
+      if (!decisionNeedsConfirmation(decision)) return false
+      if (decision && decision.irreversible === true) return irreversibleChecked === true
+      return true
     }
 
     /** Sessions order: PM first, then active, then newest first. */
@@ -2978,7 +3003,7 @@ window.__ModuleLoader__.load({
       withKeys, sliceSelection, focusTargetOf,
       // 仪表盘树的计数口径（2026-12-09 修复：分组行走 counts 而不是空数组长度）
       countsSummary, countsSummaryTitle, mergeSliceDetails, livenessOfSession, sessionUsageRows, channelUsageRows, formatCount,
-      isRecommendedOption, defaultAnswerOf, decisionOptions,
+      isRecommendedOption, defaultAnswerOf, decisionOptions, decisionNeedsConfirmation, legacyDecisionConfirmed,
       resolveBotBinding, autoDispatchPayload, unifiedDispatchPayload, describeDispatchOutcome, submitAutoDispatch, submitUnifiedDispatch,
       messageDirectory, botSettingsDraft, buildBotSettingsProfile, projectPmState,
       errorStory, sessionFailureStory, abnormalDispatchStory, projectPulse, newDispatchAttempt,
@@ -5630,6 +5655,7 @@ window.__ModuleLoader__.load({
           decision.gate ? h(Badge, null, t('decisions.gate', { gate: decision.gate })) : null,
           sliceTitle ? h(Badge, null, sliceTitle) : null,
           decision.irreversible ? h(Badge, { tone: 'warn' }, t('decisions.irreversible')) : null,
+          decision.highImpact === true && !decision.irreversible ? h(Badge, { tone: 'warn' }, t('decisions.highImpact')) : null,
           h(StatusBadge, { t, status: decision.status }),
         ),
         decision.question ? h('p', { className: 'wb-decision-question' }, decision.question) : null,
@@ -5757,7 +5783,8 @@ window.__ModuleLoader__.load({
                 // answer 只有在「有选项且选了」时才发；门禁这类无选项决策保持 undefined。
                 answer: confirm.answer,
                 rationale: rationale.trim(),
-                confirmed: confirm.decision.irreversible ? irreversibleChecked : false,
+                // 主账本守卫对不可逆与高影响都要求 confirmed=true；与服务端同口径，不能只认 irreversible。
+                confirmed: legacyDecisionConfirmed(confirm.decision, irreversibleChecked),
               })
           setConfirm(null)
           // 导出失败不能显示成「一切成功」：阶段已推进，但文件没导全。
@@ -5813,12 +5840,14 @@ window.__ModuleLoader__.load({
                       h('strong', { className: 'wb-decision-target-value' },
                         confirm.answer + ' · ' + (decisionOptions(confirm.decision).find((option) => option.value === confirm.answer) || {}).label))
                   : null,
-                confirm.decision.irreversible
+                decisionNeedsConfirmation(confirm.decision)
                   ? h('div', { className: 'wb-warnbox' },
                       h(Dot, { tone: 'warn' }),
-                      h('span', null, t(confirm.action === 'approved'
-                        ? (confirm.decision._ledger === 'control' ? 'decisions.confirmIrreversibleControl' : 'decisions.confirmIrreversible')
-                        : 'decisions.confirmIrreversibleReject')),
+                      h('span', null, t(confirm.decision.irreversible
+                        ? (confirm.action === 'approved'
+                          ? (confirm.decision._ledger === 'control' ? 'decisions.confirmIrreversibleControl' : 'decisions.confirmIrreversible')
+                          : 'decisions.confirmIrreversibleReject')
+                        : (confirm.action === 'approved' ? 'decisions.confirmHighImpact' : 'decisions.confirmHighImpactReject'))),
                     )
                   : null,
                 confirm.decision.irreversible

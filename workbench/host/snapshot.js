@@ -12,6 +12,7 @@ import {
 } from './store.js'
 import { ratesSnapshot as usageRatesSnapshot, aggregateByChannel, METER_WINDOW_MS } from './usage-meter.js'
 import { readDecisionMeta, enrichDecision } from './decision-policy.js'
+import { isHighImpactDecision } from '../domain/decision.js'
 import {
   mapDocument as mapDocumentRow,
   getDocument,
@@ -131,7 +132,13 @@ export function listPendingDecisions(db) {
   const legacy = db.db
     .prepare("SELECT * FROM decisions WHERE project_id = ? AND status = 'pending' ORDER BY created_at DESC")
     .all(db.projectId)
-    .map((row) => ({ ...mapDecisionRow(row), _ledger: 'legacy' }))
+    .map((row) => {
+      const mapped = mapDecisionRow(row)
+      const enriched = enrichDecision(mapped, readDecisionMeta(db, 'main', row.id))
+      // 旧收件箱只按 irreversible 画确认框，但主账本守卫对「高影响（含文本判定）」也要求 confirmed=true。
+      // 透传服务端同一判定的 highImpact，否则可逆高影响决策在 UI 永远只能发 confirmed=false → 409 死循环。
+      return { ...enriched, highImpact: isHighImpactDecision(mapped), _ledger: 'legacy' }
+    })
   // 项目收件箱是统一人工入口：同时展示两套真实账本各自的 pending 行；裁决仍走各自带守卫的路径。
   return [...legacy, ...listPendingControlDecisions(db)].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
 }

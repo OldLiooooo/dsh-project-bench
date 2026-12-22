@@ -1908,6 +1908,31 @@ export async function makeSuite() {
     } finally { h.restore() }
   })
 
+  add('UX 回归: 可逆但高影响的 legacy 决策发 confirmed=true；不可逆仍须勾选；低风险保持 false', async () => {
+    const { exports } = await loadClientBundle()
+    const pure = exports.__pure
+    H.expectEqual(typeof pure.decisionNeedsConfirmation, 'function', '__pure 导出 decisionNeedsConfirmation')
+    H.expectEqual(typeof pure.legacyDecisionConfirmed, 'function', '__pure 导出 legacyDecisionConfirmed')
+    // 试用现场：kind=risk、irreversible=false，但问题里含角色名「发布」→ 服务端高影响守卫要求 confirmed=true。
+    const reversibleHigh = { irreversible: false, highImpact: true }
+    H.expectEqual(pure.decisionNeedsConfirmation(reversibleHigh), true, '可逆但高影响也要二次确认')
+    H.expectEqual(pure.legacyDecisionConfirmed(reversibleHigh, false), true, '弹出确认框后即发 confirmed=true')
+    const hard = { irreversible: true, highImpact: true }
+    H.expectEqual(pure.decisionNeedsConfirmation(hard), true)
+    H.expectEqual(pure.legacyDecisionConfirmed(hard, false), false, '不可逆未勾选不得发 confirmed=true')
+    H.expectEqual(pure.legacyDecisionConfirmed(hard, true), true, '不可逆勾选后才发 confirmed=true')
+    const low = { irreversible: false, highImpact: false }
+    H.expectEqual(pure.decisionNeedsConfirmation(low), false)
+    H.expectEqual(pure.legacyDecisionConfirmed(low, true), false, '低风险不膨胀批准语义')
+    H.expectEqual(pure.decisionNeedsConfirmation(null), false)
+    const zh = exports.__dictionaries.zh
+    const en = exports.__dictionaries.en
+    H.expectEqual(typeof zh['decisions.confirmHighImpact'], 'string', '中文词典有高影响确认说明')
+    H.expectEqual(typeof en['decisions.confirmHighImpact'], 'string', '英文词典有高影响确认说明')
+    H.expect(zh['decisions.confirmRequired'].includes('高影响'), '确认失败文案说明高影响，不再只说不可逆')
+    H.expectEqual(typeof zh['decisions.highImpact'], 'string', '高影响徽标文案')
+  })
+
   return cases
 }
 
